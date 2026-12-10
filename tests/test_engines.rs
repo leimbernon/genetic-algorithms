@@ -2,6 +2,7 @@ mod structures;
 mod engines {
     mod local_search;
     mod test_examples;
+    mod test_f32_engines;
     mod test_ga;
     mod alps {
         mod test_alps;

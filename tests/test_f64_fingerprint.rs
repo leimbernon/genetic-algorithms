@@ -243,7 +243,7 @@ fn crossover_two_parent(cfg: CrossoverConfiguration) -> u64 {
     let (a, b) = (p1(), p2());
     let mut h = FNV_OFFSET;
     for _ in 0..50 {
-        let children = crossover::factory(&a, &b, cfg.clone()).unwrap();
+        let children = crossover::factory(&a, &b, cfg).unwrap();
         for ch in &children {
             h = fold_range(h, ch);
         }
