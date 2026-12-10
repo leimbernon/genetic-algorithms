@@ -3,6 +3,7 @@
 use crate::chromosomes::Range as RangeChromosome;
 use crate::error::GaError;
 use crate::operations::crossover::sbx::SbxConvertible;
+use crate::operations::narrowing::narrow_keep_finite;
 use crate::traits::LinearChromosome;
 use rand::Rng;
 use std::borrow::Cow;
@@ -147,7 +148,7 @@ where
         };
 
         let mut gene = dna0[i].clone();
-        gene.value = T::from_f64(clamped);
+        gene.value = narrow_keep_finite(clamped, dna0[i].value, T::from_f64);
         child_dna.push(gene);
     }
 

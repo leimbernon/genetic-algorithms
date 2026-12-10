@@ -14,8 +14,11 @@
 //!   NaN exactly as before (D-02), and f64 fingerprints plus 4 golden tests
 //!   are unchanged after every operator-file edit.
 
+use genetic_algorithms::operations::crossover::factory as crossover_factory;
+use genetic_algorithms::operations::crossover::factory_multi_parent_dispatch;
 use genetic_algorithms::operations::mutation::factory as mutation_factory;
-use genetic_algorithms::operations::{Mutation, GaussianParams, CauchyParams, LevyFlightParams, PolynomialParams};
+use genetic_algorithms::operations::{Crossover, Mutation, GaussianParams, CauchyParams, LevyFlightParams, PolynomialParams, NonUniformParams, DifferentialParams, SelfAdaptiveGaussianParams};
+use genetic_algorithms::configuration::CrossoverConfiguration;
 use genetic_algorithms::chromosomes::{Range as RangeChromosome, MultiRangeChromosome};
 use genetic_algorithms::genotypes::{Range as RangeGene, MultiRangeGenotype};
 use genetic_algorithms::traits::{GeneT, ChromosomeT, LinearChromosome, SelfAdaptive};
@@ -373,6 +376,442 @@ fn f32_bounds_self_adaptive_property() {
                 None,
             ).unwrap();
             assert_in_bounds_f32(&c, &format!("self_adaptive_property bounds={:?}", bounds));
+        }
+    }
+}
+
+// ========================================================================
+// CROSSOVER TESTS
+// ========================================================================
+
+/// Build two f32 RangeChromosome parents with distinct values.
+fn build_parents_f32(bounds: (f32, f32)) -> (RangeChromosome<f32>, RangeChromosome<f32>) {
+    let (lo, hi) = bounds;
+    let span = hi - lo;
+    let mut c1 = RangeChromosome::<f32>::new();
+    let mut c2 = RangeChromosome::<f32>::new();
+    let mut genes1 = Vec::with_capacity(4);
+    let mut genes2 = Vec::with_capacity(4);
+    for j in 0..4 {
+        // c1 values at 1/5, 2/5, 3/5, 4/5 of span
+        let v1 = lo + (j as f32 + 1.0) * span / 5.0;
+        // c2 values at 4/5, 3/5, 2/5, 1/5 of span (reversed)
+        let v2 = lo + (4 - j) as f32 * span / 5.0;
+        genes1.push(RangeGene::new(j as i32, vec![(lo, hi)], v1));
+        genes2.push(RangeGene::new(j as i32, vec![(lo, hi)], v2));
+    }
+    c1.set_dna(std::borrow::Cow::Owned(genes1));
+    c2.set_dna(std::borrow::Cow::Owned(genes2));
+    (c1, c2)
+}
+
+/// Build three f32 RangeChromosome parents for multi-parent crossovers.
+fn build_three_parents_f32(bounds: (f32, f32)) -> (RangeChromosome<f32>, RangeChromosome<f32>, RangeChromosome<f32>) {
+    let (lo, hi) = bounds;
+    let span = hi - lo;
+    let mut c1 = RangeChromosome::<f32>::new();
+    let mut c2 = RangeChromosome::<f32>::new();
+    let mut c3 = RangeChromosome::<f32>::new();
+    let mut genes1 = Vec::with_capacity(4);
+    let mut genes2 = Vec::with_capacity(4);
+    let mut genes3 = Vec::with_capacity(4);
+    for j in 0..4 {
+        let v1 = lo + (j as f32 + 1.0) * span / 5.0;
+        let v2 = lo + (4 - j) as f32 * span / 5.0;
+        let v3 = lo + (j as f32 + 0.5) * span / 5.0;
+        genes1.push(RangeGene::new(j as i32, vec![(lo, hi)], v1));
+        genes2.push(RangeGene::new(j as i32, vec![(lo, hi)], v2));
+        genes3.push(RangeGene::new(j as i32, vec![(lo, hi)], v3));
+    }
+    c1.set_dna(std::borrow::Cow::Owned(genes1));
+    c2.set_dna(std::borrow::Cow::Owned(genes2));
+    c3.set_dna(std::borrow::Cow::Owned(genes3));
+    (c1, c2, c3)
+}
+
+/// Assert every child gene is finite and in bounds.
+fn assert_children_in_bounds_f32(children: &[RangeChromosome<f32>], ctx: &str) {
+    for (child_idx, child) in children.iter().enumerate() {
+        for (gene_idx, gene) in child.dna().iter().enumerate() {
+            assert!(
+                gene.value.is_finite(),
+                "{}: child {} gene {} value {} is not finite",
+                ctx,
+                child_idx,
+                gene_idx,
+                gene.value
+            );
+            if let Some(&(lo, hi)) = gene.ranges.first() {
+                assert!(
+                    gene.value >= lo && gene.value <= hi,
+                    "{}: child {} gene {} value {} not in [{}, {}]",
+                    ctx,
+                    child_idx,
+                    gene_idx,
+                    gene.value,
+                    lo,
+                    hi
+                );
+            }
+        }
+    }
+}
+
+/// Assert child genes are bit-identical to parent genes.
+fn assert_children_keep_parent(child: &RangeChromosome<f32>, parent: &RangeChromosome<f32>, ctx: &str) {
+    assert_eq!(child.dna().len(), parent.dna().len(), "{}: length mismatch", ctx);
+    for (i, (c_gene, p_gene)) in child.dna().iter().zip(parent.dna().iter()).enumerate() {
+        assert_eq!(
+            c_gene.value.to_bits(),
+            p_gene.value.to_bits(),
+            "{}: gene {} differs: child {:#x} vs parent {:#x}",
+            ctx,
+            i,
+            c_gene.value.to_bits(),
+            p_gene.value.to_bits()
+        );
+    }
+}
+
+#[test]
+fn f32_bounds_sbx_nan_eta_keeps_parent() {
+    let (p1, p2) = build_parents_f32((-3.0, 3.0));
+    for _ in 0..100 {
+        let children = crossover_factory(
+            &p1,
+            &p2,
+            CrossoverConfiguration {
+                method: Crossover::Sbx,
+                sbx_eta: Some(f64::NAN),
+                ..Default::default()
+            },
+        ).unwrap();
+        assert_children_keep_parent(&children[0], &p1, "sbx_nan_eta child1");
+        assert_children_keep_parent(&children[1], &p2, "sbx_nan_eta child2");
+    }
+}
+
+#[test]
+fn f32_bounds_arithmetic_nan_alpha_keeps_parent() {
+    let (p1, p2) = build_parents_f32((-3.0, 3.0));
+    for _ in 0..100 {
+        let children = crossover_factory(
+            &p1,
+            &p2,
+            CrossoverConfiguration {
+                method: Crossover::Arithmetic,
+                arithmetic_alpha: Some(f64::NAN),
+                ..Default::default()
+            },
+        ).unwrap();
+        assert_children_keep_parent(&children[0], &p1, "arithmetic_nan_alpha child1");
+        assert_children_keep_parent(&children[1], &p2, "arithmetic_nan_alpha child2");
+    }
+}
+
+#[test]
+fn f32_bounds_blend_alpha_nan_alpha_finite() {
+    // NaN is masked by the range clamp pre-guard; just verify finite and in bounds
+    let (p1, p2) = build_parents_f32((-3.0, 3.0));
+    for _ in 0..100 {
+        let children = crossover_factory(
+            &p1,
+            &p2,
+            CrossoverConfiguration {
+                method: Crossover::BlendAlpha,
+                blend_alpha: Some(f64::NAN),
+                ..Default::default()
+            },
+        ).unwrap();
+        assert_children_in_bounds_f32(&children, "blend_alpha_nan_alpha");
+    }
+}
+
+#[test]
+fn f32_bounds_two_parent_identical_parents() {
+    let (p1, _) = build_parents_f32((-3.0, 3.0));
+    // Make p2 identical to p1
+    let p2 = p1.clone();
+    for _ in 0..100 {
+        let mut children = crossover_factory(
+            &p1,
+            &p2,
+            CrossoverConfiguration {
+                method: Crossover::Sbx,
+                sbx_eta: Some(15.0),
+                ..Default::default()
+            },
+        ).unwrap();
+        assert_children_in_bounds_f32(&children, "identical_parents sbx");
+        children = crossover_factory(
+            &p1,
+            &p2,
+            CrossoverConfiguration {
+                method: Crossover::Arithmetic,
+                arithmetic_alpha: Some(0.3),
+                ..Default::default()
+            },
+        ).unwrap();
+        assert_children_in_bounds_f32(&children, "identical_parents arithmetic");
+        children = crossover_factory(
+            &p1,
+            &p2,
+            CrossoverConfiguration {
+                method: Crossover::BlendAlpha,
+                blend_alpha: Some(0.5),
+                ..Default::default()
+            },
+        ).unwrap();
+        assert_children_in_bounds_f32(&children, "identical_parents blend_alpha");
+    }
+}
+
+#[test]
+fn f32_bounds_two_parent_empty_ranges_overflow_finite() {
+    // Empty ranges means no clamp, so values can overflow f32
+    let mut p1 = RangeChromosome::<f32>::new();
+    let mut p2 = RangeChromosome::<f32>::new();
+    let mut genes1 = Vec::with_capacity(2);
+    let mut genes2 = Vec::with_capacity(2);
+    genes1.push(RangeGene::new(0, vec![], f32::MAX / 1.5));
+    genes1.push(RangeGene::new(1, vec![], -f32::MAX / 1.5));
+    genes2.push(RangeGene::new(0, vec![], -f32::MAX / 1.5));
+    genes2.push(RangeGene::new(1, vec![], f32::MAX / 1.5));
+    p1.set_dna(std::borrow::Cow::Owned(genes1));
+    p2.set_dna(std::borrow::Cow::Owned(genes2));
+    for _ in 0..100 {
+        let mut children = crossover_factory(
+            &p1,
+            &p2,
+            CrossoverConfiguration {
+                method: Crossover::Sbx,
+                sbx_eta: Some(15.0),
+                ..Default::default()
+            },
+        ).unwrap();
+        assert_children_in_bounds_f32(&children, "empty_ranges sbx");
+        children = crossover_factory(
+            &p1,
+            &p2,
+            CrossoverConfiguration {
+                method: Crossover::Arithmetic,
+                arithmetic_alpha: Some(0.3),
+                ..Default::default()
+            },
+        ).unwrap();
+        assert_children_in_bounds_f32(&children, "empty_ranges arithmetic");
+        children = crossover_factory(
+            &p1,
+            &p2,
+            CrossoverConfiguration {
+                method: Crossover::BlendAlpha,
+                blend_alpha: Some(0.5),
+                ..Default::default()
+            },
+        ).unwrap();
+        assert_children_in_bounds_f32(&children, "empty_ranges blend_alpha");
+    }
+}
+
+#[test]
+fn f32_bounds_sbx_property() {
+    for bounds in BOUND_SETS {
+        for _ in 0..ITERATIONS {
+            let (p1, p2) = build_parents_f32(bounds);
+            let children = crossover_factory(
+                &p1,
+                &p2,
+                CrossoverConfiguration {
+                    method: Crossover::Sbx,
+                    sbx_eta: Some(15.0),
+                    ..Default::default()
+                },
+            ).unwrap();
+            assert_children_in_bounds_f32(&children, &format!("sbx_property bounds={:?}", bounds));
+        }
+    }
+}
+
+#[test]
+fn f32_bounds_arithmetic_property() {
+    for bounds in BOUND_SETS {
+        for _ in 0..ITERATIONS {
+            let (p1, p2) = build_parents_f32(bounds);
+            let children = crossover_factory(
+                &p1,
+                &p2,
+                CrossoverConfiguration {
+                    method: Crossover::Arithmetic,
+                    arithmetic_alpha: Some(0.3),
+                    ..Default::default()
+                },
+            ).unwrap();
+            assert_children_in_bounds_f32(&children, &format!("arithmetic_property bounds={:?}", bounds));
+        }
+    }
+}
+
+#[test]
+fn f32_bounds_blend_alpha_property() {
+    for bounds in BOUND_SETS {
+        for _ in 0..ITERATIONS {
+            let (p1, p2) = build_parents_f32(bounds);
+            let children = crossover_factory(
+                &p1,
+                &p2,
+                CrossoverConfiguration {
+                    method: Crossover::BlendAlpha,
+                    blend_alpha: Some(0.5),
+                    ..Default::default()
+                },
+            ).unwrap();
+            assert_children_in_bounds_f32(&children, &format!("blend_alpha_property bounds={:?}", bounds));
+        }
+    }
+}
+
+#[test]
+fn f32_bounds_undx_nan_sigma_keeps_parent0() {
+    let (p1, p2, p3) = build_three_parents_f32((-3.0, 3.0));
+    for _ in 0..100 {
+        let children = factory_multi_parent_dispatch(
+            &[&p1, &p2, &p3],
+            CrossoverConfiguration {
+                method: Crossover::Undx { num_parents: 3 },
+                undx_sigma_xi: Some(f64::NAN),
+                ..Default::default()
+            },
+        ).unwrap();
+        assert_children_keep_parent(&children[0], &p1, "undx_nan_sigma");
+    }
+}
+
+#[test]
+fn f32_bounds_pcx_nan_sigma_keeps_parent0() {
+    let (p1, p2, p3) = build_three_parents_f32((-3.0, 3.0));
+    for _ in 0..100 {
+        let children = factory_multi_parent_dispatch(
+            &[&p1, &p2, &p3],
+            CrossoverConfiguration {
+                method: Crossover::Pcx { num_parents: 3 },
+                pcx_sigma_eta: Some(f64::NAN),
+                ..Default::default()
+            },
+        ).unwrap();
+        assert_children_keep_parent(&children[0], &p1, "pcx_nan_sigma");
+    }
+}
+
+#[test]
+fn f32_bounds_multi_parent_identical_parents() {
+    let (p1, p2, p3) = build_three_parents_f32((-3.0, 3.0));
+    // Make all parents identical
+    let p2 = p1.clone();
+    let p3 = p1.clone();
+    for _ in 0..100 {
+        let children = factory_multi_parent_dispatch(
+            &[&p1, &p2, &p3],
+            CrossoverConfiguration {
+                method: Crossover::Undx { num_parents: 3 },
+                ..Default::default()
+            },
+        ).unwrap();
+        assert_children_in_bounds_f32(&children, "identical_parents undx");
+        let children = factory_multi_parent_dispatch(
+            &[&p1, &p2, &p3],
+            CrossoverConfiguration {
+                method: Crossover::Spx { num_parents: 3 },
+                ..Default::default()
+            },
+        ).unwrap();
+        assert_children_in_bounds_f32(&children, "identical_parents spx");
+        let children = factory_multi_parent_dispatch(
+            &[&p1, &p2, &p3],
+            CrossoverConfiguration {
+                method: Crossover::Pcx { num_parents: 3 },
+                ..Default::default()
+            },
+        ).unwrap();
+        assert_children_in_bounds_f32(&children, "identical_parents pcx");
+    }
+}
+
+#[test]
+fn f32_bounds_spx_empty_ranges_overflow_finite() {
+    let mut p1 = RangeChromosome::<f32>::new();
+    let mut p2 = RangeChromosome::<f32>::new();
+    let mut p3 = RangeChromosome::<f32>::new();
+    let mut genes1 = Vec::with_capacity(2);
+    let mut genes2 = Vec::with_capacity(2);
+    let mut genes3 = Vec::with_capacity(2);
+    genes1.push(RangeGene::new(0, vec![], f32::MAX / 1.5));
+    genes1.push(RangeGene::new(1, vec![], -f32::MAX / 1.5));
+    genes2.push(RangeGene::new(0, vec![], -f32::MAX / 1.5));
+    genes2.push(RangeGene::new(1, vec![], f32::MAX / 1.5));
+    genes3.push(RangeGene::new(0, vec![], f32::MAX / 3.0));
+    genes3.push(RangeGene::new(1, vec![], -f32::MAX / 3.0));
+    p1.set_dna(std::borrow::Cow::Owned(genes1));
+    p2.set_dna(std::borrow::Cow::Owned(genes2));
+    p3.set_dna(std::borrow::Cow::Owned(genes3));
+    for _ in 0..100 {
+        let children = factory_multi_parent_dispatch(
+            &[&p1, &p2, &p3],
+            CrossoverConfiguration {
+                method: Crossover::Spx { num_parents: 3 },
+                ..Default::default()
+            },
+        ).unwrap();
+        assert_children_in_bounds_f32(&children, "empty_ranges spx");
+    }
+}
+
+#[test]
+fn f32_bounds_undx_property() {
+    for bounds in BOUND_SETS {
+        for _ in 0..ITERATIONS {
+            let (p1, p2, p3) = build_three_parents_f32(bounds);
+            let children = factory_multi_parent_dispatch(
+                &[&p1, &p2, &p3],
+                CrossoverConfiguration {
+                    method: Crossover::Undx { num_parents: 3 },
+                    ..Default::default()
+                },
+            ).unwrap();
+            assert_children_in_bounds_f32(&children, &format!("undx_property bounds={:?}", bounds));
+        }
+    }
+}
+
+#[test]
+fn f32_bounds_spx_property() {
+    for bounds in BOUND_SETS {
+        for _ in 0..ITERATIONS {
+            let (p1, p2, p3) = build_three_parents_f32(bounds);
+            let children = factory_multi_parent_dispatch(
+                &[&p1, &p2, &p3],
+                CrossoverConfiguration {
+                    method: Crossover::Spx { num_parents: 3 },
+                    ..Default::default()
+                },
+            ).unwrap();
+            assert_children_in_bounds_f32(&children, &format!("spx_property bounds={:?}", bounds));
+        }
+    }
+}
+
+#[test]
+fn f32_bounds_pcx_property() {
+    for bounds in BOUND_SETS {
+        for _ in 0..ITERATIONS {
+            let (p1, p2, p3) = build_three_parents_f32(bounds);
+            let children = factory_multi_parent_dispatch(
+                &[&p1, &p2, &p3],
+                CrossoverConfiguration {
+                    method: Crossover::Pcx { num_parents: 3 },
+                    ..Default::default()
+                },
+            ).unwrap();
+            assert_children_in_bounds_f32(&children, &format!("pcx_property bounds={:?}", bounds));
         }
     }
 }

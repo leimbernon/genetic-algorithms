@@ -2,6 +2,7 @@
 
 use crate::chromosomes::Range as RangeChromosome;
 use crate::error::GaError;
+use crate::operations::narrowing::narrow_keep_finite;
 use crate::traits::LinearChromosome;
 use rand::Rng;
 use std::borrow::Cow;
@@ -92,8 +93,8 @@ where
 
         let mut gene1 = dna1[i].clone();
         let mut gene2 = dna2[i].clone();
-        gene1.value = T::from_f64(c1_val);
-        gene2.value = T::from_f64(c2_val);
+        gene1.value = narrow_keep_finite(c1_val, dna1[i].value, T::from_f64);
+        gene2.value = narrow_keep_finite(c2_val, dna2[i].value, T::from_f64);
 
         child_dna_1.push(gene1);
         child_dna_2.push(gene2);
