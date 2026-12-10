@@ -1,34 +1,38 @@
 ---
-gsd_state_version: 1.0
-milestone: v3.0.0
-milestone_name: — Advanced Representations, Alternative Strategies & Architecture Simplification
-status: Milestone complete — awaiting next milestone
-stopped_at: Milestone v3.0.0 archived
-last_updated: "2026-06-24T00:05:00.000Z"
-last_activity: 2026-06-24 — Milestone v3.0.0 completed, archived, and tagged
+gsd_state_version: "1.0"
+milestone: v3.1.0
+milestone_name: f32 Support & Pluggable Local Search
+status: ready_to_plan
+last_updated: "2026-12-10T14:30:00.000Z"
+last_activity: 2026-12-10
 progress:
-  total_phases: 51
-  completed_phases: 51
-  total_plans: 121
-  completed_plans: 121
-  percent: 100
+  total_phases: 5
+  completed_phases: 0
+  total_plans: 0
+  completed_plans: 0
+  percent: 0
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-06-24)
+See: .planning/PROJECT.md (updated 2026-12-10)
 
 **Core value:** Users can solve complex optimization problems with composable, performant genetic algorithms — without fighting the library
-**Current focus:** Planning next milestone
+**Current focus:** Phase 85 — f32 for Real-Valued Operators & Engines (v3.1.0)
 
 ## Current Position
 
-Phase: Milestone v3.0.0 complete
+Milestone: v3.1.0 — f32 Support & Pluggable Local Search (Phases 85-89)
+Phase: 85 of 89 (f32 for Real-Valued Operators & Engines) — not started
 Plan: —
-Status: Awaiting next milestone
-Last activity: 2026-06-23 — Milestone v3.0.0 completed and archived
+Status: Roadmap created, ready to plan Phase 85
+Last activity: 2026-12-10 — Roadmap created for v3.1.0 (5 phases, 31/31 requirements mapped)
+
+Progress: [░░░░░░░░░░] 0%
+
+Tracks: f32 (85 → 86) and local search (87 → 88 → 89) are independent and may run in parallel; the local-search chain is strict.
 
 ## Accumulated Context
 
@@ -58,6 +62,22 @@ Last activity: 2026-06-23 — Milestone v3.0.0 completed and archived
 - [Phase ?]: v3.0.0: Discretionary local-search clone retained — >=10 elimination target met exactly (10 of 19); parallel-path clone architecturally required for rayon
 - [Phase ?]: with_fitness_fn trigger pattern for calculate_fitness during init
 
+### Decisions (v3.1.0 — locked at roadmap creation)
+
+- v3.1.0: Zero new dependencies; stay on rand 0.9, metrics 0.24, MSRV 1.81. Additive-only minor release (new traits, builder methods, `Copy`-payload enum variants, `#[serde(default)]` fields, default no-op observer hooks)
+- v3.1.0: Local search sees **penalised** fitness — engine re-applies constraint penalties to the operator's result; operator receives the uncached raw fitness fn (LS-07)
+- v3.1.0: Legacy `HillClimbing` is **fixed** to honour `ProblemSolving::Maximization` and `LocalSearchConfiguration.hill_climbing`; CHANGELOG "fixed"; seeded results of existing memetic users change (RNG source moves to `ctx.rng`) (LS-09)
+- v3.1.0: **Strict error propagation on ALL local-search paths** (custom + legacy enum): first error by index stops the run with `GaError`, individual restored first, fitness-fn `.expect()` becomes `ConfigurationError`; CHANGELOG "changed" (LS-08). Supersedes research recommendation to silent-skip the legacy path
+- v3.1.0: **Delta-evaluation hook ships in v3.1.0** — optional, falls back to full evaluation on `None`, structs not enum variants (PLS-04)
+- v3.1.0: `LocalSearchContext` carries `problem_solving`, is `#[non_exhaustive]` with `new(..)`, has `is_better`/`expired` helpers (LS-02)
+- v3.1.0: `best_delta` positive = improvement for Min and Max; initialised `0.0`; always finite; measured before Baldwinian restore (LSS-02)
+- v3.1.0: Configured-but-skipped generations report `Some(zeroed)` `LocalSearchStats`; `None` only when LS is off (LSS-01)
+- v3.1.0: GP f32 via additive `MathNode32`; `GpNode` trait unchanged; fitness stays f64; generic GP value type deferred to v4 (GPF-01)
+- v3.1.0: Local-search operator `Arc<dyn ChromosomeLocalSearch<U>>` lives on the `Ga` struct, never in `GaConfiguration`; adapters for the legacy enum are concrete, never a blanket impl
+- v3.1.0: Per-call RNG is a pure keyed derivation `rng::make_rng_stream(seed, generation, index)` that never touches the global `COUNTER`
+- v3.1.0: f32 engine internals (CMA-ES/PSO/EDA/DE state) stay f64; clamp in f64 then narrow to f32; f32 impls are added beside f64 code so golden-test RNG order is untouched
+- v3.1.0: Extract-then-extend — the duplicated memetic block moves verbatim into `src/engines/ga/memetic.rs` as a behaviour-preserving step before any new behaviour (first plan of Phase 87)
+
 ### Decisions (phase 59)
 
 - v3.0.0: IPOP-CMA-ES example uses DIMENSIONS=10, stagnation_threshold=50, max_restarts=3 — bounds example to at most 800 generations while demonstrating restart benefit on multimodal Rastrigin landscape
@@ -67,6 +87,7 @@ Last activity: 2026-06-23 — Milestone v3.0.0 completed and archived
 - 2026-05-19: Roadmap created — Phases 47-53 defined for v3.0.0
 - 2026-05-31: Phases 54 (N-ary selection) and 55 (VectorFitness) completed
 - 2026-06-01: Phase 56 (CMA-ES) complete; phases 57-65 added to ROADMAP with goals and success criteria; `DeGene` renamed to `RealGene`
+- 2026-12-10: v3.1.0 roadmap created — Phases 85-89 (f32 operators/engines, GP f32, LS foundation, LS stats/observer, permutation LS + TSP); 31/31 requirements mapped; v3.0.0 collapsed to an archive reference
 
 ### Decisions (phase 56)
 
@@ -89,7 +110,13 @@ Last activity: 2026-06-23 — Milestone v3.0.0 completed and archived
 
 ### Blockers/Concerns
 
-(none — milestone complete)
+- No blockers. Research flags to honour during planning:
+  - Phase 85 (MEDIUM): CMA-ES/PSO/Scatter re-read state from f32-quantised genes — convergence tolerances need empirical tuning
+  - Phase 86: short design spike to confirm f32 constants/terminals only (not f32-native evaluation)
+  - Phase 87: highest-risk refactor (memetic extraction) and the behaviour changes to legacy local search (HillClimbing fix, strict errors) — needs CHANGELOG entries
+  - Phase 88: `GenerationStats` struct-literal change (4 in-repo sites) — run `cargo semver-checks`
+- `.planning/config.json` is absent: `phase_id_convention` defaults to `sequential`; granularity assumed standard-to-fine (5 phases requested by orchestrator)
+- Cargo.toml version bump to 3.1.0 must be the first commit on `milestone/v3.1.0` before any phase work merges
 
 ## Deferred Items
 
@@ -101,8 +128,8 @@ Items acknowledged and deferred at milestone close on 2026-06-24:
 
 ## Session Continuity
 
-Last session: 2026-06-24T00:05:00.000Z
-Stopped at: Milestone v3.0.0 archived
+Last session: 2026-12-10T14:30:00.000Z
+Stopped at: v3.1.0 roadmap created (Phases 85-89); no phase planned yet
 Resume file: —
 
 ## Performance Metrics
@@ -123,4 +150,5 @@ Resume file: —
 
 ## Operator Next Steps
 
-- Start the next milestone with /gsd-new-milestone
+- Run `/gsd-plan-phase 85` (f32 track) and/or `/gsd-plan-phase 87` (local-search track) — the two tracks are independent
+- First commit on `milestone/v3.1.0` must bump `Cargo.toml` to `3.1.0`
