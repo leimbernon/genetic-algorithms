@@ -2,14 +2,19 @@
 gsd_state_version: "1.0"
 milestone: v3.1.0
 milestone_name: f32 Support & Pluggable Local Search
-status: ready_to_plan
-last_updated: "2026-12-10T14:30:00.000Z"
+current_phase: 85
+current_phase_name: f32 for Real-Valued Operators & Engines
+status: executing
+stopped_at: Completed 85-01-PLAN.md
+last_updated: "2026-12-10T15:54:41.306Z"
 last_activity: 2026-12-10
+last_activity_desc: Phase 85 execution started
+state_head: 9f84b705d4e58b0963548badcc51f5b7b4ed1ae2
 progress:
-  total_phases: 5
+  total_phases: 1
   completed_phases: 0
-  total_plans: 0
-  completed_plans: 0
+  total_plans: 5
+  completed_plans: 1
   percent: 0
 ---
 
@@ -20,15 +25,15 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-10)
 
 **Core value:** Users can solve complex optimization problems with composable, performant genetic algorithms — without fighting the library
-**Current focus:** Phase 85 — f32 for Real-Valued Operators & Engines (v3.1.0)
+**Current focus:** Phase 85 — f32 for Real-Valued Operators & Engines
 
 ## Current Position
 
 Milestone: v3.1.0 — f32 Support & Pluggable Local Search (Phases 85-89)
-Phase: 85 of 89 (f32 for Real-Valued Operators & Engines) — not started
-Plan: —
-Status: Roadmap created, ready to plan Phase 85
-Last activity: 2026-12-10 — Roadmap created for v3.1.0 (5 phases, 31/31 requirements mapped)
+Phase: 85 (f32 for Real-Valued Operators & Engines) — EXECUTING
+Plan: 2 of 5
+Status: Ready to execute
+Last activity: 2026-12-10 — Phase 85 execution started
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -61,6 +66,8 @@ Tracks: f32 (85 → 86) and local search (87 → 88 → 89) are independent and 
 - [Phase ?]: v3.0.0: extract_elite returns Vec<usize> indices (D-10) — allocation-free extract phase; caller clones from pre-survivor-selection snapshot
 - [Phase ?]: v3.0.0: Discretionary local-search clone retained — >=10 elimination target met exactly (10 of 19); parallel-path clone architecturally required for rayon
 - [Phase ?]: with_fitness_fn trigger pattern for calculate_fitness during init
+- [Phase 85]: Plan 85-01: multi-entry Range<f32>::with_real_value clamps to the envelope (min lo, max hi); bounds() stays first-entry (D-05). Flagged costly assumption A2.
+- [Phase 85]: Plan 85-01: f64 to_bits fingerprints (tests/test_f64_fingerprint.rs, commit 531e656) are enforced only on macos-aarch64; goldens guard other platforms.
 
 ### Decisions (v3.1.0 — locked at roadmap creation)
 
@@ -128,9 +135,9 @@ Items acknowledged and deferred at milestone close on 2026-06-24:
 
 ## Session Continuity
 
-Last session: 2026-12-10T14:30:00.000Z
-Stopped at: v3.1.0 roadmap created (Phases 85-89); no phase planned yet
-Resume file: —
+Last session: 2026-12-10T15:54:41.289Z
+Stopped at: Completed 85-01-PLAN.md
+Resume file: None
 
 ## Performance Metrics
 
@@ -147,6 +154,11 @@ Resume file: —
 | Phase 80 P01 | 5min | 2 tasks | 2 files |
 | Phase Phase 80 PP02 | 2min | 1 task tasks | 1 file files |
 | Phase 80 P03 | 5min | 2 tasks | 2 files |
+**Per-Plan Metrics:**
+
+| Plan | Duration | Tasks | Files |
+|------|----------|-------|-------|
+| Phase 85 P01 | 20 min | 2 tasks | 6 files |
 
 ## Operator Next Steps
 

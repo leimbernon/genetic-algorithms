@@ -7,6 +7,7 @@
 
 use crate::chromosomes::Range as RangeChromosome;
 use crate::operations::mutation::gaussian::GaussianConvertible;
+use crate::operations::narrowing::narrow_keep_finite;
 use crate::traits::LinearChromosome;
 use rand::Rng;
 use std::fmt::Debug;
@@ -54,7 +55,7 @@ where
     // No clamp needed — random_range stays in [lo_f64, hi_f64] by construction.
     // For integer types, T::from_f64 rounds (Pitfall 6) — intentional.
     let new_val_f64: f64 = rng.random_range(lo_f64..=hi_f64);
-    gene.value = T::from_f64(new_val_f64);
+    gene.value = narrow_keep_finite(new_val_f64, gene.value, T::from_f64);
     individual.set_gene(idx, gene);
 
     crate::log_debug!(

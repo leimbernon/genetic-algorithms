@@ -12,6 +12,7 @@
 
 use crate::chromosomes::Range as RangeChromosome;
 use crate::error::GaError;
+use crate::operations::narrowing::narrow_keep_finite;
 use crate::traits::LinearChromosome;
 use rand::Rng;
 use std::fmt::Debug;
@@ -99,7 +100,7 @@ where
 
     let new_val_f64 = (current_f64 + delta * range_span).clamp(lo_f64, hi_f64);
 
-    gene.value = T::from_f64(new_val_f64);
+    gene.value = narrow_keep_finite(new_val_f64, gene.value, T::from_f64);
     individual.set_gene(idx, gene);
 
     crate::log_debug!(target="mutation_events", method="polynomial"; "Polynomial mutation applied at gene {} with eta_m={}", idx, eta_m);

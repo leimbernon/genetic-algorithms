@@ -238,7 +238,21 @@ Full archive: `.planning/milestones/v3.0.0-ROADMAP.md`
   - Add f32 impls beside the f64 code so golden-test RNG order is untouched.
   - Tests use f32 tolerances (`F32_TOL`, about 1e-4 relative), never f64 tolerances. Research flag (MEDIUM): CMA-ES/PSO/Scatter re-read state from f32-quantised genes, so tolerances need empirical tuning; an f64 shadow state is a follow-up only if needed.
   - Docs: `real_gene.rs` module doc and `docs/traits.md`.
-**Plans**: TBD
+**Plans**: 1/5 plans executed
+
+Plans:
+**Wave 1**
+- [x] 85-01-PLAN.md — Tracer: pin f64 fingerprints first, then `RealGene` for `Range<f32>`/`MultiRangeGenotype<f32>` (macro) end-to-end through CMA-ES and `Ga`; RealGene f32 contract tests (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 85-02-PLAN.md — f32-only non-finite guard `narrow_keep_finite` at the 9 mutation narrowing sites + f32 bounds/NaN-parameter tests (wave 2)
+- [ ] 85-04-PLAN.md — DE/Scatter/PSO/EDA (+ MultiRange, CMA precision floor) f32 convergence and out-of-box bounds tests; f32 serde checkpoint round-trip/resume/malformed-input (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 85-03-PLAN.md — Guard the 6 real-valued crossovers + compile-time-exhaustive operator × {f32, f64} coverage matrix (wave 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 85-05-PLAN.md — RealGene rustdoc + `docs/traits.md` + engine docs + CHANGELOG; full phase gate incl. wasm32 (wave 4)
 
 ### Phase 86: GP with f32 Terminals
 **Goal**: Users can build, evaluate and evolve Genetic Programming trees whose constants and variables are `f32`, without any change to the existing `GpNode` trait or to f64 GP code.
@@ -328,7 +342,7 @@ Phases execute in numeric order (85 → 86 → 87 → 88 → 89); the f32 track 
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 85. f32 for Real-Valued Operators & Engines | 0/TBD | Not started | - |
+| 85. f32 for Real-Valued Operators & Engines | 1/5 | In Progress | - |
 | 86. GP with f32 Terminals | 0/TBD | Not started | - |
 | 87. Pluggable Local Search Foundation | 0/TBD | Not started | - |
 | 88. Local Search Statistics & Observer | 0/TBD | Not started | - |

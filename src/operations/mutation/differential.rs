@@ -14,6 +14,7 @@
 use crate::chromosomes::Range as RangeChromosome;
 use crate::error::GaError;
 use crate::operations::mutation::gaussian::GaussianConvertible;
+use crate::operations::narrowing::narrow_keep_finite;
 use crate::traits::LinearChromosome;
 use rand::Rng;
 use std::any::Any;
@@ -132,7 +133,7 @@ where
                     let lo_f = <$t as GaussianConvertible>::to_f64(lo);
                     let hi_f = <$t as GaussianConvertible>::to_f64(hi);
                     let clamped = mutant_f.clamp(lo_f, hi_f);
-                    new_dna[i].value = <$t as GaussianConvertible>::from_f64(clamped);
+                    new_dna[i].value = narrow_keep_finite(clamped, new_dna[i].value, <$t as GaussianConvertible>::from_f64);
                 }
                 target.set_dna(Cow::Owned(new_dna));
                 crate::log_debug!(target: "mutation_events", "Finished differential mutation");

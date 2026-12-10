@@ -9,6 +9,7 @@
 //! gene values to and from `f64`.
 
 use crate::chromosomes::Range as RangeChromosome;
+use crate::operations::narrowing::narrow_keep_finite;
 use crate::traits::LinearChromosome;
 use rand::Rng;
 use std::fmt::Debug;
@@ -64,7 +65,7 @@ where
     let noise: f64 = (-2.0 * u1.ln()).sqrt() * u2.cos() * sigma;
     let new_val_f64 = (current + noise).clamp(lo_f64, hi_f64);
 
-    gene.value = T::from_f64(new_val_f64);
+    gene.value = narrow_keep_finite(new_val_f64, gene.value, T::from_f64);
     individual.set_gene(idx, gene);
 }
 
@@ -178,6 +179,6 @@ pub fn multi_range_gaussian_mutation<T>(
     let noise: f64 = (-2.0 * u1.ln()).sqrt() * u2.cos() * gene.mutation_rate;
     let new_val_f64 = (current + noise).clamp(lo_f64, hi_f64);
 
-    gene.value = T::from_f64(new_val_f64);
+    gene.value = narrow_keep_finite(new_val_f64, gene.value, T::from_f64);
     individual.set_gene(idx, gene);
 }

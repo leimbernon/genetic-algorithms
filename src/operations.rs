@@ -28,6 +28,7 @@ pub mod crossover;
 pub mod extension;
 pub mod local_search;
 pub mod mutation;
+pub(crate) mod narrowing;
 pub mod selection;
 pub mod survivor;
 

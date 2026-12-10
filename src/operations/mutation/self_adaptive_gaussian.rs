@@ -10,6 +10,7 @@
 use crate::chromosomes::Range as RangeChromosome;
 use crate::error::GaError;
 use crate::operations::mutation::gaussian::GaussianConvertible;
+use crate::operations::narrowing::narrow_keep_finite;
 use crate::traits::SelfAdaptive;
 use rand::Rng;
 use std::fmt::Debug;
@@ -116,7 +117,7 @@ where
     let noise: f64 = (-2.0 * u1.ln()).sqrt() * u2.cos() * sigma;
 
     let new_val = (current + noise).clamp(lo_f64, hi_f64);
-    gene.value = T::from_f64(new_val);
+    gene.value = narrow_keep_finite(new_val, gene.value, T::from_f64);
     individual.dna[idx] = gene;
 
     crate::log_debug!(

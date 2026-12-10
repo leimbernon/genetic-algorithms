@@ -5,6 +5,7 @@
 
 use crate::chromosomes::Range as RangeChromosome;
 use crate::operations::mutation::gaussian::GaussianConvertible;
+use crate::operations::narrowing::narrow_keep_finite;
 use crate::traits::LinearChromosome;
 use rand::Rng;
 use std::fmt::Debug;
@@ -97,7 +98,7 @@ where
     let noise: f64 = levy_step * (hi_f64 - lo_f64);
 
     let new_val_f64 = (current + noise).clamp(lo_f64, hi_f64);
-    gene.value = T::from_f64(new_val_f64);
+    gene.value = narrow_keep_finite(new_val_f64, gene.value, T::from_f64);
     individual.set_gene(idx, gene);
 
     crate::log_debug!(
