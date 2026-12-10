@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.1.0] - Unreleased
+
+### Added — f32 RealGene support (GitHub #293, part 1)
+- `RealGene` trait implemented for `Range<f32>` and `MultiRangeGenotype<f32>` — all five RealGene engines (DE, Scatter Search, CMA-ES, PSO, EDA) now accept f32 genes with the same ergonomics as f64
+- Operator × gene-type coverage test (`tests/operations/test_f32_coverage.rs`) — compile-time exhaustive match ensures every real-valued mutation/crossover variant is classified and tested on f32 (and f64 baseline); fails to compile if a new variant is added without f32 support
+
+### Fixed — f32 operator non-finite guard
+- All 9 mutation narrowing sites (Gaussian, Cauchy, LevyFlight, Polynomial, Uniform, NonUniform, Differential, SelfAdaptiveGaussian) and 9 crossover narrowing sites (SBX, Arithmetic, BlendAlpha, UNDX, SPX, PCX) now guard against non-finite f32 results and f32 overflow
+- New `narrow_keep_finite` helper in `src/operations/narrowing.rs` keeps the previous gene value when the narrowed f32 is NaN, ±inf, or overflowed; f64/i32/i64 paths are untouched (D-02)
+- f64 `to_bits` fingerprints and 4 golden tests remain byte-identical after every operator-file edit (F32-05 phase gate)
+
+### Added — Documentation
+- `src/traits/real_gene.rs` module doc: f32 genes section, precision floor table, limitations, runnable f32 doctest
+- `docs/traits.md`: new `RealGene` section with behaviour table, f32 example, precision floor, checkpoint trust note
+- `docs/engines.md`, `docs/pso.md`, `docs/cma.md`, `docs/eda.md`: variable type lines updated to include f32 genes and link to RealGene docs
+- Stale pre-Phase-56 `DeGene` reference in `docs/engines.md` replaced with `RealGene`
+
 ## [3.0.0] - 2026-06-24
 
 v3.0.0 is a major release focused on **advanced representations, alternative metaheuristics, and architecture simplification**. It introduces five new optimization engines (CMA-ES, PSO, EDA, HillClimb, Permutate), three new genotypes for permutation and per-gene-bounded problems, tree chromosomes for Genetic Programming, variable-length chromosomes, lexicase selection, batch & surrogate-assisted fitness evaluation, and removes the long-deprecated `Reporter<U>` API. See [`MIGRATION.md`](./MIGRATION.md) for migration recipes for every breaking change.
