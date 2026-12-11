@@ -429,4 +429,46 @@ mod tests {
             vec![0, 1, 2]
         );
     }
+
+    #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
+    #[test]
+    fn step_identical_on_1_and_4_threads() {
+        let run = |threads: usize, generation: usize| -> Vec<Vec<u64>> {
+            #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
+            let pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(threads)
+                .build()
+                .expect("thread pool");
+            let mut offspring: Vec<Chrom> = (0..64)
+                .map(|i| chromosome(&[1.0 + i as f64 * 0.05, -2.0, 3.0 - i as f64 * 0.01]))
+                .collect();
+            let candidates: Vec<usize> = (0..offspring.len()).collect();
+            pool.install(|| {
+                refine_offspring(
+                    &mut offspring,
+                    &candidates,
+                    LocalSearchMode::Lamarckian,
+                    &RandomNudge,
+                    &sphere,
+                    step(generation),
+                )
+            })
+            .unwrap();
+            offspring.iter().map(bits).collect()
+        };
+
+        let one_thread = run(1, 3);
+        let four_threads = run(4, 3);
+        assert_eq!(
+            one_thread, four_threads,
+            "the step must not depend on the thread count"
+        );
+
+        // Guards against an operator that ignores its stream.
+        assert_ne!(
+            one_thread,
+            run(1, 4),
+            "a different generation must give a different result"
+        );
+    }
 }
