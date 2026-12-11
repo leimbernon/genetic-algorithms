@@ -4,9 +4,12 @@
 //! Phase 87 moves the duplicated memetic block out of the two `Ga` run loops into
 //! `src/engines/ga/memetic.rs`. This file pins the exact `f64::to_bits()` outcome of a
 //! seeded `Ga` run with the `LocalSearch::HillClimbing` enum for every application
-//! strategy under both modes (4 x 2 = 8 cases), captured on the UNMODIFIED tree before
-//! the first edit under `src/engines/ga/`. If the extraction changes any observable
-//! result, the single test below fails and names the offending case.
+//! strategy under both modes (4 x 2 = 8 cases). The fingerprints were captured on the
+//! UNMODIFIED tree before the first edit under `src/engines/ga/` (extraction), and
+//! re-captured after Plan 06 changes the RNG from the global counter to a per-call
+//! `ctx.rng` stream (locked decision 2 in ROADMAP.md). If any change to existing
+//! seeded local-search results is unintentional, the single test below fails and names
+//! the offending case.
 //!
 //! # Why a dedicated test binary
 //!
@@ -160,17 +163,17 @@ fn all_cases() -> Vec<(&'static str, u64)> {
     ]
 }
 
-// ─── Expected fingerprints (captured on CAPTURE_PLATFORM, pre-extraction) ─────
+// ─── Expected fingerprints (captured on CAPTURE_PLATFORM, post-87-06 RNG change) ─────
 
 const EXPECTED: &[(&str, u64)] = &[
-    ("all_offspring_lamarckian", 0xff51c02aaf183510),
-    ("all_offspring_baldwinian", 0x20c3f5da151b8523),
-    ("best_n_lamarckian", 0xa20c58e66b69aec0),
-    ("best_n_baldwinian", 0x8426d3961dfd0260),
-    ("probabilistic_lamarckian", 0xe7977f4a95567ca6),
-    ("probabilistic_baldwinian", 0x60ce008695642660),
-    ("every_n_generations_lamarckian", 0x7e5967055d0977d8),
-    ("every_n_generations_baldwinian", 0x2aca087fc295e4aa),
+    ("all_offspring_lamarckian", 0x6d6b25c0c3948777),
+    ("all_offspring_baldwinian", 0x0de310dd543103be),
+    ("best_n_lamarckian", 0xbb752ab68798302c),
+    ("best_n_baldwinian", 0xb9586ef459047454),
+    ("probabilistic_lamarckian", 0x69a02ceba13e5c6f),
+    ("probabilistic_baldwinian", 0xd32944e04a8901b1),
+    ("every_n_generations_lamarckian", 0x9aa02e213fc34c76),
+    ("every_n_generations_baldwinian", 0x2af08af74b375f22),
 ];
 
 #[test]

@@ -16,6 +16,7 @@ use genetic_algorithms::traits::{
     LocalSearchConfig, MutationConfig, SelectionConfig, StoppingConfig,
 };
 use rand::Rng;
+use rayon::iter::{IntoParallelIterator, ParallelIterator};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -681,4 +682,170 @@ fn hill_climbing_edge_inputs() {
     // Should not panic
     let result = config.improve(&mut chromo, &sphere_fitness, &mut ctx);
     assert!(result.is_ok());
+}
+
+// ---------------------------------------------------------------------------
+// Phase 87-06: Parallel determinism and deadline tests (parallel feature only)
+// ---------------------------------------------------------------------------
+
+#[cfg(feature = "parallel")]
+#[test]
+fn hill_climbing_identical_on_1_and_4_threads() {
+    use genetic_algorithms::rng::make_rng_stream;
+    use rayon::ThreadPoolBuilder;
+
+    let config = HillClimbingConfig {
+        step_size: 0.5,
+        max_iterations: 10,
+    };
+
+    // Test with HillClimbingConfig
+    let individuals_1: Vec<_> = (0..64)
+        .map(|i| {
+            let mut chromo = genetic_algorithms::chromosomes::Range::<f64>::new();
+            let genes: Vec<genetic_algorithms::genotypes::Range<f64>> = (0..4)
+                .map(|j| genetic_algorithms::genotypes::Range::new(j, vec![(-10.0, 10.0)], 8.0))
+                .collect();
+            chromo.set_dna(std::borrow::Cow::Owned(genes));
+            chromo.set_fitness(sphere_fitness(chromo.dna()));
+            (chromo, make_rng_stream(Some(7), 3, i))
+        })
+        .collect();
+
+    let individuals_4: Vec<_> = (0..64)
+        .map(|i| {
+            let mut chromo = genetic_algorithms::chromosomes::Range::<f64>::new();
+            let genes: Vec<genetic_algorithms::genotypes::Range<f64>> = (0..4)
+                .map(|j| genetic_algorithms::genotypes::Range::new(j, vec![(-10.0, 10.0)], 8.0))
+                .collect();
+            chromo.set_dna(std::borrow::Cow::Owned(genes));
+            chromo.set_fitness(sphere_fitness(chromo.dna()));
+            (chromo, make_rng_stream(Some(7), 3, i))
+        })
+        .collect();
+
+    // Run on 1 thread
+    let pool1 = ThreadPoolBuilder::new().num_threads(1).build().unwrap();
+    let results_1: Vec<_> = pool1.install(|| {
+        individuals_1
+            .into_iter()
+            .map(|(mut chromo, mut rng)| {
+                let mut ctx = LocalSearchContext::new(&mut rng, 3, None, ProblemSolving::Minimization);
+                config.improve(&mut chromo, &sphere_fitness, &mut ctx).unwrap();
+                (chromo.dna().to_vec(), chromo.fitness())
+            })
+            .collect()
+    });
+
+    // Run on 4 threads
+    let pool4 = ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+    let results_4: Vec<_> = pool4.install(|| {
+        individuals_4
+            .into_par_iter()
+            .map(|(mut chromo, mut rng)| {
+                let mut ctx = LocalSearchContext::new(&mut rng, 3, None, ProblemSolving::Minimization);
+                config.improve(&mut chromo, &sphere_fitness, &mut ctx).unwrap();
+                (chromo.dna().to_vec(), chromo.fitness())
+            })
+            .collect()
+    });
+
+    // Compare results bit-by-bit
+    for ((dna1, fit1), (dna4, fit4)) in results_1.iter().zip(results_4.iter()) {
+        assert_eq!(dna1.len(), dna4.len());
+        for (g1, g4) in dna1.iter().zip(dna4.iter()) {
+            assert_eq!(g1.value().to_bits(), g4.value().to_bits());
+        }
+        assert_eq!(fit1.to_bits(), fit4.to_bits());
+    }
+
+    // Test with LocalSearch enum (should also be deterministic)
+    let config_enum = LocalSearch::HillClimbing;
+
+    let individuals_1: Vec<_> = (0..64)
+        .map(|i| {
+            let mut chromo = genetic_algorithms::chromosomes::Range::<f64>::new();
+            let genes: Vec<genetic_algorithms::genotypes::Range<f64>> = (0..4)
+                .map(|j| genetic_algorithms::genotypes::Range::new(j, vec![(-10.0, 10.0)], 8.0))
+                .collect();
+            chromo.set_dna(std::borrow::Cow::Owned(genes));
+            chromo.set_fitness(sphere_fitness(chromo.dna()));
+            (chromo, make_rng_stream(Some(7), 3, i))
+        })
+        .collect();
+
+    let individuals_4: Vec<_> = (0..64)
+        .map(|i| {
+            let mut chromo = genetic_algorithms::chromosomes::Range::<f64>::new();
+            let genes: Vec<genetic_algorithms::genotypes::Range<f64>> = (0..4)
+                .map(|j| genetic_algorithms::genotypes::Range::new(j, vec![(-10.0, 10.0)], 8.0))
+                .collect();
+            chromo.set_dna(std::borrow::Cow::Owned(genes));
+            chromo.set_fitness(sphere_fitness(chromo.dna()));
+            (chromo, make_rng_stream(Some(7), 3, i))
+        })
+        .collect();
+
+    let pool1 = ThreadPoolBuilder::new().num_threads(1).build().unwrap();
+    let results_1: Vec<_> = pool1.install(|| {
+        individuals_1
+            .into_iter()
+            .map(|(mut chromo, mut rng)| {
+                let mut ctx = LocalSearchContext::new(&mut rng, 3, None, ProblemSolving::Minimization);
+                <LocalSearch as genetic_algorithms::traits::ChromosomeLocalSearch<_>>::improve(
+                    &config_enum, &mut chromo, &sphere_fitness, &mut ctx
+                ).unwrap();
+                (chromo.dna().to_vec(), chromo.fitness())
+            })
+            .collect()
+    });
+
+    let pool4 = ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+    let results_4: Vec<_> = pool4.install(|| {
+        individuals_4
+            .into_par_iter()
+            .map(|(mut chromo, mut rng)| {
+                let mut ctx = LocalSearchContext::new(&mut rng, 3, None, ProblemSolving::Minimization);
+                <LocalSearch as genetic_algorithms::traits::ChromosomeLocalSearch<_>>::improve(
+                    &config_enum, &mut chromo, &sphere_fitness, &mut ctx
+                ).unwrap();
+                (chromo.dna().to_vec(), chromo.fitness())
+            })
+            .collect()
+    });
+
+    for ((dna1, fit1), (dna4, fit4)) in results_1.iter().zip(results_4.iter()) {
+        assert_eq!(dna1.len(), dna4.len());
+        for (g1, g4) in dna1.iter().zip(dna4.iter()) {
+            assert_eq!(g1.value().to_bits(), g4.value().to_bits());
+        }
+        assert_eq!(fit1.to_bits(), fit4.to_bits());
+    }
+}
+
+#[test]
+fn hill_climbing_stops_at_deadline() {
+    use std::time::{Duration, Instant};
+
+    let config = HillClimbingConfig {
+        step_size: 0.5,
+        max_iterations: 1000,
+    };
+
+    let genes: Vec<genetic_algorithms::genotypes::Range<f64>> = (0..4)
+        .map(|i| genetic_algorithms::genotypes::Range::new(i, vec![(-10.0, 10.0)], 8.0))
+        .collect();
+    let mut chromo = genetic_algorithms::chromosomes::Range::<f64>::new();
+    chromo.set_dna(std::borrow::Cow::Owned(genes));
+    chromo.set_fitness(sphere_fitness(chromo.dna()));
+
+    // Deadline already reached
+    let mut r = genetic_algorithms::rng::make_rng();
+    let mut ctx = LocalSearchContext::new(&mut r, 0, Some(Instant::now() - Duration::from_secs(1)), ProblemSolving::Minimization);
+    let result = config.improve(&mut chromo, &sphere_fitness, &mut ctx);
+    assert!(result.is_ok());
+    assert_eq!(result.unwrap(), 0, "no iterations should run when deadline already passed");
+
+    // Verify fitness function was not called (by checking fitness unchanged)
+    // We can't directly verify this without a mock, but we verified the iteration count is 0
 }

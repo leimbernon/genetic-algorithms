@@ -17,16 +17,17 @@
 //! aggregator such as `tests/test_engines.rs`.
 
 use genetic_algorithms::chromosomes::Range as RangeChromosome;
-use genetic_algorithms::configuration::ProblemSolving;
+use genetic_algorithms::configuration::{LocalSearchConfiguration, ProblemSolving};
 use genetic_algorithms::error::GaError;
 use genetic_algorithms::ga::Ga;
 use genetic_algorithms::genotypes::Range as RangeGene;
 use genetic_algorithms::operations::{
-    Crossover, GaussianParams, LocalSearchContext, Mutation, Selection, Survivor,
+    Crossover, GaussianParams, HillClimbingConfig, LocalSearch, LocalSearchApplicationStrategy,
+    LocalSearchContext, LocalSearchMode, Mutation, Selection, Survivor,
 };
 use genetic_algorithms::traits::{
     ChromosomeLocalSearch, ChromosomeT, ConfigurationT, CrossoverConfig, LinearChromosome,
-    MutationConfig, SelectionConfig, StoppingConfig,
+    LocalSearchConfig, MutationConfig, SelectionConfig, StoppingConfig,
 };
 use rand::Rng;
 use std::sync::Arc;
@@ -113,12 +114,97 @@ fn run_on_one_thread(seed: u64) -> Vec<u64> {
     }
 }
 
+fn bits_for_ga(mut ga: Ga<Chrom>) -> Vec<u64> {
+    #[cfg(feature = "parallel")]
+    {
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(1)
+            .build()
+            .expect("one-thread pool");
+        let pop = pool.install(|| ga.run().expect("GA run should succeed"));
+        pop.chromosomes.iter().flat_map(|c| {
+            let mut v = c.dna().iter().map(|g| g.value().to_bits()).collect::<Vec<_>>();
+            v.push(c.fitness().to_bits());
+            v
+        }).collect()
+    }
+    #[cfg(not(feature = "parallel"))]
+    {
+        let pop = ga.run().expect("GA run should succeed");
+        pop.chromosomes.iter().flat_map(|c| {
+            let mut v = c.dna().iter().map(|g| g.value().to_bits()).collect::<Vec<_>>();
+            v.push(c.fitness().to_bits());
+            v
+        }).collect()
+    }
+}
+
 #[test]
 fn seeded_runs_are_identical_on_one_thread() {
+    // Test 1: same seed on one thread gives bit-identical final populations
     let first = run_on_one_thread(42);
     let second = run_on_one_thread(42);
     assert_eq!(first, second, "same seed on one thread must repeat");
 
     let other = run_on_one_thread(43);
     assert_ne!(first, other, "a different seed must change the result");
+
+    // Test 2: max_iterations: 0 gives bit-identical results to no local search
+    let alleles = vec![RangeGene::new(0, vec![(-5.12_f64, 5.12_f64)], 0.0)];
+
+    // With max_iterations: 0
+    let mut ga0: Ga<Chrom> = Ga::new()
+        .with_population_size(30)
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(10))
+        .with_max_generations(10)
+        .with_problem_solving(ProblemSolving::Minimization)
+        .with_selection_method(Selection::Tournament)
+        .with_crossover_method(Crossover::Uniform)
+        .with_mutation_method(Mutation::Gaussian(GaussianParams { sigma: None }))
+        .with_survivor_method(Survivor::Fitness)
+        .with_alleles(alleles.clone())
+        .with_initialization_fn(
+            genetic_algorithms::initializers::range_random_initialization::<f64>,
+        )
+        .with_fitness_fn(sphere)
+        .with_rng_seed(42)
+        .with_local_search(genetic_algorithms::operations::LocalSearch::HillClimbing)
+        .with_local_search_configuration(
+            genetic_algorithms::configuration::LocalSearchConfiguration {
+                application_strategy: genetic_algorithms::operations::LocalSearchApplicationStrategy::AllOffspring,
+                mode: genetic_algorithms::operations::LocalSearchMode::Lamarckian,
+                method: genetic_algorithms::operations::LocalSearch::HillClimbing,
+                hill_climbing: genetic_algorithms::operations::HillClimbingConfig {
+                    step_size: 0.1,
+                    max_iterations: 0,
+                },
+            },
+        )
+        .build()
+        .expect("GA build should succeed");
+
+    let bits0 = bits_for_ga(ga0);
+
+    // Without local search
+    let mut ga_none: Ga<Chrom> = Ga::new()
+        .with_population_size(30)
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(10))
+        .with_max_generations(10)
+        .with_problem_solving(ProblemSolving::Minimization)
+        .with_selection_method(Selection::Tournament)
+        .with_crossover_method(Crossover::Uniform)
+        .with_mutation_method(Mutation::Gaussian(GaussianParams { sigma: None }))
+        .with_survivor_method(Survivor::Fitness)
+        .with_alleles(alleles)
+        .with_initialization_fn(
+            genetic_algorithms::initializers::range_random_initialization::<f64>,
+        )
+        .with_fitness_fn(sphere)
+        .with_rng_seed(42)
+        .build()
+        .expect("GA build should succeed");
+
+    let bits_none = bits_for_ga(ga_none);
+
+    assert_eq!(bits0, bits_none, "max_iterations: 0 must be bit-identical to no local search");
 }

@@ -13,16 +13,17 @@ use std::any::Any;
 use crate::operations::narrowing::narrow_keep_finite;
 use rand::Rng;
 
-/// The built-in enum runs its legacy hill-climbing implementation unchanged. It
-/// ignores the context and draws from the global RNG, exactly as before.
+/// The built-in enum forwards to the context-aware `HillClimbingConfig`
+/// implementation with default parameters. This makes it deterministic
+/// across thread counts when used through the `ChromosomeLocalSearch` trait.
 impl<U: LinearChromosome> ChromosomeLocalSearch<U> for LocalSearch {
     fn improve(
         &self,
         individual: &mut U,
         fitness_fn: &(dyn Fn(&[U::Gene]) -> f64 + Sync),
-        _ctx: &mut LocalSearchContext<'_>,
+        ctx: &mut LocalSearchContext<'_>,
     ) -> Result<usize, GaError> {
-        <LocalSearch as LocalSearchOperator>::improve(self, individual, fitness_fn)
+        <HillClimbingConfig as ChromosomeLocalSearch<U>>::improve(&HillClimbingConfig::default(), individual, fitness_fn, ctx)
     }
 }
 
