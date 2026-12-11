@@ -67,4 +67,20 @@ impl<'a> LocalSearchContext<'a> {
             ProblemSolving::Maximization => candidate > current,
         }
     }
+
+    /// Returns `true` once the deadline has passed.
+    ///
+    /// Always `false` when no deadline is set, and `false` on `wasm32`, where
+    /// `std::time::Instant` is unavailable. The clock is read only when a
+    /// deadline exists. Long-running operators should poll this between steps.
+    pub fn expired(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.deadline.is_some_and(|d| Instant::now() >= d)
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            false
+        }
+    }
 }
