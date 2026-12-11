@@ -3,7 +3,7 @@
 use genetic_algorithms::chromosomes::{Range, UniqueChromosome};
 use genetic_algorithms::configuration::{LocalSearchConfiguration, ProblemSolving};
 use genetic_algorithms::error::GaError;
-use genetic_algorithms::ga::Ga;
+use genetic_algorithms::ga::{Ga, TerminationCause};
 use genetic_algorithms::genotypes::{Range as RangeGene, UniqueGenotype};
 use genetic_algorithms::initializers::unique_random_initialization;
 use genetic_algorithms::operations::{
@@ -16,7 +16,7 @@ use genetic_algorithms::traits::{
     LocalSearchConfig, MutationConfig, SelectionConfig, StoppingConfig,
 };
 use rand::Rng;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -365,4 +365,64 @@ fn guard_noop_operator_under_both_run_loops() {
     ga.run_lexicase()
         .expect("a no-op operator must be accepted by run_lexicase()");
     assert!(operator.calls.load(Ordering::SeqCst) > 0);
+}
+
+#[test]
+fn guard_zero_duration_makes_no_calls() {
+    let operator = Arc::new(CountingSwap::default());
+    let mut ga = permutation_ga()
+        .with_max_duration_secs(0.0)
+        .with_local_search_operator(operator.clone())
+        .build()
+        .expect("GA build should succeed");
+
+    ga.run().expect("a spent time limit is a normal stop");
+
+    assert_eq!(operator.calls.load(Ordering::SeqCst), 0);
+    assert_eq!(ga.termination_cause, TerminationCause::TimeLimitReached);
+}
+
+/// Records whether the context it was given carried a deadline.
+#[derive(Default)]
+struct DeadlineProbe {
+    saw_deadline: AtomicBool,
+    saw_no_deadline: AtomicBool,
+}
+
+impl ChromosomeLocalSearch<Perm> for DeadlineProbe {
+    fn improve(
+        &self,
+        _individual: &mut Perm,
+        _fitness_fn: &(dyn Fn(&[PermGene]) -> f64 + Sync),
+        ctx: &mut LocalSearchContext<'_>,
+    ) -> Result<usize, GaError> {
+        if ctx.deadline.is_some() {
+            self.saw_deadline.store(true, Ordering::SeqCst);
+        } else {
+            self.saw_no_deadline.store(true, Ordering::SeqCst);
+        }
+        Ok(0)
+    }
+}
+
+#[test]
+fn guard_operator_sees_deadline() {
+    let limited = Arc::new(DeadlineProbe::default());
+    let mut ga = permutation_ga()
+        .with_max_duration_secs(3600.0)
+        .with_local_search_operator(limited.clone())
+        .build()
+        .expect("GA build should succeed");
+    ga.run().expect("GA run should succeed");
+    assert!(limited.saw_deadline.load(Ordering::SeqCst));
+    assert!(!limited.saw_no_deadline.load(Ordering::SeqCst));
+
+    let unlimited = Arc::new(DeadlineProbe::default());
+    let mut ga = permutation_ga()
+        .with_local_search_operator(unlimited.clone())
+        .build()
+        .expect("GA build should succeed");
+    ga.run().expect("GA run should succeed");
+    assert!(unlimited.saw_no_deadline.load(Ordering::SeqCst));
+    assert!(!unlimited.saw_deadline.load(Ordering::SeqCst));
 }

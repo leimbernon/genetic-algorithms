@@ -1201,6 +1201,11 @@ where
     /// crossover, mutation, survivor) override any in the checkpoint
     /// (hybrid config per D-04).
     ///
+    /// A local search configuration set on the builder (including an operator
+    /// registered with `with_local_search_operator`) also overrides the
+    /// checkpoint's. A builder without local search keeps whatever the
+    /// checkpoint holds.
+    ///
     /// The user must still provide `fitness_fn` and `initialization_fn`
     /// in the builder chain (these are not serializable).
     ///
@@ -1366,6 +1371,9 @@ where
                 let builder_survivor = self.configuration.survivor;
                 let builder_problem_solving =
                     self.configuration.limit_configuration.problem_solving;
+                // The checkpoint's local search configuration must not switch off one the
+                // builder set, e.g. with an operator registered by with_local_search_operator.
+                let builder_local_search = self.configuration.local_search_configuration.take();
 
                 // 2. Override configuration from checkpoint (but keep builder's max_generations)
                 let builder_max_generations =
@@ -1380,6 +1388,9 @@ where
                 self.configuration.mutation_configuration.method = builder_mutation;
                 self.configuration.survivor = builder_survivor;
                 self.configuration.limit_configuration.problem_solving = builder_problem_solving;
+                if builder_local_search.is_some() {
+                    self.configuration.local_search_configuration = builder_local_search;
+                }
 
                 // 4. Restore builder's max_generations (user controls this, D-05)
                 self.configuration.limit_configuration.max_generations = builder_max_generations;
@@ -1473,6 +1484,12 @@ where
         // Compound stopping criteria tracking
         #[cfg(not(target_arch = "wasm32"))]
         let start_time = Instant::now();
+        // Local search stops starting calls once the time limit has passed
+        #[cfg(not(target_arch = "wasm32"))]
+        let search_deadline =
+            memetic::search_deadline(start_time, self.configuration.max_duration_secs);
+        #[cfg(target_arch = "wasm32")]
+        let search_deadline: Option<Instant> = None;
         #[cfg(target_arch = "wasm32")]
         if self.configuration.max_duration_secs.is_some() {
             crate::log_warn!(target: "ga_events", "max_duration_secs is not supported on wasm32 — time limit will be ignored");
@@ -1683,7 +1700,7 @@ where
             }
 
             //3a- Apply local search refinement to selected offspring before merge (Phase 45)
-            self.local_search_step(&mut offspring_buf, i)?;
+            self.local_search_step(&mut offspring_buf, i, search_deadline)?;
 
             //3- Insert the children in the population
             self.population.add_chromosomes(&mut offspring_buf);
@@ -2507,6 +2524,9 @@ where
                 let builder_survivor = self.configuration.survivor;
                 let builder_problem_solving =
                     self.configuration.limit_configuration.problem_solving;
+                // The checkpoint's local search configuration must not switch off one the
+                // builder set, e.g. with an operator registered by with_local_search_operator.
+                let builder_local_search = self.configuration.local_search_configuration.take();
 
                 // 2. Override configuration from checkpoint (but keep builder's max_generations)
                 let builder_max_generations =
@@ -2521,6 +2541,9 @@ where
                 self.configuration.mutation_configuration.method = builder_mutation;
                 self.configuration.survivor = builder_survivor;
                 self.configuration.limit_configuration.problem_solving = builder_problem_solving;
+                if builder_local_search.is_some() {
+                    self.configuration.local_search_configuration = builder_local_search;
+                }
 
                 // 4. Restore builder's max_generations (user controls this, D-05)
                 self.configuration.limit_configuration.max_generations = builder_max_generations;
@@ -2614,6 +2637,12 @@ where
         // Compound stopping criteria tracking
         #[cfg(not(target_arch = "wasm32"))]
         let start_time = Instant::now();
+        // Local search stops starting calls once the time limit has passed
+        #[cfg(not(target_arch = "wasm32"))]
+        let search_deadline =
+            memetic::search_deadline(start_time, self.configuration.max_duration_secs);
+        #[cfg(target_arch = "wasm32")]
+        let search_deadline: Option<Instant> = None;
         #[cfg(target_arch = "wasm32")]
         if self.configuration.max_duration_secs.is_some() {
             crate::log_warn!(target: "ga_events", "max_duration_secs is not supported on wasm32 — time limit will be ignored");
@@ -2819,7 +2848,7 @@ where
             }
 
             //3a- Apply local search refinement to selected offspring before merge (Phase 45)
-            self.local_search_step(&mut offspring_buf, i)?;
+            self.local_search_step(&mut offspring_buf, i, search_deadline)?;
 
             //3- Insert the children in the population
             self.population.add_chromosomes(&mut offspring_buf);

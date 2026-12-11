@@ -3,6 +3,8 @@
 use super::*;
 use crate::operations::LocalSearchContext;
 use crate::traits::ChromosomeLocalSearch;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Duration;
 
 /// Per-step values the engine hands to every candidate.
 #[derive(Clone, Copy)]
@@ -10,6 +12,20 @@ struct StepContext {
     rng_seed: Option<u64>,
     generation: usize,
     problem_solving: ProblemSolving,
+    /// Wall-clock limit of the run; no operator call starts once it has passed.
+    deadline: Option<Instant>,
+}
+
+/// Turns the run's `max_duration_secs` into the instant after which no local
+/// search call may start.
+///
+/// Negative, NaN, infinite and overflowing limits give `None`: the engine's own
+/// time-limit check still ends the run, so there is just no early cut-off inside
+/// the step. A limit of `0.0` gives `start` itself.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn search_deadline(start: Instant, max_duration_secs: Option<f64>) -> Option<Instant> {
+    let limit = Duration::try_from_secs_f64(max_duration_secs?).ok()?;
+    start.checked_add(limit)
 }
 
 /// Picks the offspring indices that receive local search this generation.
@@ -134,8 +150,15 @@ where
         let mut individual = original.clone();
         let mut rng =
             crate::rng::make_rng_stream(step.rng_seed, step.generation as u64, idx as u64);
-        let mut ctx =
-            LocalSearchContext::new(&mut rng, step.generation, None, step.problem_solving);
+        let mut ctx = LocalSearchContext::new(
+            &mut rng,
+            step.generation,
+            step.deadline,
+            step.problem_solving,
+        );
+        if ctx.expired() {
+            return (idx, Ok(None));
+        }
         let outcome = operator
             .improve(&mut individual, fitness_fn, &mut ctx)
             .map(|_| {
@@ -201,10 +224,14 @@ where
     /// Runs the local search step for one generation on the offspring buffer.
     ///
     /// No-op without a `LocalSearchConfiguration` or without offspring.
+    ///
+    /// `deadline` is the instant after which no operator call starts; candidates
+    /// not yet processed then stay as they were.
     pub(crate) fn local_search_step(
         &self,
         offspring: &mut [U],
         generation: usize,
+        deadline: Option<Instant>,
     ) -> Result<(), GaError> {
         let Some(ls_config) = self.configuration.local_search_configuration.as_ref() else {
             return Ok(());
@@ -232,6 +259,7 @@ where
             rng_seed: self.configuration.rng_seed,
             generation,
             problem_solving,
+            deadline,
         };
         refine_offspring(
             offspring,
@@ -278,6 +306,7 @@ mod tests {
             rng_seed: Some(7),
             generation,
             problem_solving: ProblemSolving::Minimization,
+            deadline: None,
         }
     }
 
@@ -700,6 +729,119 @@ mod tests {
 
             assert_eq!(bits(&offspring[0]), before, "{mode:?}");
         }
+    }
+
+    /// Counts its calls, sleeps `pause` and leaves the individual alone.
+    struct SlowIdle {
+        calls: std::sync::atomic::AtomicUsize,
+        pause: std::time::Duration,
+    }
+
+    impl SlowIdle {
+        fn new(pause_ms: u64) -> Self {
+            Self {
+                calls: std::sync::atomic::AtomicUsize::new(0),
+                pause: std::time::Duration::from_millis(pause_ms),
+            }
+        }
+
+        fn calls(&self) -> usize {
+            self.calls.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    impl ChromosomeLocalSearch<Chrom> for SlowIdle {
+        fn improve(
+            &self,
+            _individual: &mut Chrom,
+            _fitness_fn: &(dyn Fn(&[Gene]) -> f64 + Sync),
+            _ctx: &mut LocalSearchContext<'_>,
+        ) -> Result<usize, GaError> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            std::thread::sleep(self.pause);
+            Ok(0)
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn search_deadline_rejects_invalid_values() {
+        let start = Instant::now();
+        assert_eq!(search_deadline(start, None), None);
+        assert_eq!(search_deadline(start, Some(f64::NAN)), None);
+        assert_eq!(search_deadline(start, Some(-1.0)), None);
+        assert_eq!(search_deadline(start, Some(f64::INFINITY)), None);
+        assert_eq!(search_deadline(start, Some(1e300)), None);
+        assert_eq!(search_deadline(start, Some(0.0)), Some(start));
+        assert_eq!(
+            search_deadline(start, Some(2.0)),
+            Some(start + std::time::Duration::from_secs(2))
+        );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn step_after_deadline_calls_nothing() {
+        let operator = SlowIdle::new(0);
+        let mut offspring = vec![chromosome(&[2.0, 4.0]), chromosome(&[1.0, 1.0])];
+        let before: Vec<Vec<u64>> = offspring.iter().map(bits).collect();
+        let reached = StepContext {
+            deadline: Some(Instant::now()),
+            ..step(0)
+        };
+
+        refine_offspring(
+            &mut offspring,
+            &[0, 1],
+            LocalSearchMode::Lamarckian,
+            &operator,
+            &sphere,
+            reached,
+        )
+        .unwrap();
+
+        assert_eq!(operator.calls(), 0);
+        let after: Vec<Vec<u64>> = offspring.iter().map(bits).collect();
+        assert_eq!(after, before);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn step_stops_starting_calls_mid_step() {
+        let operator = SlowIdle::new(40);
+        let mut offspring: Vec<Chrom> = (0..5).map(|i| chromosome(&[i as f64, 1.0])).collect();
+        let candidates: Vec<usize> = (0..5).collect();
+        let ahead = StepContext {
+            deadline: Some(Instant::now() + std::time::Duration::from_millis(30)),
+            ..step(0)
+        };
+        let run = |offspring: &mut Vec<Chrom>| {
+            refine_offspring(
+                offspring,
+                &candidates,
+                LocalSearchMode::Lamarckian,
+                &operator,
+                &sphere,
+                ahead,
+            )
+        };
+
+        #[cfg(feature = "parallel")]
+        {
+            let pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(1)
+                .build()
+                .expect("thread pool");
+            pool.install(|| run(&mut offspring)).unwrap();
+        }
+        #[cfg(not(feature = "parallel"))]
+        run(&mut offspring).unwrap();
+
+        assert!(
+            operator.calls() <= 1,
+            "a call started after the deadline: {} calls",
+            operator.calls()
+        );
     }
 
     #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]

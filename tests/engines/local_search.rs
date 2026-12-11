@@ -498,3 +498,166 @@ fn ls_error_missing_fitness_fn_without_build() {
         other => panic!("expected ConfigurationError, got {:?}", other.err()),
     }
 }
+
+// ---------------------------------------------------------------------------
+// Phase 87-04: checkpoint resume keeps the builder's local search
+// ---------------------------------------------------------------------------
+
+/// Counts its calls and leaves the individual alone.
+#[cfg(feature = "serde")]
+#[derive(Default)]
+struct CountingNoop {
+    calls: std::sync::atomic::AtomicUsize,
+}
+
+#[cfg(feature = "serde")]
+impl<U: LinearChromosome> genetic_algorithms::traits::ChromosomeLocalSearch<U> for CountingNoop {
+    fn improve(
+        &self,
+        _individual: &mut U,
+        _fitness_fn: &(dyn Fn(&[U::Gene]) -> f64 + Sync),
+        _ctx: &mut LocalSearchContext<'_>,
+    ) -> Result<usize, GaError> {
+        self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(0)
+    }
+}
+
+/// Process-unique temporary checkpoint path.
+#[cfg(feature = "serde")]
+fn resume_path(name: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("ga_ls_resume_{name}_{}.json", std::process::id()))
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn ls_resume_keeps_builder_operator() {
+    use crate::structures::{Gene, MultiCaseChromosome};
+    use genetic_algorithms::checkpoint::{save_checkpoint, Checkpoint};
+    use std::sync::atomic::Ordering;
+
+    // run(): checkpoint saved by a run without local search.
+    let path = resume_path("operator_run");
+    let mut first = make_ga().build().expect("GA build should succeed");
+    let population = first.run().expect("first run").clone();
+    let checkpoint = Checkpoint {
+        population,
+        configuration: first.configuration.clone(),
+        generation: 10,
+        stats: first.stats().to_vec(),
+    };
+    save_checkpoint(&checkpoint, &path).expect("save checkpoint");
+
+    let operator = Arc::new(CountingNoop::default());
+    let mut resumed = make_ga()
+        .with_max_generations(3)
+        .with_checkpoint(path.clone())
+        .with_local_search_operator(operator.clone())
+        .build()
+        .expect("GA build should succeed");
+    resumed.run().expect("resumed run");
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        operator.calls.load(Ordering::SeqCst) > 0,
+        "the operator must run after a resume, run()"
+    );
+
+    // run_lexicase(): same trap in the second run loop.
+    let path = resume_path("operator_lexicase");
+    let multi_case = || {
+        let alleles: Vec<Gene> = (1..=8).map(|id| Gene { id }).collect();
+        Ga::<MultiCaseChromosome>::new()
+            .with_rng_seed(42)
+            .with_selection_method(Selection::Lexicase)
+            .with_number_of_couples(10)
+            .with_population_size(20)
+            .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(4))
+            .with_alleles(alleles)
+            .with_max_generations(5)
+            .with_fitness_fn(|_dna: &[Gene]| 0.0)
+            .with_initialization_fn(
+                genetic_algorithms::initializers::generic_random_initialization::<
+                    MultiCaseChromosome,
+                >,
+            )
+    };
+    let mut first = multi_case().build().expect("GA build should succeed");
+    let population = first.run_lexicase().expect("first run").clone();
+    let checkpoint = Checkpoint {
+        population,
+        configuration: first.configuration.clone(),
+        generation: 5,
+        stats: first.stats().to_vec(),
+    };
+    save_checkpoint(&checkpoint, &path).expect("save checkpoint");
+
+    let operator = Arc::new(CountingNoop::default());
+    let mut resumed = multi_case()
+        .with_max_generations(3)
+        .with_checkpoint(path.clone())
+        .with_local_search_operator(operator.clone())
+        .build()
+        .expect("GA build should succeed");
+    resumed.run_lexicase().expect("resumed run");
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        operator.calls.load(Ordering::SeqCst) > 0,
+        "the operator must run after a resume, run_lexicase()"
+    );
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn ls_resume_without_builder_config_uses_checkpoint() {
+    use genetic_algorithms::checkpoint::{save_checkpoint, Checkpoint};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    // Saves a checkpoint after a short run, with or without local search.
+    let save = |name: &str, with_local_search: bool| -> std::path::PathBuf {
+        let path = resume_path(name);
+        let mut ga = if with_local_search {
+            make_ga().with_local_search(LocalSearch::HillClimbing)
+        } else {
+            make_ga()
+        }
+        .build()
+        .expect("GA build should succeed");
+        let population = ga.run().expect("first run").clone();
+        let checkpoint = Checkpoint {
+            population,
+            configuration: ga.configuration.clone(),
+            generation: 10,
+            stats: ga.stats().to_vec(),
+        };
+        save_checkpoint(&checkpoint, &path).expect("save checkpoint");
+        path
+    };
+    // Resumes with a builder that has no local search and counts fitness evaluations.
+    let evaluations_after_resume = |path: &std::path::Path| -> usize {
+        let evaluations = Arc::new(AtomicUsize::new(0));
+        let counter = evaluations.clone();
+        let mut ga = base_ga()
+            .with_fitness_fn(move |dna: &[RangeGene<f64>]| {
+                counter.fetch_add(1, Ordering::SeqCst);
+                sphere_fitness(dna)
+            })
+            .with_max_generations(3)
+            .with_checkpoint(path.to_path_buf())
+            .build()
+            .expect("GA build should succeed");
+        ga.run().expect("resumed run");
+        evaluations.load(Ordering::SeqCst)
+    };
+
+    let plain = save("checkpoint_plain", false);
+    let with_search = save("checkpoint_search", true);
+    let plain_evaluations = evaluations_after_resume(&plain);
+    let search_evaluations = evaluations_after_resume(&with_search);
+    let _ = std::fs::remove_file(&plain);
+    let _ = std::fs::remove_file(&with_search);
+
+    assert!(
+        search_evaluations > plain_evaluations,
+        "the checkpoint's local search must keep running: {search_evaluations} vs {plain_evaluations}"
+    );
+}
