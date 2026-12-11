@@ -40,6 +40,7 @@ for details.
 | `constrained_g1` | Ga + Constraints | Constrained optimization | Deb's feasibility rules, penalty functions, G1 problem |
 | `hall_of_fame_demo` | Ga + HOF | Solution archive | Top-N tracking, deduplication, diversity filtering |
 | `memetic_rastrigin` | Ga + Memetic | Local search hybrid | HillClimbing, Lamarckian mode, local refinement |
+| `memetic_nqueens` | Ga + Memetic | Custom local search | Min-conflicts swap, permutation encoding, memetic algorithm |
 
 ### Where to find runnable patterns for v3.0.0 features
 
@@ -498,6 +499,7 @@ cargo run --example aos_demo
 
 # Memetic algorithm (GA + local search)
 cargo run --example memetic_rastrigin
+cargo run --example memetic_nqueens
 ```
 
 Some examples use optional feature flags:

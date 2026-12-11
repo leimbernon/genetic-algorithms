@@ -12,16 +12,20 @@ The library provides:
 - A `total_violation()` helper function to aggregate per-constraint violations.
 - The `RepairOperator` trait for custom constraint repair (not yet integrated into the main GA loop).
 
+**Penalty direction**: For **Minimization** and **FixedFitness** problems, penalties are **added** to the raw fitness (violations increase the score, making the candidate worse). For **Maximization** problems, penalties are **subtracted** from the raw fitness (violations decrease the score, making the candidate worse). This ensures violations always make the penalised fitness worse regardless of the optimisation direction.
+
 ## Key Concepts
 
 ### PenaltyStrategy
 
-| Variant | Formula | Description |
-|---------|---------|-------------|
-| `None` | No penalty | Infeasible solutions are handled only by feasibility rules |
-| `Static { coefficient }` | `fitness + R * sum(violations)` | Fixed penalty coefficient R |
-| `Dynamic { c, alpha, beta }` | `fitness + (C*g)^a * sum(v^b)` | Joines & Houck (1994) — penalty increases with generation |
-| `Adaptive { initial_coefficient, window_size }` | Adjusts coefficient every window_size gens | Bean & Hadj-Alouane (1997) — coefficient increases if best is feasible, decreases if infeasible |
+| Variant | Formula (Minimization) | Formula (Maximization) | Description |
+|---------|------------------------|------------------------|-------------|
+| `None` | No penalty | No penalty | Infeasible solutions handled only by feasibility rules |
+| `Static { coefficient }` | `fitness + R * sum(violations)` | `fitness - R * sum(violations)` | Fixed penalty coefficient R |
+| `Dynamic { c, alpha, beta }` | `fitness + (C*g)^a * sum(v^b)` | `fitness - (C*g)^a * sum(v^b)` | Joines & Houck (1994) — penalty increases with generation |
+| `Adaptive { initial_coefficient, window_size }` | Adjusts coefficient, added to fitness | Adjusts coefficient, subtracted from fitness | Bean & Hadj-Alouane (1997) — coefficient adapts based on feasibility |
+
+> **Note**: For `FixedFitness`, penalties are added (same as Minimization). The formulas above show Minimization; for Maximization the penalty is subtracted so violations always worsen the penalised fitness.
 
 ### ConstraintHandling
 

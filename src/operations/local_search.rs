@@ -215,7 +215,7 @@ pub fn factory_with_config(op: LocalSearch, config: HillClimbingConfig) -> HillC
 /// `Range<f64>` chromosomes.
 ///
 /// Inside `Ga`, the `LocalSearch::HillClimbing` enum variant uses the
-/// context-aware [`ChromosomeLocalSearch`] implementation (in
+/// context-aware [`crate::traits::ChromosomeLocalSearch`] implementation (in
 /// `adapter.rs`), which supports `Range<f64>` and `Range<f32>`, follows the
 /// problem direction, honours configuration, and draws from a deterministic
 /// per-call RNG stream. This legacy impl is preserved byte-for-byte so

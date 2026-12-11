@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [3.1.0] - Unreleased
 
+### Added — Pluggable local search (GitHub #294)
+- `ChromosomeLocalSearch<U>` object-safe trait for custom local search operators
+- `LocalSearchContext` with deterministic per-call RNG (`make_rng_stream`), generation, optional deadline, `ProblemSolving`, and `is_better`/`expired` helpers
+- `Ga::with_local_search_operator(Arc<dyn ChromosomeLocalSearch<U>>)` — custom operator takes precedence over built-in `LocalSearch` enum
+- Concrete adapters for `LocalSearch` enum, `HillClimbingConfig`, and `LegacyLocalSearch<T>` — no blanket impl (coherence safe)
+- Deterministic per-call RNG via `rng::make_rng_stream(seed, generation, index)` — cross-thread reproducibility at step level
+- `HillClimbingConfig` now supports `Range<f32>` chromosomes (computed in f64, clamped, then narrowed via `narrow_keep_finite`); `Range<f64>` unchanged
+- `HillClimbingConfig` follows `ProblemSolving` direction (`is_better`) and honours `LocalSearchConfiguration.hill_climbing`; legacy `LocalSearchOperator` impl preserved byte-for-byte
+- N-Queens example (`examples/memetic_nqueens.rs`) with min-conflicts swap operator on `UniqueChromosome<i32>`
+
+### Fixed — Local search and constraint penalties (GitHub #294)
+- `HillClimbing` inside `Ga` follows `Maximization` and `LocalSearchConfiguration.hill_climbing` (was ignored, only minimised)
+- Constraint penalties are **subtracted** when maximising (D-02) — results change for Maximization with a penalty strategy
+- Local search compares and stores **penalised fitness** when penalty strategy configured; engine does not re-penalise operator's result (D-01)
+- `FeasibilityRules` does not affect local search (D-03)
+- A registered operator and the builder's local-search configuration survive checkpoint resume
+
+### Changed — Local search (GitHub #294)
+- Operator errors stop the run with `GaError` (was silently ignored)
+- `build()` rejects `HillClimbing` on unsupported chromosome types (now only `Range<f64>` and `Range<f32>`) and local search without a fitness function
+- A result worse than the input is reverted (engine restores DNA and fitness)
+- Seeded results of memetic runs differ from 3.0.0 because local search now uses its own RNG stream (`ctx.rng`)
+
 ### Added — f32 RealGene support (GitHub #293, part 1)
 - `RealGene` trait implemented for `Range<f32>` and `MultiRangeGenotype<f32>` — all five RealGene engines (DE, Scatter Search, CMA-ES, PSO, EDA) now accept f32 genes with the same ergonomics as f64
 - Operator × gene-type coverage test (`tests/operations/test_f32_coverage.rs`) — compile-time exhaustive match ensures every real-valued mutation/crossover variant is classified and tested on f32 (and f64 baseline); fails to compile if a new variant is added without f32 support
@@ -21,6 +44,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `docs/traits.md`: new `RealGene` section with behaviour table, f32 example, precision floor, checkpoint trust note
 - `docs/engines.md`, `docs/pso.md`, `docs/cma.md`, `docs/eda.md`: variable type lines updated to include f32 genes and link to RealGene docs
 - Stale pre-Phase-56 `DeGene` reference in `docs/engines.md` replaced with `RealGene`
+
+### Added — f32 Genetic Programming support (GitHub #293, part 2)
+- `MathNode32` primitive set for f32 Genetic Programming (GPF-01)
+- `Node<MathNode32>::eval_with_vars(&[f32]) -> f32` for native f32 variable injection (GPF-02)
+- `sanitize_f32_fitness` helper to replace non-finite fitness from f32 evaluation with worst finite value per optimization direction (GPF-03)
+- `gp_symbolic_regression_f32` example demonstrating f32 symbolic regression (GPF-04)
+- Serde support for `MathNode32` behind `serde` feature flag (D-05)
+
+### Changed
+- `ProtectedDiv` threshold for f32 is `1e-6` (vs `1e-10` for f64) to match f32 precision
+- f32 GP convergence uses `F32_TOL = 1e-4` relative tolerance (Phase 85 convention)
 
 ## [3.0.0] - 2026-06-24
 

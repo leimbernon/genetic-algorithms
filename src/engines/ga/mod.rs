@@ -58,7 +58,7 @@
 //! | `constraint_handling` | `Option<ConstraintHandling>` | No | `None` | Constraint handling strategy |
 //! | `hall_of_fame_size` | `Option<usize>` | No | `None` | Archive size for best solutions |
 //! | `aos_strategy` | `AosStrategy` | No | `ProbabilityMatching` | Adaptive operator selection |
-//! | `local_search` | `Option<Arc<dyn LocalSearchOperator<U>>>` | No | `None` | Memetic local search operator |
+//! | `local_search` | `Option<LocalSearchConfiguration>` | No | `None` | Memetic local search config; set via `with_local_search`, `with_local_search_configuration`, or `with_local_search_operator(Arc<dyn ChromosomeLocalSearch<U>>)` |
 //! | `adaptive_ga` | `bool` | No | `false` | Dynamic crossover/mutation tuning |
 //! | `niching` | `Option<NichingConfiguration>` | No | `None` | Fitness sharing / diversity preservation |
 //! | `extension` | `Option<ExtensionConfiguration>` | No | `None` | Diversity re-introduction strategy |
