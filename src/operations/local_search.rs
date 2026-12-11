@@ -34,7 +34,17 @@ use std::borrow::Cow;
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum LocalSearch {
     /// Random hill-climbing: perturb one random gene per iteration, accept
-    /// on improvement. Requires `RangeChromosome<f64>`.
+    /// on improvement.
+    ///
+    /// Inside `Ga`, this variant uses a context-aware implementation that
+    /// supports `Range<f64>` and `Range<f32>` chromosomes, follows the
+    /// problem direction (`Minimization`/`Maximization`), honours
+    /// `LocalSearchConfiguration.hill_climbing`, and draws from a
+    /// deterministic per-call RNG stream.
+    ///
+    /// When called directly via the `LocalSearchOperator` trait (legacy path),
+    /// it only supports `Range<f64>`, always minimises, uses the global RNG
+    /// counter, and ignores configuration.
     HillClimbing,
 }
 
@@ -197,7 +207,19 @@ pub fn factory_with_config(op: LocalSearch, config: HillClimbingConfig) -> HillC
     }
 }
 
-/// Apply random hill-climbing refinement to a single individual.
+/// Apply random hill-climbing refinement to a single individual (legacy path).
+///
+/// This implementation is the **legacy** `LocalSearchOperator` trait impl.
+/// It **always minimises**, uses the global RNG counter (`make_rng()`),
+/// ignores `LocalSearchConfiguration.hill_climbing`, and only supports
+/// `Range<f64>` chromosomes.
+///
+/// Inside `Ga`, the `LocalSearch::HillClimbing` enum variant uses the
+/// context-aware [`ChromosomeLocalSearch`] implementation (in
+/// `adapter.rs`), which supports `Range<f64>` and `Range<f32>`, follows the
+/// problem direction, honours configuration, and draws from a deterministic
+/// per-call RNG stream. This legacy impl is preserved byte-for-byte so
+/// direct callers get identical behaviour.
 ///
 /// Each iteration:
 /// 1. Pick a random gene dimension `j`.

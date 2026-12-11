@@ -661,3 +661,231 @@ fn ls_resume_without_builder_config_uses_checkpoint() {
         "the checkpoint's local search must keep running: {search_evaluations} vs {plain_evaluations}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Phase 87-06: HillClimbingConfig engine integration tests
+// ---------------------------------------------------------------------------
+
+fn negated_sphere(dna: &[RangeGene<f64>]) -> f64 {
+    -sphere_fitness(dna)
+}
+
+fn counting_fitness(dna: &[RangeGene<f64>]) -> f64 {
+    1.0 // Always returns 1.0; we count evaluations
+}
+
+/// Helper to build a GA with fixed population for deterministic testing.
+fn fixed_population_ga() -> Ga<RangeChromosome<f64>> {
+    let alleles = vec![RangeGene::new(0, vec![(-5.0, 5.0)], 0.0)];
+    let init_alleles = alleles.clone();
+    Ga::new()
+        .with_population_size(4)
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(2))
+        .with_max_generations(1)
+        .with_problem_solving(ProblemSolving::Minimization)
+        .with_selection_method(Selection::Tournament)
+        .with_crossover_method(Crossover::Clone) // No change to DNA
+        .with_mutation_method(Mutation::Gaussian(GaussianParams { sigma: Some(0.0) })) // No mutation
+        .with_survivor_method(Survivor::Fitness)
+        .with_alleles(alleles)
+        .with_initialization_fn(move |n, _| {
+            genetic_algorithms::initializers::range_random_initialization::<f64>(n, Some(&init_alleles))
+        })
+}
+
+#[test]
+fn ls_hill_climbing_maximises() {
+    // Negated sphere: maximum at 0.0, starting at 4.0 (far from optimum)
+    let mut ga = fixed_population_ga()
+        .with_problem_solving(ProblemSolving::Maximization)
+        .with_fitness_fn(|dna: &[RangeGene<f64>]| -sphere_fitness(dna))
+        .with_local_search(LocalSearch::HillClimbing)
+        .with_local_search_configuration(LocalSearchConfiguration {
+            method: LocalSearch::HillClimbing,
+            application_strategy: LocalSearchApplicationStrategy::AllOffspring,
+            mode: LocalSearchMode::Lamarckian,
+            hill_climbing: HillClimbingConfig {
+                step_size: 0.5,
+                max_iterations: 200,
+            },
+        })
+        .build()
+        .expect("GA build should succeed");
+
+    // Set explicit starting population with all genes at 4.0
+    for chromo in &mut ga.population.chromosomes {
+        let genes: Vec<RangeGene<f64>> = (0..2)
+            .map(|i| RangeGene::new(i, vec![(-5.0, 5.0)], 4.0))
+            .collect();
+        chromo.set_dna(std::borrow::Cow::Owned(genes));
+        chromo.set_fitness(-sphere_fitness(chromo.dna()));
+    }
+
+    // Compute initial best fitness from the population (best_chromosome not set yet)
+    let start_best_fitness = ga.population.chromosomes.iter()
+        .map(|c| c.fitness())
+        .fold(f64::NEG_INFINITY, |a, b| a.max(b));
+    let population = ga.run().expect("GA run should succeed");
+    let final_best_fitness = population.best_chromosome.fitness();
+
+    // Maximization: fitness should increase (become less negative / closer to 0)
+    assert!(
+        final_best_fitness > start_best_fitness,
+        "hill climbing should improve in Maximization: start={}, final={}",
+        start_best_fitness,
+        final_best_fitness
+    );
+}
+
+#[test]
+fn ls_hill_climbing_honours_configuration() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let evaluations = Arc::new(AtomicUsize::new(0));
+
+    let make_ga = |max_iter: usize| {
+        let counter = evaluations.clone();
+        fixed_population_ga()
+            .with_fitness_fn(move |dna: &[RangeGene<f64>]| {
+                counter.fetch_add(1, Ordering::SeqCst);
+                sphere_fitness(dna)
+            })
+            .with_local_search(LocalSearch::HillClimbing)
+            .with_local_search_configuration(LocalSearchConfiguration {
+                method: LocalSearch::HillClimbing,
+                application_strategy: LocalSearchApplicationStrategy::AllOffspring,
+                mode: LocalSearchMode::Lamarckian,
+                hill_climbing: HillClimbingConfig {
+                    step_size: 0.5,
+                    max_iterations: max_iter,
+                },
+            })
+            .build()
+            .expect("GA build should succeed")
+    };
+
+    // With max_iterations = 0, no local search evaluations
+    let mut ga0 = make_ga(0);
+    ga0.run().expect("GA run should succeed");
+    let evals_0 = evaluations.load(Ordering::SeqCst);
+
+    // Reset counter
+    evaluations.store(0, Ordering::SeqCst);
+
+    // With max_iterations = 7, each of 2 couples produces 2 offspring = 4 offspring per gen
+    // AllOffspring applies to all 4 offspring, each doing 7 iterations = 28 evaluations
+    let mut ga7 = make_ga(7);
+    ga7.run().expect("GA run should succeed");
+    let evals_7 = evaluations.load(Ordering::SeqCst);
+
+    // Difference should be exactly 7 * offspring_per_generation * generations
+    // Offspring per generation = number_of_couples * 2 (default crossover prob 1.0)
+    // Default number_of_couples = population_size / 2 = 2
+    // So offspring = 4 per generation, 1 generation = 4 * 7 = 28
+    let expected_diff = 7 * 4; // 7 iterations * 4 offspring
+    assert_eq!(
+        evals_7 - evals_0,
+        expected_diff,
+        "expected {} additional evaluations from hill climbing config, got {}",
+        expected_diff,
+        evals_7 - evals_0
+    );
+}
+
+#[test]
+fn ls_build_accepts_range_f32() {
+    use genetic_algorithms::genotypes::Range as RangeGeneF32;
+    use genetic_algorithms::chromosomes::Range as RangeChromosomeF32;
+
+    let alleles = vec![RangeGeneF32::new(0, vec![(-5.0_f32, 5.0_f32)], 0.0_f32)];
+    let mut ga = Ga::<RangeChromosomeF32<f32>>::new()
+        .with_population_size(10)
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(4))
+        .with_max_generations(2)
+        .with_problem_solving(ProblemSolving::Minimization)
+        .with_selection_method(Selection::Tournament)
+        .with_crossover_method(Crossover::Uniform)
+        .with_mutation_method(Mutation::Gaussian(GaussianParams { sigma: Some(0.1) }))
+        .with_survivor_method(Survivor::Fitness)
+        .with_alleles(alleles)
+        .with_initialization_fn(genetic_algorithms::initializers::range_random_initialization::<f32>)
+        .with_fitness_fn(|dna: &[RangeGeneF32<f32>]| {
+            dna.iter().map(|g| (g.value() as f64) * (g.value() as f64)).sum::<f64>()
+        })
+        .with_local_search(LocalSearch::HillClimbing)
+        .build()
+        .expect("Range<f32> GA with HillClimbing should build");
+
+    let population = ga.run().expect("GA run should succeed");
+
+    // All genes finite and in bounds
+    for chromo in &population.chromosomes {
+        for gene in chromo.dna() {
+            assert!(gene.value().is_finite(), "gene value not finite: {}", gene.value());
+            assert!(gene.value() >= -5.0 && gene.value() <= 5.0, "gene out of bounds: {}", gene.value());
+        }
+    }
+}
+
+#[test]
+fn ls_build_rejects_unsupported_numeric_types() {
+    use genetic_algorithms::chromosomes::Range as RangeChromosome;
+    use genetic_algorithms::genotypes::Range as RangeGene;
+    use genetic_algorithms::chromosomes::MultiRangeChromosome;
+
+    // Range<i32>
+    let result = Ga::<RangeChromosome<i32>>::new()
+        .with_population_size(10)
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(4))
+        .with_max_generations(2)
+        .with_problem_solving(ProblemSolving::Minimization)
+        .with_selection_method(Selection::Tournament)
+        .with_crossover_method(Crossover::Uniform)
+        .with_mutation_method(Mutation::Gaussian(GaussianParams { sigma: Some(0.1) }))
+        .with_survivor_method(Survivor::Fitness)
+        .with_alleles(vec![RangeGene::new(0, vec![(-5, 5)], 0)])
+        .with_initialization_fn(genetic_algorithms::initializers::range_random_initialization::<i32>)
+        .with_fitness_fn(|dna: &[RangeGene<i32>]| dna.iter().map(|g| g.value() as f64).sum::<f64>())
+        .with_local_search(LocalSearch::HillClimbing)
+        .build();
+
+    match result {
+        Err(GaError::ConfigurationError(msg)) => {
+            assert!(msg.contains("HillClimbing"), "error should mention HillClimbing: {}", msg);
+            assert!(msg.contains("Range<i32>") || msg.contains("Range < i32 >"), "error should mention the type: {}", msg);
+        }
+        other => panic!("Range<i32> expected ConfigurationError, got {:?}", other.err()),
+    }
+
+    // MultiRangeChromosome<f64>
+    use genetic_algorithms::genotypes::MultiRangeGenotype;
+    let alleles: Vec<MultiRangeGenotype<f64>> = (0..4)
+        .map(|i| MultiRangeGenotype::new(i, -5.0, 5.0, 0.0, 0.1))
+        .collect();
+    let bounds: Vec<(f64, f64)> = alleles.iter().map(|g| (g.lo, g.hi)).collect();
+    let rates: Vec<f64> = alleles.iter().map(|g| g.mutation_rate).collect();
+    let result = Ga::<MultiRangeChromosome<f64>>::new()
+        .with_population_size(10)
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(4))
+        .with_max_generations(2)
+        .with_problem_solving(ProblemSolving::Minimization)
+        .with_selection_method(Selection::Tournament)
+        .with_crossover_method(Crossover::Uniform)
+        .with_mutation_method(Mutation::Gaussian(GaussianParams { sigma: Some(0.1) }))
+        .with_survivor_method(Survivor::Fitness)
+        .with_alleles(alleles)
+        .with_initialization_fn(move |_, _| {
+            genetic_algorithms::initializers::multi_range_random_initialization::<f64>(&bounds, &rates)
+        })
+        .with_fitness_fn(|dna: &[MultiRangeGenotype<f64>]| dna.iter().map(|g| g.value() * g.value()).sum::<f64>())
+        .with_local_search(LocalSearch::HillClimbing)
+        .build();
+
+    match result {
+        Err(GaError::ConfigurationError(msg)) => {
+            assert!(msg.contains("HillClimbing"), "error should mention HillClimbing: {}", msg);
+            assert!(msg.contains("MultiRange"), "error should mention the type: {}", msg);
+        }
+        other => panic!("MultiRangeChromosome<f64> expected ConfigurationError, got {:?}", other.err()),
+    }
+}
