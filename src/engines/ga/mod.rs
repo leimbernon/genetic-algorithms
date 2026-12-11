@@ -315,6 +315,9 @@ where
     pub initialization_fn: Option<Arc<InitializationFn<U::Gene>>>,
     /// Fitness function applied to chromosomes.
     pub fitness_fn: Option<Arc<FitnessFn<U::Gene>>>,
+    /// The user's fitness function as it was before `build()` wrapped it with the
+    /// fitness cache. `None` without a cache; local search then uses `fitness_fn`.
+    raw_fitness_fn: Option<Arc<FitnessFn<U::Gene>>>,
 
     /// Per-generation statistics collected during the run.
     stats: Vec<GenerationStats>,
@@ -447,6 +450,7 @@ where
             termination_cause: TerminationCause::NotTerminated,
             initialization_fn: None,
             fitness_fn: None,
+            raw_fitness_fn: None,
             stats: Vec::new(),
             dynamic_mutation_probability: 1.0,
             fitness_cache_size: None,
@@ -885,6 +889,7 @@ where
         // Wrap fitness function with LRU cache if configured
         if let Some(cache_size) = self.fitness_cache_size {
             if let Some(fitness_fn) = self.fitness_fn.take() {
+                self.raw_fitness_fn = Some(Arc::clone(&fitness_fn));
                 let (wrapped, cache_handle) =
                     crate::fitness::cache::wrap_with_cache(fitness_fn, cache_size);
                 self.fitness_fn = Some(wrapped);
@@ -992,6 +997,7 @@ where
         F: Fn(&[U::Gene]) -> f64 + Send + Sync + 'static,
     {
         self.fitness_fn = Some(Arc::new(fitness_fn));
+        self.raw_fitness_fn = None;
         self
     }
 
@@ -1664,43 +1670,20 @@ where
                 for c in offspring_buf.iter_mut() {
                     let dna = c.dna();
                     let total_viol: f64 = constraint_fns.iter().map(|f| f(dna)).sum();
-                    if total_viol > 0.0 {
-                        match self.penalty_strategy {
-                            PenaltyStrategy::None => {}
-                            PenaltyStrategy::Static { coefficient } => {
-                                c.set_fitness(c.fitness() + coefficient * total_viol);
-                            }
-                            PenaltyStrategy::Dynamic { c: dc, alpha, beta } => {
-                                let penalized = crate::constraints::apply_dynamic_penalty(
-                                    c.fitness(),
-                                    total_viol,
-                                    age,
-                                    dc,
-                                    alpha,
-                                    beta,
-                                );
-                                c.set_fitness(penalized);
-                            }
-                            PenaltyStrategy::Adaptive {
-                                initial_coefficient,
-                                ..
-                            } => {
-                                // Bootstrap: use initial_coefficient if the generation-boundary
-                                // update has not yet run (penalty_coefficient is still 0.0).
-                                let coeff = if self.penalty_coefficient == 0.0 {
-                                    initial_coefficient
-                                } else {
-                                    self.penalty_coefficient
-                                };
-                                c.set_fitness(c.fitness() + coeff * total_viol);
-                            }
-                        }
-                    }
+                    let penalized = crate::constraints::penalize(
+                        c.fitness(),
+                        total_viol,
+                        &self.penalty_strategy,
+                        age,
+                        self.penalty_coefficient,
+                        self.configuration.limit_configuration.problem_solving,
+                    );
+                    c.set_fitness(penalized);
                 }
             }
 
             //3a- Apply local search refinement to selected offspring before merge (Phase 45)
-            self.local_search_step(&mut offspring_buf, i, search_deadline)?;
+            self.local_search_step(&mut offspring_buf, i, age, search_deadline)?;
 
             //3- Insert the children in the population
             self.population.add_chromosomes(&mut offspring_buf);
@@ -2294,90 +2277,69 @@ where
 
     /// Applies the configured penalty strategy to all chromosomes.
     fn apply_penalty_to_chromosomes(&mut self, violations: &[f64], generation: usize) {
-        match self.penalty_strategy {
-            PenaltyStrategy::None => {}
-            PenaltyStrategy::Static { coefficient } => {
-                for (c, &v) in self
-                    .population
-                    .chromosomes
-                    .iter_mut()
-                    .zip(violations.iter())
-                {
-                    if v > 0.0 {
-                        c.set_fitness(c.fitness() + coefficient * v);
-                    }
+        // The coefficient used for this call is the one in force before the window update.
+        let mut coeff = self.penalty_coefficient;
+        if let PenaltyStrategy::Adaptive {
+            initial_coefficient,
+            window_size,
+        } = self.penalty_strategy
+        {
+            // Bootstrap: on first call self.penalty_coefficient is 0.0 (never assigned).
+            // Assign initial_coefficient so that multiplicative window updates are
+            // non-trivial and the adaptive mechanism actually functions.
+            if self.penalty_coefficient == 0.0 {
+                self.penalty_coefficient = initial_coefficient;
+            }
+            coeff = self.penalty_coefficient;
+            // Track feasibility of best individual for adaptive adjustment
+            if generation > 0 && generation % window_size == 0 {
+                let best_violation = violations
+                    .iter()
+                    .zip(self.population.chromosomes.iter())
+                    .find(|(_, c)| {
+                        c.fitness()
+                            == self
+                                .population
+                                .chromosomes
+                                .iter()
+                                .map(|x| x.fitness())
+                                .fold(f64::NEG_INFINITY, |a, b| a.max(b))
+                    })
+                    .map(|(v, _)| *v)
+                    .unwrap_or(0.0);
+                self.adaptive_penalty_counter = if best_violation <= 0.0 {
+                    self.adaptive_penalty_counter + 1
+                } else {
+                    self.adaptive_penalty_counter - 1
+                };
+                if self.adaptive_penalty_counter > 0 {
+                    // Best has been feasible — increase penalty pressure
+                    let new_coeff = self.penalty_coefficient * 1.1;
+                    self.penalty_coefficient = new_coeff;
+                } else if self.adaptive_penalty_counter < 0 {
+                    // Best has been infeasible — decrease penalty pressure
+                    let new_coeff = (self.penalty_coefficient / 1.1).max(0.001);
+                    self.penalty_coefficient = new_coeff;
                 }
             }
-            PenaltyStrategy::Dynamic { c, alpha, beta } => {
-                for (chr, &v) in self
-                    .population
-                    .chromosomes
-                    .iter_mut()
-                    .zip(violations.iter())
-                {
-                    if v > 0.0 {
-                        let raw = chr.fitness();
-                        let penalized = crate::constraints::apply_dynamic_penalty(
-                            raw, v, generation, c, alpha, beta,
-                        );
-                        chr.set_fitness(penalized);
-                    }
-                }
-            }
-            PenaltyStrategy::Adaptive {
-                initial_coefficient,
-                window_size,
-            } => {
-                // Bootstrap: on first call self.penalty_coefficient is 0.0 (never assigned).
-                // Assign initial_coefficient so that multiplicative window updates are
-                // non-trivial and the adaptive mechanism actually functions.
-                if self.penalty_coefficient == 0.0 {
-                    self.penalty_coefficient = initial_coefficient;
-                }
-                let coeff = self.penalty_coefficient;
-                // Track feasibility of best individual for adaptive adjustment
-                if generation > 0 && generation % window_size == 0 {
-                    let best_violation = violations
-                        .iter()
-                        .zip(self.population.chromosomes.iter())
-                        .find(|(_, c)| {
-                            c.fitness()
-                                == self
-                                    .population
-                                    .chromosomes
-                                    .iter()
-                                    .map(|x| x.fitness())
-                                    .fold(f64::NEG_INFINITY, |a, b| a.max(b))
-                        })
-                        .map(|(v, _)| *v)
-                        .unwrap_or(0.0);
-                    self.adaptive_penalty_counter = if best_violation <= 0.0 {
-                        self.adaptive_penalty_counter + 1
-                    } else {
-                        self.adaptive_penalty_counter - 1
-                    };
-                    if self.adaptive_penalty_counter > 0 {
-                        // Best has been feasible — increase penalty pressure
-                        let new_coeff = self.penalty_coefficient * 1.1;
-                        self.penalty_coefficient = new_coeff;
-                    } else if self.adaptive_penalty_counter < 0 {
-                        // Best has been infeasible — decrease penalty pressure
-                        let new_coeff = (self.penalty_coefficient / 1.1).max(0.001);
-                        self.penalty_coefficient = new_coeff;
-                    }
-                }
+        }
 
-                for (c, &v) in self
-                    .population
-                    .chromosomes
-                    .iter_mut()
-                    .zip(violations.iter())
-                {
-                    if v > 0.0 {
-                        c.set_fitness(c.fitness() + coeff * v);
-                    }
-                }
-            }
+        let problem_solving = self.configuration.limit_configuration.problem_solving;
+        for (c, &v) in self
+            .population
+            .chromosomes
+            .iter_mut()
+            .zip(violations.iter())
+        {
+            let penalized = crate::constraints::penalize(
+                c.fitness(),
+                v,
+                &self.penalty_strategy,
+                generation,
+                coeff,
+                problem_solving,
+            );
+            c.set_fitness(penalized);
         }
     }
 }
@@ -2812,43 +2774,20 @@ where
                 for c in offspring_buf.iter_mut() {
                     let dna = c.dna();
                     let total_viol: f64 = constraint_fns.iter().map(|f| f(dna)).sum();
-                    if total_viol > 0.0 {
-                        match self.penalty_strategy {
-                            PenaltyStrategy::None => {}
-                            PenaltyStrategy::Static { coefficient } => {
-                                c.set_fitness(c.fitness() + coefficient * total_viol);
-                            }
-                            PenaltyStrategy::Dynamic { c: dc, alpha, beta } => {
-                                let penalized = crate::constraints::apply_dynamic_penalty(
-                                    c.fitness(),
-                                    total_viol,
-                                    age,
-                                    dc,
-                                    alpha,
-                                    beta,
-                                );
-                                c.set_fitness(penalized);
-                            }
-                            PenaltyStrategy::Adaptive {
-                                initial_coefficient,
-                                ..
-                            } => {
-                                // Bootstrap: use initial_coefficient if the generation-boundary
-                                // update has not yet run (penalty_coefficient is still 0.0).
-                                let coeff = if self.penalty_coefficient == 0.0 {
-                                    initial_coefficient
-                                } else {
-                                    self.penalty_coefficient
-                                };
-                                c.set_fitness(c.fitness() + coeff * total_viol);
-                            }
-                        }
-                    }
+                    let penalized = crate::constraints::penalize(
+                        c.fitness(),
+                        total_viol,
+                        &self.penalty_strategy,
+                        age,
+                        self.penalty_coefficient,
+                        self.configuration.limit_configuration.problem_solving,
+                    );
+                    c.set_fitness(penalized);
                 }
             }
 
             //3a- Apply local search refinement to selected offspring before merge (Phase 45)
-            self.local_search_step(&mut offspring_buf, i, search_deadline)?;
+            self.local_search_step(&mut offspring_buf, i, age, search_deadline)?;
 
             //3- Insert the children in the population
             self.population.add_chromosomes(&mut offspring_buf);

@@ -225,12 +225,16 @@ where
     ///
     /// No-op without a `LocalSearchConfiguration` or without offspring.
     ///
+    /// `age` is the loop counter the offspring penalty block uses, so the
+    /// operator's fitness function penalises exactly as the engine did.
+    ///
     /// `deadline` is the instant after which no operator call starts; candidates
     /// not yet processed then stay as they were.
     pub(crate) fn local_search_step(
         &self,
         offspring: &mut [U],
         generation: usize,
+        age: usize,
         deadline: Option<Instant>,
     ) -> Result<(), GaError> {
         let Some(ls_config) = self.configuration.local_search_configuration.as_ref() else {
@@ -250,25 +254,61 @@ where
             generation,
             problem_solving,
         );
-        let fitness_fn = self.fitness_fn.as_ref().ok_or_else(|| {
-            GaError::ConfigurationError(
-                "Local search requires a fitness function (with_fitness_fn)".to_string(),
-            )
-        })?;
+        // The operator gets the uncached function: a cache would serialise the
+        // operators on its mutex.
+        let raw_fitness_fn = self
+            .raw_fitness_fn
+            .as_ref()
+            .or(self.fitness_fn.as_ref())
+            .ok_or_else(|| {
+                GaError::ConfigurationError(
+                    "Local search requires a fitness function (with_fitness_fn)".to_string(),
+                )
+            })?;
         let step = StepContext {
             rng_seed: self.configuration.rng_seed,
             generation,
             problem_solving,
             deadline,
         };
-        refine_offspring(
-            offspring,
-            &candidates,
-            ls_config.mode,
-            operator,
-            fitness_fn.as_ref(),
-            step,
-        )
+        let penalised = match self.constraint_fns.as_ref() {
+            Some(constraint_fns) if self.penalty_strategy != PenaltyStrategy::None => {
+                Some((constraint_fns, &self.penalty_strategy))
+            }
+            _ => None,
+        };
+        match penalised {
+            Some((constraint_fns, strategy)) => {
+                let coefficient = self.penalty_coefficient;
+                let penalised_fn = |dna: &[U::Gene]| -> f64 {
+                    let total_violation: f64 = constraint_fns.iter().map(|f| f(dna)).sum();
+                    crate::constraints::penalize(
+                        raw_fitness_fn(dna),
+                        total_violation,
+                        strategy,
+                        age,
+                        coefficient,
+                        problem_solving,
+                    )
+                };
+                refine_offspring(
+                    offspring,
+                    &candidates,
+                    ls_config.mode,
+                    operator,
+                    &penalised_fn,
+                    step,
+                )
+            }
+            None => refine_offspring(
+                offspring,
+                &candidates,
+                ls_config.mode,
+                operator,
+                raw_fitness_fn.as_ref(),
+                step,
+            ),
+        }
     }
 }
 
