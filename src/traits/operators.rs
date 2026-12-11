@@ -298,7 +298,23 @@ pub trait LocalSearchOperator {
 ///   to compare two values, so the operator follows the problem direction.
 /// * All randomness must come from `ctx.rng`. That keeps seeded runs
 ///   reproducible, because every call receives its own stream.
-/// * The return value is the number of improvements made.
+/// * The return value is the number of improvements made. It is informative:
+///   the engine does not trust it.
+/// * The stored fitness must match the DNA when the operator returns `Ok`.
+///   Debug builds check this with one extra evaluation of `fitness_fn` and fail
+///   a `debug_assert!`; release builds do not re-evaluate. A non-deterministic
+///   fitness function trips the check as soon as the operator changes a gene.
+///   An individual whose DNA and fitness the operator leaves exactly as they
+///   were is exempt from this check, because some chromosomes compute their own
+///   fitness and ignore `fitness_fn`.
+/// * A worse or non-finite result is reverted: the offspring keeps the DNA and
+///   fitness it had before the call, "worse" follows the configured
+///   `ProblemSolving`, and an equal fitness is kept. An operator may accept
+///   worse moves internally but should return its best.
+/// * The DNA length must stay valid for the configured chromosome length.
+/// * Under `run_lexicase` the engine does not recompute per-case scores, so an
+///   operator must update them itself, and `fitness_fn` must return the same
+///   scalar the chromosome computes.
 /// * A panic inside an operator reaches the caller of the run, like a panic in
 ///   a fitness function.
 ///

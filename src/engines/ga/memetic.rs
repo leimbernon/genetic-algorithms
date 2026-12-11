@@ -63,14 +63,59 @@ where
     }
 }
 
+/// Compares two fitness values: equal within 1e-9 relative (absolute floor 1e-9),
+/// and two NaNs count as equal. Infinities are equal only to themselves.
+fn same_fitness(a: f64, b: f64) -> bool {
+    if a.is_nan() && b.is_nan() {
+        return true;
+    }
+    if a == b {
+        return true;
+    }
+    if !a.is_finite() || !b.is_finite() {
+        return false;
+    }
+    (a - b).abs() <= 1e-9 * 1.0_f64.max(a.abs()).max(b.abs())
+}
+
+/// Returns `true` when the fitness stored in `refined` belongs to its DNA.
+///
+/// An operator that left the individual exactly as it was is exempt: its
+/// fitness and DNA equal the original's, so the stored value is the engine's
+/// own and cannot be stale. That matters for chromosomes that compute their own
+/// fitness and ignore the fitness function. Only called from `debug_assert!`,
+/// so release builds never evaluate it.
+fn fitness_is_current<U>(
+    original: &U,
+    refined: &U,
+    fitness_fn: &(dyn Fn(&[U::Gene]) -> f64 + Sync),
+) -> bool
+where
+    U: LinearChromosome,
+    U::Gene: Debug,
+{
+    let stored = refined.fitness();
+    if same_fitness(stored, fitness_fn(refined.dna())) {
+        return true;
+    }
+    original.fitness().to_bits() == stored.to_bits()
+        && crate::fitness::cache::hash_dna(original.dna())
+            == crate::fitness::cache::hash_dna(refined.dna())
+}
+
 /// Refines the `candidates` of `offspring` with `operator`.
 ///
 /// Every candidate is refined on its own clone, with its own RNG stream keyed
 /// by seed, generation and offspring index, so the result does not depend on
 /// the thread count. Nothing is written back until all candidates have
 /// finished: if any of them fails, the error of the smallest offspring index
-/// is returned and `offspring` is left unmodified. Lamarckian mode stores the
-/// refined clone; Baldwinian mode copies only its fitness onto the original.
+/// is returned and `offspring` is left unmodified.
+///
+/// An operator result is first checked for a stale fitness (debug builds only),
+/// then reverted when its fitness is not finite or strictly worse than the
+/// original's; a reverted candidate keeps its DNA and fitness. Only then does
+/// Lamarckian mode store the refined clone and Baldwinian mode copy just its
+/// fitness onto the original.
 fn refine_offspring<U>(
     offspring: &mut [U],
     candidates: &[usize],
@@ -81,32 +126,47 @@ fn refine_offspring<U>(
 ) -> Result<(), GaError>
 where
     U: LinearChromosome,
+    U::Gene: Debug,
 {
     let source: &[U] = offspring;
-    let refine = |idx: usize| -> (usize, Result<U, GaError>) {
-        let mut individual = source[idx].clone();
+    let refine = |idx: usize| -> (usize, Result<Option<U>, GaError>) {
+        let original = &source[idx];
+        let mut individual = original.clone();
         let mut rng =
             crate::rng::make_rng_stream(step.rng_seed, step.generation as u64, idx as u64);
         let mut ctx =
             LocalSearchContext::new(&mut rng, step.generation, None, step.problem_solving);
         let outcome = operator
             .improve(&mut individual, fitness_fn, &mut ctx)
-            .map(|_| individual);
+            .map(|_| {
+                debug_assert!(
+                    fitness_is_current(original, &individual, fitness_fn),
+                    "local search operator returned Ok but the stored fitness does not match its DNA; call set_fitness after changing genes (a non-deterministic fitness function also triggers this)"
+                );
+                let reverted = !individual.fitness().is_finite()
+                    || ctx.is_better(original.fitness(), individual.fitness());
+                if reverted {
+                    None
+                } else {
+                    Some(individual)
+                }
+            });
         (idx, outcome)
     };
 
     #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
-    let results: Vec<(usize, Result<U, GaError>)> =
+    let results: Vec<(usize, Result<Option<U>, GaError>)> =
         candidates.par_iter().map(|&idx| refine(idx)).collect();
     #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
-    let results: Vec<(usize, Result<U, GaError>)> =
+    let results: Vec<(usize, Result<Option<U>, GaError>)> =
         candidates.iter().map(|&idx| refine(idx)).collect();
 
     let mut first_error: Option<(usize, GaError)> = None;
     let mut refined: Vec<(usize, U)> = Vec::with_capacity(results.len());
     for (idx, outcome) in results {
         match outcome {
-            Ok(individual) => refined.push((idx, individual)),
+            Ok(Some(individual)) => refined.push((idx, individual)),
+            Ok(None) => {}
             Err(error) => {
                 let earlier = match first_error {
                     Some((first, _)) => idx < first,
@@ -136,6 +196,7 @@ where
 impl<U> Ga<U>
 where
     U: LinearChromosome,
+    U::Gene: Debug,
 {
     /// Runs the local search step for one generation on the offspring buffer.
     ///
@@ -428,6 +489,217 @@ mod tests {
             select_candidates(&offspring, always, 0, ProblemSolving::Minimization),
             vec![0, 1, 2]
         );
+    }
+
+    fn step_for(problem_solving: ProblemSolving) -> StepContext {
+        StepContext {
+            problem_solving,
+            ..step(0)
+        }
+    }
+
+    /// Doubles every gene and stores the matching fitness: worse under
+    /// minimisation of the sphere function.
+    struct Double;
+
+    impl ChromosomeLocalSearch<Chrom> for Double {
+        fn improve(
+            &self,
+            individual: &mut Chrom,
+            fitness_fn: &(dyn Fn(&[Gene]) -> f64 + Sync),
+            _ctx: &mut LocalSearchContext<'_>,
+        ) -> Result<usize, GaError> {
+            for gene in individual.dna_mut() {
+                gene.value *= 2.0;
+            }
+            individual.set_fitness(fitness_fn(individual.dna()));
+            Ok(1)
+        }
+    }
+
+    /// Negates every gene: a different DNA with the same sphere fitness.
+    struct Mirror;
+
+    impl ChromosomeLocalSearch<Chrom> for Mirror {
+        fn improve(
+            &self,
+            individual: &mut Chrom,
+            fitness_fn: &(dyn Fn(&[Gene]) -> f64 + Sync),
+            _ctx: &mut LocalSearchContext<'_>,
+        ) -> Result<usize, GaError> {
+            for gene in individual.dna_mut() {
+                gene.value = -gene.value;
+            }
+            individual.set_fitness(fitness_fn(individual.dna()));
+            Ok(1)
+        }
+    }
+
+    /// Changes the DNA and leaves the stored fitness alone, then returns `Ok(improvements)`.
+    struct ForgetFitness(usize);
+
+    impl ChromosomeLocalSearch<Chrom> for ForgetFitness {
+        fn improve(
+            &self,
+            individual: &mut Chrom,
+            _fitness_fn: &(dyn Fn(&[Gene]) -> f64 + Sync),
+            _ctx: &mut LocalSearchContext<'_>,
+        ) -> Result<usize, GaError> {
+            individual.dna_mut()[0].value = 7.5;
+            Ok(self.0)
+        }
+    }
+
+    /// Returns without touching anything.
+    struct Idle;
+
+    impl ChromosomeLocalSearch<Chrom> for Idle {
+        fn improve(
+            &self,
+            _individual: &mut Chrom,
+            _fitness_fn: &(dyn Fn(&[Gene]) -> f64 + Sync),
+            _ctx: &mut LocalSearchContext<'_>,
+        ) -> Result<usize, GaError> {
+            Ok(0)
+        }
+    }
+
+    #[test]
+    fn step_reverts_worse_result() {
+        let cases = [
+            (
+                ProblemSolving::Minimization,
+                &Double as &dyn ChromosomeLocalSearch<Chrom>,
+            ),
+            (ProblemSolving::FixedFitness, &Double),
+            // Halving lowers the sphere value, which is worse when maximising.
+            (ProblemSolving::Maximization, &Halve),
+        ];
+        for mode in [LocalSearchMode::Lamarckian, LocalSearchMode::Baldwinian] {
+            for (problem_solving, operator) in cases {
+                let mut offspring = vec![chromosome(&[2.0, 4.0])];
+                let before = bits(&offspring[0]);
+
+                refine_offspring(
+                    &mut offspring,
+                    &[0],
+                    mode,
+                    operator,
+                    &sphere,
+                    step_for(problem_solving),
+                )
+                .unwrap();
+
+                assert_eq!(
+                    bits(&offspring[0]),
+                    before,
+                    "{problem_solving:?}/{mode:?}: a worse result must be reverted"
+                );
+                assert_eq!(offspring[0].age(), 3);
+                assert_eq!(offspring[0].strategy_params, [0.5, 0.5]);
+            }
+        }
+    }
+
+    #[test]
+    fn step_reverts_non_finite_result() {
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            // The fitness function really returns the non-finite value, so the
+            // stale-fitness check passes and only the revert rule can catch it.
+            let non_finite = move |_: &[Gene]| value;
+            for mode in [LocalSearchMode::Lamarckian, LocalSearchMode::Baldwinian] {
+                let mut offspring = vec![chromosome(&[2.0, 4.0])];
+                let before = bits(&offspring[0]);
+
+                refine_offspring(&mut offspring, &[0], mode, &Halve, &non_finite, step(0)).unwrap();
+
+                assert_eq!(bits(&offspring[0]), before, "{value}/{mode:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn step_keeps_equal_fitness_move() {
+        let mut offspring = vec![chromosome(&[2.0, 4.0])];
+
+        refine_offspring(
+            &mut offspring,
+            &[0],
+            LocalSearchMode::Lamarckian,
+            &Mirror,
+            &sphere,
+            step(0),
+        )
+        .unwrap();
+
+        let genes: Vec<f64> = offspring[0].dna().iter().map(|g| g.value).collect();
+        assert_eq!(genes, vec![-2.0, -4.0], "equal fitness is not a regression");
+        assert_eq!(offspring[0].fitness(), 20.0);
+    }
+
+    #[test]
+    fn step_accepts_finite_result_over_nan_baseline() {
+        let mut offspring = vec![chromosome(&[2.0, 4.0])];
+        offspring[0].set_fitness(f64::NAN);
+
+        refine_offspring(
+            &mut offspring,
+            &[0],
+            LocalSearchMode::Lamarckian,
+            &Halve,
+            &sphere,
+            step(0),
+        )
+        .unwrap();
+
+        let genes: Vec<f64> = offspring[0].dna().iter().map(|g| g.value).collect();
+        assert_eq!(genes, vec![1.0, 2.0]);
+        assert_eq!(offspring[0].fitness(), 5.0);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "does not match")]
+    fn step_stale_fitness_fails_debug_assert_on_ok_one() {
+        let mut offspring = vec![chromosome(&[2.0, 4.0])];
+        let _ = refine_offspring(
+            &mut offspring,
+            &[0],
+            LocalSearchMode::Lamarckian,
+            &ForgetFitness(1),
+            &sphere,
+            step(0),
+        );
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "does not match")]
+    fn step_stale_fitness_fails_debug_assert_on_ok_zero() {
+        let mut offspring = vec![chromosome(&[2.0, 4.0])];
+        let _ = refine_offspring(
+            &mut offspring,
+            &[0],
+            LocalSearchMode::Lamarckian,
+            &ForgetFitness(0),
+            &sphere,
+            step(0),
+        );
+    }
+
+    #[test]
+    fn step_untouched_individual_is_exempt() {
+        // The fitness function disagrees with the stored fitness, as it does for a
+        // chromosome that computes its own fitness. Nothing changed, so nothing is stale.
+        let disagrees = |_: &[Gene]| 123.0;
+        for mode in [LocalSearchMode::Lamarckian, LocalSearchMode::Baldwinian] {
+            let mut offspring = vec![chromosome(&[2.0, 4.0])];
+            let before = bits(&offspring[0]);
+
+            refine_offspring(&mut offspring, &[0], mode, &Idle, &disagrees, step(0)).unwrap();
+
+            assert_eq!(bits(&offspring[0]), before, "{mode:?}");
+        }
     }
 
     #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]

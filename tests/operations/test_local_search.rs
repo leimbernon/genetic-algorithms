@@ -291,3 +291,78 @@ fn contract_enum_and_legacy_adapters_run() {
         assert_eq!(individual.fitness(), sphere(individual.dna()), "{name}");
     }
 }
+
+// ---------------------------------------------------------------------------
+// Phase 87-04: guarantees of the step
+// ---------------------------------------------------------------------------
+
+/// Counts its calls and leaves the individual exactly as it was.
+#[derive(Default)]
+struct CountingIdle {
+    calls: AtomicUsize,
+}
+
+impl<U: LinearChromosome> ChromosomeLocalSearch<U> for CountingIdle {
+    fn improve(
+        &self,
+        _individual: &mut U,
+        _fitness_fn: &(dyn Fn(&[U::Gene]) -> f64 + Sync),
+        _ctx: &mut LocalSearchContext<'_>,
+    ) -> Result<usize, GaError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Ok(0)
+    }
+}
+
+#[test]
+fn guard_noop_operator_under_both_run_loops() {
+    use crate::structures::{Gene, MultiCaseChromosome};
+
+    // run(): Range<f64>, whose engine fitness is the fitness function.
+    let sphere = |dna: &[RangeGene<f64>]| dna.iter().map(|g| g.value * g.value).sum::<f64>();
+    let alleles = vec![RangeGene::new(0, vec![(-5.12_f64, 5.12_f64)], 0.0)];
+    let operator = Arc::new(CountingIdle::default());
+    let mut ga = Ga::<Range<f64>>::new()
+        .with_population_size(20)
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(4))
+        .with_max_generations(4)
+        .with_problem_solving(ProblemSolving::Minimization)
+        .with_selection_method(Selection::Tournament)
+        .with_crossover_method(Crossover::Uniform)
+        .with_mutation_method(Mutation::Swap)
+        .with_survivor_method(Survivor::Fitness)
+        .with_alleles(alleles)
+        .with_initialization_fn(
+            genetic_algorithms::initializers::range_random_initialization::<f64>,
+        )
+        .with_fitness_fn(sphere)
+        .with_local_search_operator(operator.clone())
+        .build()
+        .expect("GA build should succeed");
+    ga.run()
+        .expect("a no-op operator must be accepted by run()");
+    assert!(operator.calls.load(Ordering::SeqCst) > 0);
+
+    // run_lexicase(): the chromosome computes its own fitness (the mean of its gene
+    // ids) and the fitness function always returns 0.0, so the two disagree.
+    let operator = Arc::new(CountingIdle::default());
+    let alleles: Vec<Gene> = (1..=8).map(|id| Gene { id }).collect();
+    let mut ga = Ga::<MultiCaseChromosome>::new()
+        .with_rng_seed(42)
+        .with_selection_method(Selection::Lexicase)
+        .with_number_of_couples(10)
+        .with_population_size(20)
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(4))
+        .with_alleles(alleles)
+        .with_max_generations(4)
+        .with_fitness_fn(|_dna: &[Gene]| 0.0)
+        .with_initialization_fn(
+            genetic_algorithms::initializers::generic_random_initialization::<MultiCaseChromosome>,
+        )
+        .with_local_search_operator(operator.clone())
+        .build()
+        .expect("GA build should succeed");
+    ga.run_lexicase()
+        .expect("a no-op operator must be accepted by run_lexicase()");
+    assert!(operator.calls.load(Ordering::SeqCst) > 0);
+}
