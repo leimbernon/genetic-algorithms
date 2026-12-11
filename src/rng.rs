@@ -102,3 +102,62 @@ pub fn make_rng() -> SmallRng {
         SmallRng::from_os_rng()
     }
 }
+
+/// Creates a [`SmallRng`] for one `(seed, generation, index)` triple.
+///
+/// With `Some(seed)` the stream depends only on the three arguments: the same
+/// triple always gives the same stream, and a different value in any one of
+/// them gives a different stream. The full `u64` range is valid for all three,
+/// and `(generation, index)` is not interchangeable with `(index, generation)`.
+/// The global seed and counter used by [`make_rng`] are neither read nor
+/// written, so the stream does not depend on call order or on thread
+/// scheduling.
+///
+/// With `None` the stream comes from operating-system entropy and is not
+/// reproducible.
+///
+/// `SmallRng` is a different algorithm on 32-bit targets, so the same triple
+/// gives different streams on `wasm32` and on a 64-bit host.
+///
+/// This is not a source of secrets and must not be used for security purposes.
+///
+/// # Examples
+///
+/// ```rust
+/// use genetic_algorithms::rng;
+/// use rand::Rng;
+///
+/// let mut a = rng::make_rng_stream(Some(7), 3, 12);
+/// let mut b = rng::make_rng_stream(Some(7), 3, 12);
+/// assert_eq!(a.random::<u64>(), b.random::<u64>());
+///
+/// let mut c = rng::make_rng_stream(Some(7), 3, 13);
+/// let mut d = rng::make_rng_stream(Some(7), 3, 12);
+/// assert_ne!(c.random::<u64>(), d.random::<u64>());
+/// ```
+pub fn make_rng_stream(seed: Option<u64>, generation: u64, index: u64) -> SmallRng {
+    match seed {
+        Some(s) => {
+            SmallRng::seed_from_u64(splitmix64(splitmix64(splitmix64(s) ^ generation) ^ index))
+        }
+        None => SmallRng::from_os_rng(),
+    }
+}
+
+/// SplitMix64 finaliser. Wrapping integer arithmetic only.
+fn splitmix64(z: u64) -> u64 {
+    let mut z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::splitmix64;
+
+    #[test]
+    fn splitmix64_matches_reference() {
+        assert_eq!(splitmix64(0), 0xe220a8397b1dcdaf);
+    }
+}
