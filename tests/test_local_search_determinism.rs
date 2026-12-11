@@ -17,7 +17,7 @@
 //! aggregator such as `tests/test_engines.rs`.
 
 use genetic_algorithms::chromosomes::Range as RangeChromosome;
-use genetic_algorithms::configuration::{LocalSearchConfiguration, ProblemSolving};
+use genetic_algorithms::configuration::ProblemSolving;
 use genetic_algorithms::error::GaError;
 use genetic_algorithms::ga::Ga;
 use genetic_algorithms::genotypes::Range as RangeGene;
@@ -153,7 +153,7 @@ fn seeded_runs_are_identical_on_one_thread() {
     let alleles = vec![RangeGene::new(0, vec![(-5.12_f64, 5.12_f64)], 0.0)];
 
     // With max_iterations: 0
-    let mut ga0: Ga<Chrom> = Ga::new()
+    let ga0: Ga<Chrom> = Ga::new()
         .with_population_size(30)
         .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(10))
         .with_max_generations(10)
@@ -186,7 +186,7 @@ fn seeded_runs_are_identical_on_one_thread() {
     let bits0 = bits_for_ga(ga0);
 
     // Without local search
-    let mut ga_none: Ga<Chrom> = Ga::new()
+    let ga_none: Ga<Chrom> = Ga::new()
         .with_population_size(30)
         .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(10))
         .with_max_generations(10)

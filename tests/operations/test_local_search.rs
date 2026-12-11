@@ -16,10 +16,12 @@ use genetic_algorithms::traits::{
     LocalSearchConfig, MutationConfig, SelectionConfig, StoppingConfig,
 };
 use rand::Rng;
-use rayon::iter::{IntoParallelIterator, ParallelIterator};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+#[cfg(feature = "parallel")]
+use rayon::iter::{IntoParallelIterator, ParallelIterator};
 
 fn context<'a>(
     rng: &'a mut rand::rngs::SmallRng,
@@ -554,7 +556,7 @@ fn hill_climbing_f32_stays_finite_and_in_bounds() {
     };
     let mut r = genetic_algorithms::rng::make_rng();
     let mut ctx = LocalSearchContext::new(&mut r, 0, None, ProblemSolving::Minimization);
-    let improvements = config.improve(&mut chromo, &sphere_fitness_f32, &mut ctx).unwrap();
+    let _improvements = config.improve(&mut chromo, &sphere_fitness_f32, &mut ctx).unwrap();
 
     // All genes stay finite (no bounds to check)
     for gene in chromo.dna() {
