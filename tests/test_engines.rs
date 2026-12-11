@@ -4,6 +4,7 @@ mod engines {
     mod test_examples;
     mod test_f32_engines;
     mod test_ga;
+    mod test_local_search_stats;
     mod alps {
         mod test_alps;
     }
