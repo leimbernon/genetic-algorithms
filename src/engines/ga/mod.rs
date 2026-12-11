@@ -162,9 +162,10 @@ use crate::{
     },
     population::Population,
     traits::{
-        ConfigurationT, CrossoverConfig, ElitismConfig, ExtensionConfig, GeneT, LinearChromosome,
-        LocalSearchConfig, LocalSearchOperator, MutationConfig, NichingConfig, OperatorCompat,
-        SelectionConfig, StoppingConfig, Strategy, SurvivorConfig, VectorFitness,
+        ChromosomeLocalSearch, ConfigurationT, CrossoverConfig, ElitismConfig, ExtensionConfig,
+        GeneT, LinearChromosome, LocalSearchConfig, LocalSearchOperator, MutationConfig,
+        NichingConfig, OperatorCompat, SelectionConfig, StoppingConfig, Strategy, SurvivorConfig,
+        VectorFitness,
     },
 };
 use rand::Rng;
@@ -417,6 +418,10 @@ where
     /// When `Some(Mutex<AosState>)`, each offspring couple uses AOS to select the mutation operator.
     /// Default: None (standard single-operator dispatch).
     aos_mutation: Option<Mutex<AosState>>,
+
+    /// Optional user-provided local search operator (Phase 87). When set, it wins
+    /// over `LocalSearchConfiguration.method`. Default: None.
+    local_search_operator: Option<Arc<dyn ChromosomeLocalSearch<U>>>,
 }
 
 impl<U> Ga<U>
@@ -461,6 +466,7 @@ where
             checkpoint_path: None,
             aos_crossover: None,
             aos_mutation: None,
+            local_search_operator: None,
         }
     }
 }
@@ -1240,6 +1246,42 @@ where
         self
     }
 
+    /// Registers your own local search operator for memetic refinement.
+    ///
+    /// The operator runs on offspring after crossover, mutation, fitness
+    /// evaluation, repair and constraints, and before the population merge. It
+    /// is called according to the configured application strategy and mode
+    /// (default: every offspring, Lamarckian). It needs no other local search
+    /// call: if no `LocalSearchConfiguration` exists yet, a default one is
+    /// created.
+    ///
+    /// An operator registered here wins over `LocalSearchConfiguration.method`,
+    /// whichever builder call comes first. Calling
+    /// `with_local_search_configuration` later changes the strategy and mode but
+    /// keeps the operator. Registering twice keeps the last operator.
+    ///
+    /// # Reproducibility
+    ///
+    /// Each call receives its own RNG stream, keyed by `rng_seed`, the absolute
+    /// generation and the offspring index, so the local search step gives the
+    /// same result for any thread count. A whole run is reproducible only on one
+    /// thread: crossover and mutation draw from an RNG whose order depends on
+    /// thread scheduling.
+    ///
+    /// A missing fitness function makes the run fail with
+    /// [`GaError::ConfigurationError`]. An error returned by the operator stops
+    /// the run and leaves that generation's offspring unrefined.
+    pub fn with_local_search_operator(
+        mut self,
+        operator: Arc<dyn ChromosomeLocalSearch<U>>,
+    ) -> Self {
+        self.configuration
+            .local_search_configuration
+            .get_or_insert_with(LocalSearchConfiguration::default);
+        self.local_search_operator = Some(operator);
+        self
+    }
+
     /// Runs the GA without callbacks and returns a reference to the final population.
     ///
     /// Equivalent to `run_with_callback(None, 0)`.
@@ -1634,12 +1676,7 @@ where
             }
 
             //3a- Apply local search refinement to selected offspring before merge (Phase 45)
-            memetic::apply_local_search(
-                &mut offspring_buf,
-                &self.configuration,
-                self.fitness_fn.as_ref(),
-                i,
-            );
+            self.local_search_step(&mut offspring_buf, i)?;
 
             //3- Insert the children in the population
             self.population.add_chromosomes(&mut offspring_buf);
@@ -2775,12 +2812,7 @@ where
             }
 
             //3a- Apply local search refinement to selected offspring before merge (Phase 45)
-            memetic::apply_local_search(
-                &mut offspring_buf,
-                &self.configuration,
-                self.fitness_fn.as_ref(),
-                i,
-            );
+            self.local_search_step(&mut offspring_buf, i)?;
 
             //3- Insert the children in the population
             self.population.add_chromosomes(&mut offspring_buf);
