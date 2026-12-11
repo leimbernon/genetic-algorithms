@@ -29,7 +29,7 @@ use crate::observer::{
     ExtensionEvent, GaObserver, IbeaObserver, IslandGaObserver, MoeaDObserver, Nsga2Observer,
     Nsga3Observer, SmsEmoaObserver, Spea2Observer,
 };
-use crate::stats::GenerationStats;
+use crate::stats::{GenerationStats, LocalSearchStats};
 use crate::traits::ChromosomeT;
 use std::time::Duration;
 
@@ -134,6 +134,20 @@ impl<U: ChromosomeT> GaObserver<U> for LogObserver {
             "Extension triggered: diversity={:.6} < threshold={:.6}",
             event.diversity,
             event.threshold
+        );
+    }
+
+    fn on_local_search(&self, stats: &LocalSearchStats) {
+        log::debug!(
+            target="ga_events",
+            method="run";
+            "local_search_complete: applied={}, improved={}, improvements={}, best_delta={}, evaluations={}, elapsed_ms={}",
+            stats.applied,
+            stats.improved,
+            stats.improvements,
+            stats.best_delta,
+            stats.evaluations,
+            stats.elapsed,
         );
     }
 

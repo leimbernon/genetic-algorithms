@@ -344,14 +344,14 @@ Plans:
   - `GenerationStats` gains `Default` and `#[serde(default)] local_search`; update the 4 in-repo struct literals. Add a v3.0.0-checkpoint load test and CHANGELOG/MIGRATION notes (follows the `cache_hits` precedent).
   - Measure `best_delta` before a Baldwinian restore; pin its sign with tests under both directions and both Lamarckian/Baldwinian modes.
   - Update every observer fan-out (Composite, Log, Tracing, Metrics) — a missed forward is the classic silent bug. Benchmark with and without local search to confirm zero overhead.
-**Plans**: 4 plans
+**Plans**: 1/4 plans executed
 
 Plans:
 **Wave 1**
 - [ ] 88-01-PLAN.md — Tracer: LocalSearchStats struct + GenerationStats extension + Default derives + 4 struct literal updates (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 88-02-PLAN.md — refine_offspring stats collection with evaluation counting wrapper + best_delta sign logic + local_search_step return type (wave 2)
+- [x] 88-02-PLAN.md — refine_offspring stats collection with evaluation counting wrapper + best_delta sign logic + local_search_step return type (wave 2)
 
 **Wave 3** *(blocked on Wave 1 completion)*
 - [ ] 88-03-PLAN.md — GaObserver::on_local_search hook + CompositeObserver fan-out + Log/Tracing/MetricsObserver implementations (wave 3)
@@ -390,7 +390,7 @@ Phases execute in numeric order (85 → 86 → 87 → 88 → 89); the f32 track 
 | 85. f32 for Real-Valued Operators & Engines | 1/5 | In Progress | - |
 | 86. GP with f32 Terminals | 0/TBD | Not started | - |
 | 87. Pluggable Local Search Foundation | 7/7 | Complete | 2026-12-11 |
-| 88. Local Search Statistics & Observer | 4/4 | Planned | - |
+| 88. Local Search Statistics & Observer | 1/4 | In Progress | - |
 | 89. Permutation Local Search & TSP Memetic Example | 0/TBD | Not started | - |
 
 *Progress for shipped milestones (Phases 1-84) is preserved in `.planning/milestones/v3.0.0-ROADMAP.md`.*

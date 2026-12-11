@@ -1,11 +1,11 @@
 //! Structured lifecycle observer for the GA execution loop.
 //!
-//! This module provides the [`GaObserver`] trait, which exposes 12 hooks that
+//! This module provides the [`GaObserver`] trait, which exposes 13 hooks that
 //! fire at precise points in the GA run loop. Observers:
 //!
 //! - Are stored as `Arc<dyn GaObserver + Send + Sync>` (sharable across island threads)
 //! - Receive `&self` (not `&mut self`), enabling interior mutability patterns
-//! - Cover 13 lifecycle, operator-timing, and special-event hooks
+//! - Cover 14 lifecycle, operator-timing, and special-event hooks
 //! - Require `Send + Sync` for safe use in rayon parallel regions
 //!
 //! # Hooks
@@ -22,13 +22,14 @@
 //! | `on_new_best` | When the population's best fitness improves |
 //! | `on_stagnation` | Each time the stagnation counter increments |
 //! | `on_extension_triggered` | When an extension strategy fires |
+//! | `on_local_search` | After local search completes for a generation (when `applied > 0`) |
 //! | `on_generation_end` | End of each generation, after statistics collected |
 //! | `on_run_end` | Once after the GA loop exits |
 //! | `on_restart` | When the CMA-ES engine triggers an automatic restart |
 
 use crate::cma::restart::RestartEvent;
 use crate::ga::TerminationCause;
-use crate::stats::GenerationStats;
+use crate::stats::{GenerationStats, LocalSearchStats};
 use crate::traits::ChromosomeT;
 use std::time::Duration;
 
@@ -152,6 +153,12 @@ pub trait GaObserver<U: ChromosomeT>: Send + Sync {
     /// restart's generation loop begins. Only relevant when a [`RestartStrategy`](crate::cma::RestartStrategy)
     /// is configured on [`CmaConfiguration`](crate::cma::CmaConfiguration).
     fn on_restart(&self, _event: &RestartEvent) {}
+    /// Called after local search completes for a generation, but only when
+    /// at least one candidate was processed (`applied > 0`).
+    ///
+    /// Receives the aggregated `LocalSearchStats` for the generation.
+    /// Default implementation is a no-op so existing observers compile unchanged.
+    fn on_local_search(&self, _stats: &LocalSearchStats) {}
     /// Called at the end of each generation, after statistics are collected.
     fn on_generation_end(&self, _stats: &GenerationStats) {}
     /// Called once after the GA loop exits.
