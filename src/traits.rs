@@ -64,8 +64,8 @@ pub use linear_chromosome::LinearChromosome;
 pub use multi_case_fitness::MultiCaseFitness;
 pub use operator_compat::OperatorCompat;
 pub use operators::{
-    CrossoverOperator, ExtensionOperator, LocalSearchOperator, MutationOperator, SelectionOperator,
-    SurvivorOperator,
+    ChromosomeLocalSearch, CrossoverOperator, ExtensionOperator, LocalSearchOperator,
+    MutationOperator, SelectionOperator, SurvivorOperator,
 };
 pub use real_gene::RealGene;
 pub use real_valued::RealValued;

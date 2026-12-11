@@ -4,6 +4,10 @@
 //! [`HillClimbingConfig`] for configuration, and supporting types for
 //! application strategy and mode selection.
 
+pub mod context;
+
+pub use context::LocalSearchContext;
+
 use crate::error::GaError;
 use crate::traits::{LinearChromosome, LocalSearchOperator};
 use rand::Rng;

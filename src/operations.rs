@@ -34,7 +34,7 @@ pub mod survivor;
 
 pub use local_search::{
     factory, factory_with_config, HillClimbingConfig, LocalSearch, LocalSearchApplicationStrategy,
-    LocalSearchMode,
+    LocalSearchContext, LocalSearchMode,
 };
 
 /// Parent-selection strategies.
