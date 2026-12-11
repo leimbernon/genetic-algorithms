@@ -189,7 +189,7 @@ Full archive: `.planning/milestones/v3.0.0-ROADMAP.md`
 
 | # | Decision | Req |
 |---|----------|-----|
-| 1 | Local search sees **penalised** fitness: the engine re-applies constraint penalties to the operator's result; the operator receives the uncached raw fitness function | LS-07 |
+| 1 | Local search sees **penalised** fitness: the operator receives an uncached fitness function that already returns penalised fitness, and the engine does not penalise the result again (refined by Phase 87 D-01) | LS-07 |
 | 2 | Legacy `HillClimbing` is **fixed** to honour `ProblemSolving::Maximization` and `LocalSearchConfiguration.hill_climbing`; CHANGELOG "fixed" entry; seeded results of existing memetic users change because the RNG source moves to `ctx.rng` | LS-09 |
 | 3 | **Strict error propagation on ALL local-search paths** (custom operators and legacy enum): first error by candidate index stops the run with a `GaError`, the affected individual is restored first, and the fitness-function `.expect()` becomes `ConfigurationError`. Supersedes the research recommendation to silent-skip the legacy path; CHANGELOG "changed" entry | LS-08 |
 | 4 | **Delta-evaluation hook ships in v3.1.0** (optional; operators fall back to full evaluation on `None`; implemented as structs, not enum variants) | PLS-04 |
@@ -270,7 +270,17 @@ Plans:
   - Fitness stays f64. Sanitise non-finite fitness before selection/sorting so NaN cannot scramble comparisons.
   - Depends on Phase 85 for the shared f32 test conventions (`F32_TOL`) and the f32 section of the docs.
   - Verifying this phase closes #293.
-**Plans**: TBD
+**Plans**: 3/3 plans created
+
+Plans:
+**Wave 1**
+- [ ] 86-01-PLAN.md — Tracer: MathNode32 primitive set, GpNode impl, eval_with_vars, sanitize_f32_fitness, f32 example end-to-end (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 86-02-PLAN.md — MathNode32 GpNode tests, eval_with_vars tests, GpGa<MathNode32> integration, ProtectedDiv threshold, serde round-trip (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 86-03-PLAN.md — docs/gp.md MathNode32 section, CHANGELOG entry, rustdoc verification (wave 3)
 
 ### Phase 87: Pluggable Local Search Foundation
 **Goal**: Users can plug their own object-safe local-search operator into `Ga`, with deterministic per-call randomness, correct fitness and min/max semantics, strict error handling and working Lamarckian/Baldwinian modes — while existing `LocalSearch` enum users keep working.
@@ -279,7 +289,7 @@ Plans:
 **GitHub issue**: #294
 **Success Criteria** (what must be TRUE):
   1. User can implement `ChromosomeLocalSearch<U>` for their own type, register it with `Ga::with_local_search_operator(Arc<dyn ...>)`, and run it under every existing `LocalSearchApplicationStrategy`; existing `LocalSearch` enum configurations run unchanged through concrete adapters.
-  2. The operator receives a `LocalSearchContext` with a per-call RNG, the generation, an optional deadline and `ProblemSolving` (plus `is_better` / `expired` helpers), and two seeded runs with a stochastic operator produce identical results at 1 and 4 threads.
+  2. The operator receives a `LocalSearchContext` with a per-call RNG, the generation, an optional deadline and `ProblemSolving` (plus `is_better` / `expired` helpers), and with a stochastic operator the local-search step produces identical results at 1 and 4 threads for the same seed, generation and input population, while two seeded whole runs are identical on 1 thread (whole-run multi-thread determinism is out of scope: crossover/mutation RNG depends on call order; documented).
   3. Lamarckian mode keeps the improved DNA; Baldwinian mode keeps the operator's fitness and restores the original DNA; with constraint functions configured, local search compares and stores penalised fitness.
   4. After `max_duration_secs` has passed no new local-search calls start (deadline is `None` on wasm32), and a local-search error from any path stops the run with a `GaError` after restoring the affected individual; a missing fitness function yields `ConfigurationError`, not a panic.
   5. The built-in `HillClimbing` improves solutions under `ProblemSolving::Maximization` and honours `LocalSearchConfiguration.hill_climbing`; the `local_search` module docs match the real type; a runnable example shows a custom operator on a `UniqueChromosome`.
@@ -290,9 +300,31 @@ Plans:
   - The operator `Arc<dyn ChromosomeLocalSearch<U>>` lives on the `Ga` struct, not in `GaConfiguration` (which is `Clone + PartialEq + serde`). `with_local_search_operator` must `get_or_insert_with(LocalSearchConfiguration::default)`; a user operator takes precedence over the enum.
   - Adapters are concrete (`LocalSearch` enum, `HillClimbingConfig`, `LegacyLocalSearch<T>` newtype) — never a blanket impl (coherence overlap). Add `_assert_object_safe` and `Send + Sync` compile tests. Keep the legacy `LocalSearchOperator` impl byte-for-byte for direct callers.
   - Deadline plumbing uses `try_from_secs_f64` / `checked_add`, gated with `#[cfg(not(target_arch = "wasm32"))]`; operators poll `ctx.expired()` and never write cfgs themselves.
-  - Strict error policy and penalty re-application are locked decisions 1-3; add CHANGELOG "fixed" (HillClimbing) and "changed" (error propagation) entries. Fix the module doc at `src/engines/ga/mod.rs:61`.
+  - Strict error policy and penalised local-search fitness are locked decisions 1-3; add CHANGELOG "fixed" (HillClimbing) and "changed" (error propagation) entries. Fix the module doc at `src/engines/ga/mod.rs:61`.
   - Suggested order inside the phase: extraction → RNG stream + trait/context/adapters/builder → behaviour fixes (HillClimbing, errors, penalties) → docs and example.
-**Plans**: TBD
+**Plans**: 7/7 plans executed
+
+Plans:
+**Wave 1**
+- [x] 87-01-PLAN.md — Tracer: pin local-search behaviour before any `src/` edit, then move the duplicated memetic block verbatim into `memetic.rs` (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 87-02-PLAN.md — Operator contract: `ChromosomeLocalSearch` trait, `LocalSearchContext`, `make_rng_stream` (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [x] 87-03-PLAN.md — `with_local_search_operator`, concrete adapters, one clone-and-merge step in `Ga`, determinism tests (wave 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [x] 87-04-PLAN.md — `build()` checks, strict errors in both loops, revert of worse results, debug stale-fitness check, deadline, checkpoint resume (wave 4)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [x] 87-05-PLAN.md — Direction-aware penalty helper at every site and penalised fitness for operators (wave 5)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [x] 87-06-PLAN.md — `HillClimbing` honours Maximization and its configuration, `Range<f32>` support, baseline re-captured (wave 6)
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [x] 87-07-PLAN.md — N-Queens custom-operator example, docs, CHANGELOG, full phase gate (wave 7)
 
 ### Phase 88: Local Search Statistics & Observer
 **Goal**: Users can see exactly what local search did each generation — through `GenerationStats` and through `GaObserver` — with no cost when local search is disabled and no break for existing observers or checkpoints.
@@ -312,7 +344,20 @@ Plans:
   - `GenerationStats` gains `Default` and `#[serde(default)] local_search`; update the 4 in-repo struct literals. Add a v3.0.0-checkpoint load test and CHANGELOG/MIGRATION notes (follows the `cache_hits` precedent).
   - Measure `best_delta` before a Baldwinian restore; pin its sign with tests under both directions and both Lamarckian/Baldwinian modes.
   - Update every observer fan-out (Composite, Log, Tracing, Metrics) — a missed forward is the classic silent bug. Benchmark with and without local search to confirm zero overhead.
-**Plans**: TBD
+**Plans**: 4 plans
+
+Plans:
+**Wave 1**
+- [ ] 88-01-PLAN.md — Tracer: LocalSearchStats struct + GenerationStats extension + Default derives + 4 struct literal updates (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 88-02-PLAN.md — refine_offspring stats collection with evaluation counting wrapper + best_delta sign logic + local_search_step return type (wave 2)
+
+**Wave 3** *(blocked on Wave 1 completion)*
+- [ ] 88-03-PLAN.md — GaObserver::on_local_search hook + CompositeObserver fan-out + Log/Tracing/MetricsObserver implementations (wave 3)
+
+**Wave 4** *(blocked on Wave 2 + Wave 3 completion)*
+- [ ] 88-04-PLAN.md — Generation loop integration (both loops) + hook firing (applied > 0) + checkpoint compat + CHANGELOG/MIGRATION (wave 4)
 
 ### Phase 89: Permutation Local Search & TSP Memetic Example
 **Goal**: Users can improve `UniqueChromosome` permutations with built-in hill climbing and simulated annealing inside a memetic GA, and see it beat a plain GA on a TSP example.
@@ -344,8 +389,8 @@ Phases execute in numeric order (85 → 86 → 87 → 88 → 89); the f32 track 
 |-------|----------------|--------|-----------|
 | 85. f32 for Real-Valued Operators & Engines | 1/5 | In Progress | - |
 | 86. GP with f32 Terminals | 0/TBD | Not started | - |
-| 87. Pluggable Local Search Foundation | 0/TBD | Not started | - |
-| 88. Local Search Statistics & Observer | 0/TBD | Not started | - |
+| 87. Pluggable Local Search Foundation | 7/7 | Complete | 2026-12-11 |
+| 88. Local Search Statistics & Observer | 4/4 | Planned | - |
 | 89. Permutation Local Search & TSP Memetic Example | 0/TBD | Not started | - |
 
 *Progress for shipped milestones (Phases 1-84) is preserved in `.planning/milestones/v3.0.0-ROADMAP.md`.*
