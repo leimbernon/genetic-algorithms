@@ -207,3 +207,66 @@ fn test_run_lexicase_diversity() {
         unique_profiles.len()
     );
 }
+
+/// Local search in the lexicase loop gets the penalised fitness (D-01, LS-07):
+/// the operator's function returns exactly what the engine stored for the offspring.
+#[test]
+fn test_lexicase_local_search_sees_penalised_fitness() {
+    use genetic_algorithms::{
+        configuration::ProblemSolving,
+        constraints::PenaltyStrategy,
+        operations::LocalSearchContext,
+        traits::{ChromosomeLocalSearch, LinearChromosome},
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    struct CompareStored {
+        calls: AtomicUsize,
+    }
+
+    impl ChromosomeLocalSearch<MultiCaseChromosome> for CompareStored {
+        fn improve(
+            &self,
+            individual: &mut MultiCaseChromosome,
+            fitness_fn: &(dyn Fn(&[Gene]) -> f64 + Sync),
+            _ctx: &mut LocalSearchContext<'_>,
+        ) -> Result<usize, GaError> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            let seen = fitness_fn(individual.dna());
+            if seen.to_bits() != individual.fitness().to_bits() {
+                return Err(GaError::LocalSearchError(format!(
+                    "fitness_fn gave {seen}, stored fitness is {}",
+                    individual.fitness()
+                )));
+            }
+            Ok(0)
+        }
+    }
+
+    // Same scalar the fixture's `calculate_fitness` stores: the mean of the gene ids.
+    fn mean_id(dna: &[Gene]) -> f64 {
+        dna.iter().map(|g| f64::from(g.id)).sum::<f64>() / dna.len() as f64
+    }
+
+    // Ids add up to more than 10 for most chromosomes, so most are infeasible.
+    fn over_ten(dna: &[Gene]) -> f64 {
+        (dna.iter().map(|g| f64::from(g.id)).sum::<f64>() - 10.0).max(0.0)
+    }
+
+    let operator = Arc::new(CompareStored {
+        calls: AtomicUsize::new(0),
+    });
+    let mut ga = build_ga(Selection::Lexicase)
+        .with_fitness_fn(mean_id)
+        .with_problem_solving(ProblemSolving::Maximization)
+        .with_constraint_fns(vec![over_ten])
+        .with_penalty_strategy(PenaltyStrategy::Static { coefficient: 5.0 })
+        .with_local_search_operator(operator.clone())
+        .build()
+        .expect("build");
+
+    ga.run_lexicase()
+        .expect("the operator saw a different fitness than the stored one");
+    assert!(operator.calls.load(Ordering::SeqCst) > 0);
+}

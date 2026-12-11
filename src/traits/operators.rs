@@ -296,6 +296,12 @@ pub trait LocalSearchOperator {
 ///   store the matching fitness with `set_fitness`.
 /// * `fitness_fn` evaluates a DNA slice. Use [`LocalSearchContext::is_better`]
 ///   to compare two values, so the operator follows the problem direction.
+/// * `fitness_fn` returns penalised fitness when constraint functions and a
+///   penalty strategy are configured, so store its value as it is and never add
+///   a penalty yourself. It bypasses the fitness cache, so every call costs a
+///   full evaluation: do not call it repeatedly for the same DNA.
+///   [`ConstraintHandling::FeasibilityRules`](crate::constraints::ConstraintHandling::FeasibilityRules)
+///   is not taken into account: it has no influence on local search.
 /// * All randomness must come from `ctx.rng`. That keeps seeded runs
 ///   reproducible, because every call receives its own stream.
 /// * The return value is the number of improvements made. It is informative:

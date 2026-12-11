@@ -233,6 +233,7 @@ fn test_constraint_handling_feasibility_rules() {
 
 mod penalty_direction {
     use super::*;
+    use genetic_algorithms::constraints::ConstraintHandling;
     use genetic_algorithms::operations::LocalSearchContext;
     use genetic_algorithms::traits::{ChromosomeLocalSearch, ChromosomeT};
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -512,5 +513,83 @@ mod penalty_direction {
                 assert!(infeasible > 0, "the test needs infeasible survivors");
             }
         }
+    }
+
+    #[test]
+    fn ls_penalty_ignores_feasibility_rules() {
+        // Feasibility rules and no penalty strategy: the operator sees raw fitness.
+        let probe = Probe::new(false, Some(Box::new(sphere)), false);
+        let mut ga = builder(ProblemSolving::Minimization, 4, sphere)
+            .with_constraint_handling(ConstraintHandling::FeasibilityRules)
+            .with_local_search_operator(probe.clone())
+            .build()
+            .expect("build");
+        ga.run().expect("the operator saw a penalised fitness");
+        assert!(probe.calls() > 0);
+
+        // Feasibility rules and a Static penalty: the operator sees the penalised value.
+        let penalised = |dna: &[Gene]| sphere(dna) + 3.0 * excess(dna);
+        let probe = Probe::new(false, Some(Box::new(penalised)), false);
+        let mut ga = builder(ProblemSolving::Minimization, 4, sphere)
+            .with_constraint_handling(ConstraintHandling::FeasibilityRules)
+            .with_penalty_strategy(PenaltyStrategy::Static { coefficient: 3.0 })
+            .with_local_search_operator(probe.clone())
+            .build()
+            .expect("build");
+        ga.run().expect("the operator saw an unpenalised fitness");
+        assert!(probe.calls() > 0);
+    }
+
+    /// Evaluates a sentinel DNA 10 times per call.
+    struct Evaluator {
+        calls: AtomicUsize,
+    }
+
+    const SENTINEL: f64 = 12345.678;
+
+    impl ChromosomeLocalSearch<Chrom> for Evaluator {
+        fn improve(
+            &self,
+            individual: &mut Chrom,
+            fitness_fn: &(dyn Fn(&[Gene]) -> f64 + Sync),
+            _ctx: &mut LocalSearchContext<'_>,
+        ) -> Result<usize, GaError> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            let mut dna = individual.dna().to_vec();
+            dna[0].value = SENTINEL;
+            for _ in 0..10 {
+                fitness_fn(&dna);
+            }
+            Ok(0)
+        }
+    }
+
+    #[test]
+    fn ls_raw_fitness_bypasses_cache() {
+        static SENTINEL_EVALUATIONS: AtomicUsize = AtomicUsize::new(0);
+        fn counting(dna: &[Gene]) -> f64 {
+            if dna[0].value == SENTINEL {
+                SENTINEL_EVALUATIONS.fetch_add(1, Ordering::SeqCst);
+            }
+            sphere(dna)
+        }
+
+        let operator = Arc::new(Evaluator {
+            calls: AtomicUsize::new(0),
+        });
+        let mut ga = builder(ProblemSolving::Minimization, 3, counting)
+            .with_fitness_cache_size(1000)
+            .with_local_search_operator(operator.clone())
+            .build()
+            .expect("build");
+        ga.run().expect("run");
+
+        let calls = operator.calls.load(Ordering::SeqCst);
+        assert!(calls > 0);
+        assert_eq!(
+            SENTINEL_EVALUATIONS.load(Ordering::SeqCst),
+            10 * calls,
+            "a cached fitness function would be evaluated far less often"
+        );
     }
 }

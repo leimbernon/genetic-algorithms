@@ -1120,7 +1120,10 @@ where
     /// Sets the penalty strategy for constraint handling.
     ///
     /// Use with `with_constraint_fns()`. The strategy determines how
-    /// constraint violations are added to raw fitness.
+    /// constraint violations change the raw fitness: the penalty is added when
+    /// minimising (and for `FixedFitness`) and subtracted when maximising, so a
+    /// violation always makes fitness worse. Local search receives the same
+    /// penalised fitness.
     ///
     /// Default: `PenaltyStrategy::None` (no penalty applied).
     pub fn with_penalty_strategy(mut self, strategy: PenaltyStrategy) -> Self {
@@ -1133,6 +1136,9 @@ where
     /// Use with `with_constraint_fns()`. When set, the comparison behavior
     /// in selection, survivor, and elite operations is modified according
     /// to the chosen method (e.g., Deb's feasibility rules).
+    ///
+    /// Feasibility rules do not influence local search: the fitness function an
+    /// operator receives is penalised only by the penalty strategy.
     pub fn with_constraint_handling(mut self, handling: ConstraintHandling) -> Self {
         self.constraint_handling = Some(handling);
         self

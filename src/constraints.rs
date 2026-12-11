@@ -2,8 +2,9 @@
 //!
 //! This module defines the strategy types and helper functions used by
 //! [`Ga`](crate::ga::Ga) to handle constrained optimization problems.
-//! Three penalty strategies (static, dynamic, adaptive) modify fitness based
-//! on constraint violation severity. Deb's feasibility rules compare solutions
+//! Three penalty strategies (static, dynamic, adaptive) make fitness worse in
+//! proportion to constraint violation severity: the penalty is added when
+//! minimising and subtracted when maximising. Deb's feasibility rules compare solutions
 //! by feasibility first, then fitness. The `RepairOperator` trait fixes
 //! infeasible chromosomes.
 //!
@@ -26,9 +27,10 @@ use crate::error::GaError;
 
 /// Strategy for applying penalty to infeasible solutions.
 ///
-/// The penalty is computed per-generation based on constraint violations
-/// and then added to the raw fitness value. All variants work with
-/// minimization, maximization, and fixed-fitness problems.
+/// The penalty is computed per-generation based on constraint violations.
+/// `Minimization` and `FixedFitness` add the penalty to the raw fitness and
+/// `Maximization` subtracts it, so a violation always makes fitness worse.
+/// The formulas below show the minimisation form.
 ///
 /// # Examples
 ///
@@ -107,6 +109,9 @@ pub fn total_violation(violations: &[f64]) -> f64 {
 ///
 /// `fitness_penalized = fitness + R * total_violation`
 ///
+/// This is the minimisation form; the engine subtracts the same amount when
+/// maximising.
+///
 /// # Examples
 ///
 /// ```rust
@@ -122,6 +127,9 @@ pub fn apply_static_penalty(fitness: f64, total_violation: f64, coefficient: f64
 /// Applies the Joines & Houck (1994) dynamic penalty.
 ///
 /// `fitness_penalized = fitness + (C * generation)^alpha * total_violation^beta`
+///
+/// This is the minimisation form; the engine subtracts the same amount when
+/// maximising.
 ///
 /// # Examples
 ///
