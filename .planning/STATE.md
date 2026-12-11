@@ -2,20 +2,20 @@
 gsd_state_version: "1.0"
 milestone: v3.1.0
 milestone_name: f32 Support & Pluggable Local Search
-current_phase: 85
-current_phase_name: f32 for Real-Valued Operators & Engines
-status: executing
-stopped_at: Completed 85-01-PLAN.md
-last_updated: "2026-12-10T15:54:41.306Z"
-last_activity: 2026-12-10
-last_activity_desc: Phase 85 execution started
-state_head: 9f84b705d4e58b0963548badcc51f5b7b4ed1ae2
+current_phase: 87
+current_phase_name: Pluggable Local Search Foundation
+status: completed
+stopped_at: Phase 88 context gathered
+last_updated: "2026-12-11T10:58:41.891Z"
+last_activity: 2026-12-11
+last_activity_desc: Phase 87 completed — all 7 plans executed
+state_head: 0e246b30536ea623fe020d320547fb2e37cc8d67
 progress:
-  total_phases: 1
-  completed_phases: 0
-  total_plans: 5
-  completed_plans: 1
-  percent: 0
+  total_phases: 4
+  completed_phases: 1
+  total_plans: 15
+  completed_plans: 15
+  percent: 25
 ---
 
 # Project State
@@ -25,17 +25,17 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-10)
 
 **Core value:** Users can solve complex optimization problems with composable, performant genetic algorithms — without fighting the library
-**Current focus:** Phase 85 — f32 for Real-Valued Operators & Engines
+**Current focus:** Phase 87 — Pluggable Local Search Foundation
 
 ## Current Position
 
 Milestone: v3.1.0 — f32 Support & Pluggable Local Search (Phases 85-89)
-Phase: 85 (f32 for Real-Valued Operators & Engines) — EXECUTING
-Plan: 2 of 5
+Phase: 87 (Pluggable Local Search Foundation) — EXECUTING
+Plan: 6 of 7
 Status: Ready to execute
-Last activity: 2026-12-10 — Phase 85 execution started
+Last activity: 2026-12-11 — Phase 87 execution started
 
-Progress: [░░░░░░░░░░] 0%
+Progress: [███░░░░░░░] 25%
 
 Tracks: f32 (85 → 86) and local search (87 → 88 → 89) are independent and may run in parallel; the local-search chain is strict.
 
@@ -68,6 +68,8 @@ Tracks: f32 (85 → 86) and local search (87 → 88 → 89) are independent and 
 - [Phase ?]: with_fitness_fn trigger pattern for calculate_fitness during init
 - [Phase 85]: Plan 85-01: multi-entry Range<f32>::with_real_value clamps to the envelope (min lo, max hi); bounds() stays first-entry (D-05). Flagged costly assumption A2.
 - [Phase 85]: Plan 85-01: f64 to_bits fingerprints (tests/test_f64_fingerprint.rs, commit 531e656) are enforced only on macos-aarch64; goldens guard other platforms.
+- [Phase 87]: 87-04: local_search_step and refine_offspring require U::Gene: Debug (hash_dna for the untouched-individual exemption)
+- [Phase 87]: 87-05: FixedFitness penalties stay additive; only Maximization subtracts. Local search wraps the raw function with constraints::penalize only when constraint fns and a strategy exist
 
 ### Decisions (v3.1.0 — locked at roadmap creation)
 
@@ -135,9 +137,20 @@ Items acknowledged and deferred at milestone close on 2026-06-24:
 
 ## Session Continuity
 
-Last session: 2026-12-10T15:54:41.289Z
-Stopped at: Completed 85-01-PLAN.md
-Resume file: None
+Last session: 2026-12-11T10:58:41.864Z
+Stopped at: Phase 88 context gathered
+Resume file: .planning/phases/88-local-search-statistics-observer/88-CONTEXT.md
+
+### Phase 86 Context Session (2026-12-10)
+Phase: 86 (GP with f32 Terminals) — CONTEXT gathered
+Decisions captured:
+- D-01: MathNode32 mirrors MathNode exactly (Add, Sub, Mul, ProtectedDiv, Const(f32), Var(usize))
+- D-02: Non-finite fitness sanitized to worst finite per ProblemSolving (min→f64::MAX, max→f64::MIN)
+- D-03: f32 eval_with_vars uses same name as f64 version (no clash on different concrete type)
+- D-04: Example is direct port of f64 gp_symbolic_regression.rs
+- D-05: MathNode32 derives Serde behind feature flag, mirroring MathNode pattern
+Deferred: transcendental functions, generic GP value type (v4), f32-native evaluation trait (v4)
+Next: /gsd-plan-phase 86
 
 ## Performance Metrics
 
@@ -159,6 +172,11 @@ Resume file: None
 | Plan | Duration | Tasks | Files |
 |------|----------|-------|-------|
 | Phase 85 P01 | 20 min | 2 tasks | 6 files |
+| Phase 87 P01 | 25 min | 2 tasks | 3 files |
+| Phase 87 P02 | 15min | 3 tasks | 9 files |
+| Phase 87 P03 | 40min | 3 tasks | 9 files |
+| Phase 87 P04 | 55min | 3 tasks | 7 files |
+| Phase 87 P05 | 40min | 2 tasks | 6 files |
 
 ## Operator Next Steps
 
