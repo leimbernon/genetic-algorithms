@@ -842,6 +842,14 @@ where
         // Check operator compatibility for this chromosome type (OperatorCompat trait)
         crate::validators::generic_validator::operator_compat_check::<U>(&self.configuration)?;
 
+        // Check the local search configuration: fitness function present, built-in method
+        // supported for this chromosome type (custom operators are not type-checked)
+        crate::validators::generic_validator::local_search_check::<U>(
+            &self.configuration,
+            self.local_search_operator.is_some(),
+            self.fitness_fn.is_some(),
+        )?;
+
         // Validate num_parents >= 3 for multi-parent crossover operators
         match self.configuration.crossover_configuration.method {
             crate::operations::Crossover::Undx { num_parents }

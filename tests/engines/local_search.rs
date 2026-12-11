@@ -5,21 +5,24 @@ use genetic_algorithms::ga::Ga;
 use genetic_algorithms::genotypes::Range as RangeGene;
 use genetic_algorithms::operations::{
     factory, factory_with_config, Crossover, GaussianParams, HillClimbingConfig, LocalSearch,
-    LocalSearchApplicationStrategy, LocalSearchMode, Mutation, Selection, Survivor,
+    LocalSearchApplicationStrategy, LocalSearchContext, LocalSearchMode, Mutation, Selection,
+    Survivor,
 };
 use genetic_algorithms::traits::{
     ChromosomeT, ConfigurationT, CrossoverConfig, LinearChromosome, LocalSearchConfig,
-    LocalSearchOperator, MutationConfig, SelectionConfig, StoppingConfig,
+    LocalSearchOperator, MutationConfig, SelectionConfig, StoppingConfig, VectorFitness,
 };
+use genetic_algorithms::BatchFitnessEvaluator;
 use std::borrow::Cow;
+use std::sync::Arc;
 
 /// Sphere function: sum of squares — minimum at 0.0.
 fn sphere_fitness(dna: &[RangeGene<f64>]) -> f64 {
     dna.iter().map(|g| g.value() * g.value()).sum()
 }
 
-/// Helper to build a minimal GA with local search configured.
-fn make_ga() -> Ga<genetic_algorithms::chromosomes::Range<f64>> {
+/// Helper to build a minimal GA without any fitness source.
+fn base_ga() -> Ga<genetic_algorithms::chromosomes::Range<f64>> {
     let alleles = vec![RangeGene::new(0, vec![(-5.12_f64, 5.12_f64)], 0.0)];
     Ga::new()
         .with_population_size(30)
@@ -34,7 +37,11 @@ fn make_ga() -> Ga<genetic_algorithms::chromosomes::Range<f64>> {
         .with_initialization_fn(
             genetic_algorithms::initializers::range_random_initialization::<f64>,
         )
-        .with_fitness_fn(sphere_fitness)
+}
+
+/// Helper to build a minimal GA with local search configured.
+fn make_ga() -> Ga<genetic_algorithms::chromosomes::Range<f64>> {
+    base_ga().with_fitness_fn(sphere_fitness)
 }
 
 #[test]
@@ -257,4 +264,237 @@ fn test_factory_with_config() {
     let mut chromo = RangeChromosome::<f64>::new();
     let improve_result = result.improve(&mut chromo, &|_: &[RangeGene<f64>]| 0.0);
     assert!(improve_result.is_ok());
+}
+
+// ---------------------------------------------------------------------------
+// Phase 87-04: build-time checks and error propagation
+// ---------------------------------------------------------------------------
+
+type Sphere = RangeChromosome<f64>;
+
+/// Batch evaluator that scores every chromosome with the sphere function.
+struct BatchSphere;
+
+impl BatchFitnessEvaluator<Sphere> for BatchSphere {
+    fn evaluate_batch(&self, chromosomes: &[Sphere]) -> Vec<f64> {
+        chromosomes
+            .iter()
+            .map(|c| sphere_fitness(c.dna()))
+            .collect()
+    }
+}
+
+/// Moves every gene far from the optimum, stores a fitness that matches nothing,
+/// then fails.
+struct ScrambleThenFail;
+
+impl genetic_algorithms::traits::ChromosomeLocalSearch<Sphere> for ScrambleThenFail {
+    fn improve(
+        &self,
+        individual: &mut Sphere,
+        _fitness_fn: &(dyn Fn(&[RangeGene<f64>]) -> f64 + Sync),
+        _ctx: &mut LocalSearchContext<'_>,
+    ) -> Result<usize, GaError> {
+        for gene in individual.dna_mut() {
+            gene.value = 4.0;
+        }
+        individual.set_fitness(-12345.0);
+        Err(GaError::LocalSearchError("boom".into()))
+    }
+}
+
+/// Returns without touching anything.
+struct DoNothing;
+
+impl<U: LinearChromosome> genetic_algorithms::traits::ChromosomeLocalSearch<U> for DoNothing {
+    fn improve(
+        &self,
+        _individual: &mut U,
+        _fitness_fn: &(dyn Fn(&[U::Gene]) -> f64 + Sync),
+        _ctx: &mut LocalSearchContext<'_>,
+    ) -> Result<usize, GaError> {
+        Ok(0)
+    }
+}
+
+#[test]
+fn ls_build_rejects_hill_climbing_on_binary() {
+    use genetic_algorithms::chromosomes::Binary as BinaryChromosome;
+    use genetic_algorithms::genotypes::Binary as BinaryGene;
+
+    let result = Ga::<BinaryChromosome>::new()
+        .with_population_size(10)
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(8))
+        .with_max_generations(3)
+        .with_problem_solving(ProblemSolving::Maximization)
+        .with_selection_method(Selection::Tournament)
+        .with_crossover_method(Crossover::Uniform)
+        .with_mutation_method(Mutation::BitFlip)
+        .with_survivor_method(Survivor::Fitness)
+        .with_initialization_fn(genetic_algorithms::initializers::binary_random_initialization)
+        .with_fitness_fn(|dna: &[BinaryGene]| dna.iter().filter(|g| g.value).count() as f64)
+        .with_local_search(LocalSearch::HillClimbing)
+        .build();
+
+    match result {
+        Err(GaError::ConfigurationError(message)) => {
+            assert!(message.contains("HillClimbing"), "{message}");
+            assert!(message.contains("Binary"), "{message}");
+            assert!(message.contains("Range<f64>"), "{message}");
+        }
+        other => panic!("expected ConfigurationError, got {:?}", other.err()),
+    }
+}
+
+#[test]
+fn ls_build_rejects_batch_evaluator_without_fitness_fn() {
+    let with_enum = base_ga()
+        .with_batch_evaluator(Arc::new(BatchSphere))
+        .with_local_search(LocalSearch::HillClimbing)
+        .build();
+    match with_enum {
+        Err(GaError::ConfigurationError(message)) => {
+            assert!(message.contains("with_fitness_fn"), "{message}");
+            assert!(message.contains("with_batch_evaluator"), "{message}");
+        }
+        other => panic!("enum: expected ConfigurationError, got {:?}", other.err()),
+    }
+
+    let with_custom = base_ga()
+        .with_batch_evaluator(Arc::new(BatchSphere))
+        .with_local_search_operator(Arc::new(DoNothing))
+        .build();
+    match with_custom {
+        Err(GaError::ConfigurationError(message)) => {
+            assert!(message.contains("with_fitness_fn"), "{message}");
+        }
+        other => panic!("custom: expected ConfigurationError, got {:?}", other.err()),
+    }
+}
+
+#[test]
+fn ls_build_accepts_custom_operator_on_any_type() {
+    use genetic_algorithms::chromosomes::Binary as BinaryChromosome;
+    use genetic_algorithms::genotypes::Binary as BinaryGene;
+
+    let mut ga = Ga::<BinaryChromosome>::new()
+        .with_population_size(10)
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(8))
+        .with_max_generations(3)
+        .with_problem_solving(ProblemSolving::Maximization)
+        .with_selection_method(Selection::Tournament)
+        .with_crossover_method(Crossover::Uniform)
+        .with_mutation_method(Mutation::BitFlip)
+        .with_survivor_method(Survivor::Fitness)
+        .with_initialization_fn(genetic_algorithms::initializers::binary_random_initialization)
+        .with_fitness_fn(|dna: &[BinaryGene]| dna.iter().filter(|g| g.value).count() as f64)
+        .with_local_search_operator(Arc::new(HillClimbingConfig::default()))
+        .build()
+        .expect("a custom operator is not type-checked at build");
+
+    match ga.run() {
+        Err(GaError::LocalSearchError(message)) => {
+            assert!(message.contains("HillClimbing"), "{message}");
+        }
+        other => panic!("expected LocalSearchError, got {:?}", other.err()),
+    }
+}
+
+#[test]
+fn ls_error_stops_run_and_keeps_population_consistent() {
+    for mode in [LocalSearchMode::Lamarckian, LocalSearchMode::Baldwinian] {
+        let mut ga = make_ga()
+            .with_local_search_operator(Arc::new(ScrambleThenFail))
+            .with_local_search_configuration(LocalSearchConfiguration {
+                mode,
+                ..Default::default()
+            })
+            .build()
+            .expect("GA build should succeed");
+
+        match ga.run() {
+            Err(GaError::LocalSearchError(message)) => assert_eq!(message, "boom", "{mode:?}"),
+            other => panic!(
+                "{mode:?}: expected the operator error, got {:?}",
+                other.err()
+            ),
+        }
+        assert!(!ga.population.chromosomes.is_empty());
+        for chromosome in &ga.population.chromosomes {
+            assert_eq!(
+                chromosome.fitness(),
+                sphere_fitness(chromosome.dna()),
+                "{mode:?}: a failed step must not leave a stale fitness behind"
+            );
+        }
+    }
+}
+
+#[test]
+fn ls_error_stops_lexicase_run() {
+    use crate::structures::{Gene, MultiCaseChromosome};
+
+    /// Reverses the DNA and stores a fitness that matches nothing, then fails.
+    struct ScrambleThenFailMultiCase;
+
+    impl genetic_algorithms::traits::ChromosomeLocalSearch<MultiCaseChromosome>
+        for ScrambleThenFailMultiCase
+    {
+        fn improve(
+            &self,
+            individual: &mut MultiCaseChromosome,
+            _fitness_fn: &(dyn Fn(&[Gene]) -> f64 + Sync),
+            _ctx: &mut LocalSearchContext<'_>,
+        ) -> Result<usize, GaError> {
+            individual.dna_mut().reverse();
+            individual.dna_mut()[0].id = 99;
+            individual.set_fitness(-12345.0);
+            Err(GaError::LocalSearchError("boom".into()))
+        }
+    }
+
+    let alleles: Vec<Gene> = (1..=8).map(|id| Gene { id }).collect();
+    let mut ga = Ga::<MultiCaseChromosome>::new()
+        .with_rng_seed(42)
+        .with_selection_method(Selection::Lexicase)
+        .with_number_of_couples(10)
+        .with_population_size(20)
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(4))
+        .with_alleles(alleles)
+        .with_max_generations(5)
+        .with_fitness_fn(|_dna: &[Gene]| 0.0)
+        .with_initialization_fn(
+            genetic_algorithms::initializers::generic_random_initialization::<MultiCaseChromosome>,
+        )
+        .with_local_search_operator(Arc::new(ScrambleThenFailMultiCase))
+        .build()
+        .expect("GA build should succeed");
+
+    match ga.run_lexicase() {
+        Err(GaError::LocalSearchError(message)) => assert_eq!(message, "boom"),
+        other => panic!("expected the operator error, got {:?}", other.err()),
+    }
+    for chromosome in &ga.population.chromosomes {
+        let ids: Vec<f64> = chromosome.dna().iter().map(|g| f64::from(g.id)).collect();
+        let mean = ids.iter().sum::<f64>() / ids.len() as f64;
+        assert_eq!(chromosome.fitness(), mean);
+        assert_eq!(chromosome.fitness_values(), ids.as_slice());
+    }
+}
+
+#[test]
+fn ls_error_missing_fitness_fn_without_build() {
+    // build() would reject this configuration, so skip it. It also derives the
+    // number of couples, which is therefore set by hand.
+    let mut ga = base_ga()
+        .with_number_of_couples(15)
+        .with_batch_evaluator(Arc::new(BatchSphere))
+        .with_local_search_operator(Arc::new(DoNothing));
+
+    match ga.run() {
+        Err(GaError::ConfigurationError(message)) => {
+            assert!(message.contains("fitness function"), "{message}");
+        }
+        other => panic!("expected ConfigurationError, got {:?}", other.err()),
+    }
 }

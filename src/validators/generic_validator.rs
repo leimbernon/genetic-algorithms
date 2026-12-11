@@ -220,6 +220,49 @@ where
     Ok(())
 }
 
+/// Checks the local search configuration against the chromosome type `U`.
+///
+/// Local search needs a scalar fitness function: `with_batch_evaluator` alone
+/// cannot drive it, with a built-in or a custom operator. A custom operator is
+/// not type-checked, because only its author knows what it supports. The
+/// built-in methods are checked one by one; the match has no wildcard arm, so a
+/// new `LocalSearch` variant forces a decision here.
+///
+/// Called from `Ga::build()` right after [`operator_compat_check`].
+pub fn local_search_check<U>(
+    configuration: &GaConfiguration,
+    has_custom_operator: bool,
+    has_fitness_fn: bool,
+) -> Result<(), GaError>
+where
+    U: LinearChromosome + 'static,
+{
+    let Some(local_search) = configuration.local_search_configuration.as_ref() else {
+        return Ok(());
+    };
+    if !has_fitness_fn {
+        return Err(GaError::ConfigurationError(
+            "Local search needs a fitness function: call with_fitness_fn; it cannot run with with_batch_evaluator alone."
+                .to_string(),
+        ));
+    }
+    if has_custom_operator {
+        return Ok(());
+    }
+    match local_search.method {
+        crate::operations::local_search::LocalSearch::HillClimbing => {
+            if !crate::operations::local_search::HillClimbingConfig::supports::<U>() {
+                return Err(GaError::ConfigurationError(format!(
+                    "LocalSearch::HillClimbing supports {} chromosomes only, not {}. Register your own operator with with_local_search_operator.",
+                    crate::operations::local_search::adapter::HILL_CLIMBING_TYPES,
+                    std::any::type_name::<U>()
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Validates `ChromosomeLength::Variable { min, max }` bounds.
 ///
 /// Enforces `min >= 1` and `min <= max` to prevent nonsensical configurations
