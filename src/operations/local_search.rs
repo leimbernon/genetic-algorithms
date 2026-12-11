@@ -4,8 +4,10 @@
 //! [`HillClimbingConfig`] for configuration, and supporting types for
 //! application strategy and mode selection.
 
+pub mod adapter;
 pub mod context;
 
+pub use adapter::LegacyLocalSearch;
 pub use context::LocalSearchContext;
 
 use crate::error::GaError;

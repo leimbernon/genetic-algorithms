@@ -163,9 +163,8 @@ use crate::{
     population::Population,
     traits::{
         ChromosomeLocalSearch, ConfigurationT, CrossoverConfig, ElitismConfig, ExtensionConfig,
-        GeneT, LinearChromosome, LocalSearchConfig, LocalSearchOperator, MutationConfig,
-        NichingConfig, OperatorCompat, SelectionConfig, StoppingConfig, Strategy, SurvivorConfig,
-        VectorFitness,
+        GeneT, LinearChromosome, LocalSearchConfig, MutationConfig, NichingConfig, OperatorCompat,
+        SelectionConfig, StoppingConfig, Strategy, SurvivorConfig, VectorFitness,
     },
 };
 use rand::Rng;

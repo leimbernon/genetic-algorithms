@@ -1,18 +1,19 @@
 //! Tests for `LocalSearchContext` and the `ChromosomeLocalSearch` contract.
 
 use genetic_algorithms::chromosomes::{Range, UniqueChromosome};
-use genetic_algorithms::configuration::ProblemSolving;
+use genetic_algorithms::configuration::{LocalSearchConfiguration, ProblemSolving};
 use genetic_algorithms::error::GaError;
 use genetic_algorithms::ga::Ga;
-use genetic_algorithms::genotypes::UniqueGenotype;
+use genetic_algorithms::genotypes::{Range as RangeGene, UniqueGenotype};
 use genetic_algorithms::initializers::unique_random_initialization;
 use genetic_algorithms::operations::{
-    Crossover, LocalSearchContext, Mutation, Selection, Survivor,
+    Crossover, HillClimbingConfig, LegacyLocalSearch, LocalSearch, LocalSearchApplicationStrategy,
+    LocalSearchContext, Mutation, Selection, Survivor,
 };
 use genetic_algorithms::rng;
 use genetic_algorithms::traits::{
     ChromosomeLocalSearch, ChromosomeT, ConfigurationT, CrossoverConfig, LinearChromosome,
-    MutationConfig, SelectionConfig, StoppingConfig,
+    LocalSearchConfig, MutationConfig, SelectionConfig, StoppingConfig,
 };
 use rand::Rng;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -178,5 +179,115 @@ fn contract_custom_operator_runs_end_to_end() {
         values.sort();
         assert_eq!(values, (0..8).collect::<Vec<i32>>());
         assert_eq!(chromosome.fitness(), misplaced(chromosome.dna()));
+    }
+}
+
+#[test]
+fn contract_runs_under_every_strategy() {
+    let cases = [
+        LocalSearchApplicationStrategy::AllOffspring,
+        LocalSearchApplicationStrategy::BestN { n: 3 },
+        LocalSearchApplicationStrategy::Probabilistic { probability: 0.5 },
+        LocalSearchApplicationStrategy::EveryNGenerations { interval: 2 },
+    ];
+    for strategy in cases {
+        let operator = Arc::new(CountingSwap::default());
+        let mut ga = permutation_ga()
+            .with_local_search_operator(operator.clone())
+            .with_local_search_configuration(LocalSearchConfiguration {
+                application_strategy: strategy,
+                ..Default::default()
+            })
+            .build()
+            .expect("GA build should succeed");
+
+        ga.run().expect("GA run should succeed");
+
+        let calls = operator.calls.load(Ordering::SeqCst);
+        assert!(calls > 0, "{strategy:?}: operator never called");
+        match strategy {
+            // Three candidates in each of the five generations.
+            LocalSearchApplicationStrategy::BestN { n } => assert_eq!(calls, n * 5),
+            // Generations 1 and 3 apply; the highest index seen is 3.
+            LocalSearchApplicationStrategy::EveryNGenerations { .. } => {
+                assert_eq!(operator.max_generation.load(Ordering::SeqCst), 3)
+            }
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn contract_operator_beats_enum_in_both_call_orders() {
+    // The built-in HillClimbing rejects permutation chromosomes with an error, so
+    // a successful run in which the custom operator was called shows it took
+    // precedence over the enum.
+    let operator = Arc::new(CountingSwap::default());
+    let mut ga = permutation_ga()
+        .with_local_search(LocalSearch::HillClimbing)
+        .with_local_search_operator(operator.clone())
+        .build()
+        .expect("GA build should succeed");
+    ga.run().expect("operator registered last must win");
+    assert!(operator.calls.load(Ordering::SeqCst) > 0);
+
+    let operator = Arc::new(CountingSwap::default());
+    let mut ga = permutation_ga()
+        .with_local_search_operator(operator.clone())
+        .with_local_search(LocalSearch::HillClimbing)
+        .build()
+        .expect("GA build should succeed");
+    ga.run().expect("operator registered first must win");
+    assert!(operator.calls.load(Ordering::SeqCst) > 0);
+}
+
+#[test]
+fn contract_last_registered_operator_wins() {
+    let first = Arc::new(CountingSwap::default());
+    let second = Arc::new(CountingSwap::default());
+    let mut ga = permutation_ga()
+        .with_local_search_operator(first.clone())
+        .with_local_search_operator(second.clone())
+        .build()
+        .expect("GA build should succeed");
+
+    ga.run().expect("GA run should succeed");
+
+    assert_eq!(first.calls.load(Ordering::SeqCst), 0);
+    assert!(second.calls.load(Ordering::SeqCst) > 0);
+}
+
+#[test]
+fn contract_enum_and_legacy_adapters_run() {
+    type Sphere = Range<f64>;
+    let sphere = |dna: &[RangeGene<f64>]| dna.iter().map(|g| g.value * g.value).sum::<f64>();
+    let climbing = HillClimbingConfig {
+        step_size: 0.5,
+        max_iterations: 200,
+    };
+    let operators: Vec<(&str, Box<dyn ChromosomeLocalSearch<Sphere>>)> = vec![
+        ("LocalSearch", Box::new(LocalSearch::HillClimbing)),
+        ("HillClimbingConfig", Box::new(climbing)),
+        ("LegacyLocalSearch", Box::new(LegacyLocalSearch(climbing))),
+    ];
+
+    for (name, operator) in operators {
+        let genes: Vec<RangeGene<f64>> = (0..4)
+            .map(|i| RangeGene::new(i, vec![(-5.12, 5.12)], 3.0))
+            .collect();
+        let mut individual = Sphere::new();
+        individual.set_dna(std::borrow::Cow::Owned(genes));
+        individual.set_fitness(sphere(individual.dna()));
+        let start = individual.fitness();
+
+        let mut r = rng::make_rng();
+        let mut ctx = context(&mut r, None, ProblemSolving::Minimization);
+        let improvements = operator
+            .improve(&mut individual, &sphere, &mut ctx)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+
+        assert!(improvements > 0, "{name}: no improvement");
+        assert!(individual.fitness() < start, "{name}: fitness did not drop");
+        assert_eq!(individual.fitness(), sphere(individual.dna()), "{name}");
     }
 }
