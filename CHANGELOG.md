@@ -30,6 +30,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A result worse than the input is reverted (engine restores DNA and fitness)
 - Seeded results of memetic runs differ from 3.0.0 because local search now uses its own RNG stream (`ctx.rng`)
 
+### Added — Local search statistics & observer (GitHub #295, Phase 88)
+- `LocalSearchStats` struct with `applied`, `improved`, `improvements`, `best_delta`, `evaluations`, `elapsed` fields
+- `GenerationStats.local_search: Option<LocalSearchStats>` — `None` when local search is disabled; `Some(zeroed)` when configured but skipped (e.g., `EveryNGenerations` off-cycle); `Some(populated)` when local search was applied
+- `GaObserver::on_local_search(&LocalSearchStats)` hook with default no-op implementation — existing observers compile unchanged
+- `CompositeObserver` fans out `on_local_search` in registration order
+- `LogObserver::on_local_search` emits structured `log::debug` with all 6 fields (target `ga_events`, method `run`)
+- `TracingObserver::on_local_search` emits `tracing::debug` event inside generation span with all 6 fields
+- `MetricsObserver::on_local_search` emits dedicated `ga.local_search.*` metrics namespace (counters for `applied`, `improved`, `improvements`, `evaluations`; gauge for `best_delta`; histogram for `elapsed_ms`)
+- Evaluation counting now includes all fitness calls made by custom operators through the provided fitness function wrapper
+- `best_delta` is always positive for improvement (regardless of minimization/maximization) and always finite
+- Zero overhead when local search is disabled — `local_search_step` is not called; `GenerationStats.local_search` remains `None`
+- v3.0.0 checkpoint compatibility: `#[serde(default)]` on `local_search` field, `LocalSearchStats` derives `Default`
+- `GenerationStats` derives `Default` — all optional fields default to `None`/`0`
+
+### Changed — GenerationStats struct literal migration
+- `GenerationStats` construction now requires `local_search` field (defaults to `None` via `Default`)
+- Downstream code constructing `GenerationStats` directly must add `local_search: None` or `local_search: Some(...)`
+- This is a source-compatible change for `from_fitness_values` users; only direct struct literals need update
+- 4 in-repo struct literals updated: `from_fitness_values`, test helpers, and serialization tests
+
 ### Added — f32 RealGene support (GitHub #293, part 1)
 - `RealGene` trait implemented for `Range<f32>` and `MultiRangeGenotype<f32>` — all five RealGene engines (DE, Scatter Search, CMA-ES, PSO, EDA) now accept f32 genes with the same ergonomics as f64
 - Operator × gene-type coverage test (`tests/operations/test_f32_coverage.rs`) — compile-time exhaustive match ensures every real-valued mutation/crossover variant is classified and tested on f32 (and f64 baseline); fails to compile if a new variant is added without f32 support

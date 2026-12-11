@@ -1689,7 +1689,13 @@ where
             }
 
             //3a- Apply local search refinement to selected offspring before merge (Phase 45)
-            self.local_search_step(&mut offspring_buf, i, age, search_deadline)?;
+            // Only call local_search_step when LS is configured; otherwise skip entirely
+            // for zero overhead (local_search_step early-returns zeroed stats but we avoid the call).
+            let local_search_stats = if self.configuration.local_search_configuration.is_some() {
+                Some(self.local_search_step(&mut offspring_buf, i, age, search_deadline)?)
+            } else {
+                None
+            };
 
             //3- Insert the children in the population
             self.population.add_chromosomes(&mut offspring_buf);
@@ -1866,6 +1872,14 @@ where
             let mut gen_stats =
                 stats::collect_generation_stats(i, &fitness_values, is_maximization);
 
+            // Attach local search statistics — only when LS is configured.
+            // When LS is disabled, local_search stays None (zero overhead path).
+            // When LS is configured but skipped (e.g., EveryNGenerations off-cycle),
+            // local_search_stats is Some(zeroed), which correctly produces Some(zeroed).
+            if let Some(ls) = local_search_stats {
+                gen_stats.local_search = Some(ls);
+            }
+
             // Update dynamic mutation probability based on population diversity
             adaptive::update_dynamic_mutation(
                 &self.configuration.mutation_configuration,
@@ -2006,6 +2020,15 @@ where
             // Notify with the pushed stats entry that includes dynamic_mutation_probability
             // Snapshot into local to avoid nested borrow of self (notify takes &self)
             let notify_stats = self.stats.last().unwrap().clone();
+
+            // Fire on_local_search hook only when applied > 0 (D-01).
+            // This fires before on_generation_end per the lifecycle order.
+            if let Some(ref ls) = notify_stats.local_search {
+                if ls.applied > 0 {
+                    self.notify(|obs| obs.on_local_search(ls));
+                }
+            }
+
             self.notify(|obs| obs.on_generation_end(&notify_stats));
 
             // Save checkpoint to disk if configured (requires serde feature)
@@ -2793,7 +2816,13 @@ where
             }
 
             //3a- Apply local search refinement to selected offspring before merge (Phase 45)
-            self.local_search_step(&mut offspring_buf, i, age, search_deadline)?;
+            // Only call local_search_step when LS is configured; otherwise skip entirely
+            // for zero overhead (local_search_step early-returns zeroed stats but we avoid the call).
+            let local_search_stats = if self.configuration.local_search_configuration.is_some() {
+                Some(self.local_search_step(&mut offspring_buf, i, age, search_deadline)?)
+            } else {
+                None
+            };
 
             //3- Insert the children in the population
             self.population.add_chromosomes(&mut offspring_buf);
@@ -2970,6 +2999,14 @@ where
             let mut gen_stats =
                 stats::collect_generation_stats(i, &fitness_values, is_maximization);
 
+            // Attach local search statistics — only when LS is configured.
+            // When LS is disabled, local_search stays None (zero overhead path).
+            // When LS is configured but skipped (e.g., EveryNGenerations off-cycle),
+            // local_search_stats is Some(zeroed), which correctly produces Some(zeroed).
+            if let Some(ls) = local_search_stats {
+                gen_stats.local_search = Some(ls);
+            }
+
             // Update dynamic mutation probability based on population diversity
             adaptive::update_dynamic_mutation(
                 &self.configuration.mutation_configuration,
@@ -3110,6 +3147,15 @@ where
             // Notify with the pushed stats entry that includes dynamic_mutation_probability
             // Snapshot into local to avoid nested borrow of self (notify takes &self)
             let notify_stats = self.stats.last().unwrap().clone();
+
+            // Fire on_local_search hook only when applied > 0 (D-01).
+            // This fires before on_generation_end per the lifecycle order.
+            if let Some(ref ls) = notify_stats.local_search {
+                if ls.applied > 0 {
+                    self.notify(|obs| obs.on_local_search(ls));
+                }
+            }
+
             self.notify(|obs| obs.on_generation_end(&notify_stats));
 
             // Save checkpoint to disk if configured (requires serde feature)
