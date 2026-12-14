@@ -378,7 +378,7 @@ Plans:
   - Poll `ctx.expired()` inside loops and cap neighbourhood size. Retry-loop TSP test (up to 10 attempts) to avoid flakiness; wire all new test files into their harness.
   - Deliverables outside `src/`: `[[bench]] local_search` (`harness = false`, divan), `[[example]]` entry with `required-features = ["logging"]`, `docs/memetic.md` rewrite.
   - Verifying this phase closes #296 and #153.
-**Plans**: 3/7 plans executed
+**Plans**: 4/7 plans executed
 
 Plans:
 **Wave 1**
@@ -389,7 +389,7 @@ Plans:
 - [x] 89-03-PLAN.md — Context penalties flag + delta counter, `LocalSearchStats.delta_evaluations`, observers, Phase 88 defect fixes (strict `improved`, wasm-safe timing) (wave 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 89-04-PLAN.md — `MoveDelta` hook + `with_delta` on both operators, penalty bypass, final re-evaluation, counting (wave 3)
+- [x] 89-04-PLAN.md — `MoveDelta` hook + `with_delta` on both operators, penalty bypass, final re-evaluation, counting (wave 3)
 - [ ] 89-05-PLAN.md — `LocalSearch` enum variants + `build()` permutation guard (`is_permutation_encoding`, opted-in custom operators) (wave 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
@@ -409,6 +409,6 @@ Phases execute in numeric order (85 → 86 → 87 → 88 → 89); the f32 track 
 | 86. GP with f32 Terminals | 0/TBD | Not started | - |
 | 87. Pluggable Local Search Foundation | 7/7 | Complete | 2026-12-11 |
 | 88. Local Search Statistics & Observer | 4/4 | In Progress | - |
-| 89. Permutation Local Search & TSP Memetic Example | 3/7 | In Progress | - |
+| 89. Permutation Local Search & TSP Memetic Example | 4/7 | In Progress | - |
 
 *Progress for shipped milestones (Phases 1-84) is preserved in `.planning/milestones/v3.0.0-ROADMAP.md`.*

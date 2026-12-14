@@ -5,16 +5,16 @@ milestone_name: f32 Support & Pluggable Local Search
 current_phase: 89
 current_phase_name: Permutation Local Search & TSP Memetic Example
 status: executing
-stopped_at: Completed 89-03-PLAN.md
-last_updated: "2026-12-14T13:26:01.250Z"
+stopped_at: Completed 89-04-PLAN.md
+last_updated: "2026-12-14T13:31:17.457Z"
 last_activity: 2026-12-14
 last_activity_desc: Phase 89 execution started
-state_head: c4092db08759d1ae13105d298eaf88482489e44a
+state_head: 406cb6abe5c3e10a8f3ba9c7e263bb5eda4bb2bd
 progress:
   total_phases: 5
   completed_phases: 1
   total_plans: 26
-  completed_plans: 22
+  completed_plans: 23
   percent: 20
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-10)
 
 Milestone: v3.1.0 — f32 Support & Pluggable Local Search (Phases 85-89)
 Phase: 89 (Permutation Local Search & TSP Memetic Example) — EXECUTING
-Plan: 4 of 7
+Plan: 5 of 7
 Status: Ready to execute
 Last activity: 2026-12-14 — Phase 89 execution started
 
@@ -73,6 +73,7 @@ Tracks: f32 (85 → 86) and local search (87 → 88 → 89) are independent and 
 - [Phase 89]: 89-01: pair-index decode is an O(n) row walk (no allocation); single-stage and Mixed neighbourhoods share one VND stage loop; BestImprovement applies the best already-evaluated move even when a pass is cut short
 - [Phase 89]: 89-02: SimulatedAnnealing T0 auto-calibrated from sampled uphill losses (chi0 0.4), cooling alpha = ratio^(1/max_iterations), best-so-far returned, max_iterations counts proposals only
 - [Phase 89]: 89-03: penalties_active true only when constraint fns AND a non-None PenaltyStrategy are configured; delta evaluations counted per candidate regardless of outcome with saturating adds; LocalSearchStats.improved counts strict improvements only
+- [Phase 89]: 89-04: MoveDelta hook counts only Some answers; D-03 final re-evaluation restores start when not strictly better; MoveEvaluation drops used_delta
 
 ### Decisions (v3.1.0 — locked at roadmap creation)
 
@@ -140,8 +141,8 @@ Items acknowledged and deferred at milestone close on 2026-06-24:
 
 ## Session Continuity
 
-Last session: 2026-12-14T13:26:01.223Z
-Stopped at: Completed 89-03-PLAN.md
+Last session: 2026-12-14T13:31:17.432Z
+Stopped at: Completed 89-04-PLAN.md
 Resume file: None
 
 ### Phase 86 Context Session (2026-12-10)
@@ -185,6 +186,7 @@ Next: /gsd-plan-phase 86
 | Phase 89 P01 | 45min | 3 tasks | 6 files |
 | Phase 89 P02 | 25min | 2 tasks | 4 files |
 | Phase 89 P03 | 25min | 3 tasks | 9 files |
+| Phase 89 P04 | 30min | 2 tasks | 5 files |
 
 ## Operator Next Steps
 
