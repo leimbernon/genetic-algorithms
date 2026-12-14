@@ -17,7 +17,7 @@ use crate::configuration::{GaConfiguration, ProblemSolving};
 use crate::error::GaError;
 use crate::operations;
 use crate::population::Population;
-use crate::traits::{GeneT, LinearChromosome, OperatorCompat};
+use crate::traits::{ChromosomeLocalSearch, GeneT, LinearChromosome, OperatorCompat};
 use std::collections::HashSet;
 
 /// Validate a GA configuration and/or population before running.
@@ -224,14 +224,17 @@ where
 ///
 /// Local search needs a scalar fitness function: `with_batch_evaluator` alone
 /// cannot drive it, with a built-in or a custom operator. A custom operator is
-/// not type-checked, because only its author knows what it supports. The
-/// built-in methods are checked one by one; the match has no wildcard arm, so a
-/// new `LocalSearch` variant forces a decision here.
+/// type-checked only when it declares `requires_permutation()`: then the
+/// chromosome must report `OperatorCompat::is_permutation_encoding()`; any other
+/// custom operator is accepted, because only its author knows what it supports.
+/// The custom operator wins over the enum, so the enum is not checked when one
+/// is registered. The built-in methods are checked one by one; the match has no
+/// wildcard arm, so a new `LocalSearch` variant forces a decision here.
 ///
 /// Called from `Ga::build()` right after [`operator_compat_check`].
 pub fn local_search_check<U>(
     configuration: &GaConfiguration,
-    has_custom_operator: bool,
+    custom_operator: Option<&dyn ChromosomeLocalSearch<U>>,
     has_fitness_fn: bool,
 ) -> Result<(), GaError>
 where
@@ -246,7 +249,13 @@ where
                 .to_string(),
         ));
     }
-    if has_custom_operator {
+    if let Some(operator) = custom_operator {
+        if operator.requires_permutation() && !U::is_permutation_encoding() {
+            return Err(GaError::ConfigurationError(format!(
+                "The operator registered with with_local_search_operator requires a permutation chromosome such as UniqueChromosome, not {}.",
+                std::any::type_name::<U>()
+            )));
+        }
         return Ok(());
     }
     match local_search.method {

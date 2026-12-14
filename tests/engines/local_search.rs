@@ -938,3 +938,186 @@ fn ls_build_rejects_unsupported_numeric_types() {
         ),
     }
 }
+
+// ---------------------------------------------------------------------------
+// Permutation guard (PLS-05): permutation operators are rejected at build()
+// on chromosomes that are not a single permutation.
+// ---------------------------------------------------------------------------
+
+mod permutation_guard {
+    use super::*;
+    use genetic_algorithms::chromosomes::{Binary as Bin, MultiUniqueChromosome, UniqueChromosome};
+    use genetic_algorithms::genotypes::UniqueGenotype;
+    use genetic_algorithms::initializers::unique_random_initialization;
+    use genetic_algorithms::operations::local_search::{
+        PermutationHillClimbing, PermutationHillClimbingConfig, SimulatedAnnealingConfig,
+    };
+    use genetic_algorithms::traits::OperatorCompat;
+
+    /// Circular distance between neighbouring values of an 8-city tour.
+    fn tour_cost(dna: &[UniqueGenotype<i32>]) -> f64 {
+        let n = dna.len();
+        (0..n)
+            .map(|i| {
+                let d = (dna[i].value - dna[(i + 1) % n].value).abs() as f64;
+                d.min(n as f64 - d)
+            })
+            .sum()
+    }
+
+    fn unique_ga() -> Ga<UniqueChromosome<i32>> {
+        let alphabet: Vec<i32> = (0..8).collect();
+        Ga::<UniqueChromosome<i32>>::new()
+            .with_population_size(20)
+            .with_max_generations(4)
+            .with_rng_seed(7)
+            .with_problem_solving(ProblemSolving::Minimization)
+            .with_selection_method(Selection::Tournament)
+            .with_crossover_method(Crossover::Order)
+            .with_mutation_method(Mutation::Swap)
+            .with_survivor_method(Survivor::Fitness)
+            .with_initialization_fn(move |_n, _| unique_random_initialization(&alphabet))
+            .with_fitness_fn(tour_cost)
+    }
+
+    fn permutation_variants() -> [LocalSearch; 2] {
+        [
+            LocalSearch::PermutationHillClimbing(PermutationHillClimbingConfig::default()),
+            LocalSearch::SimulatedAnnealing(SimulatedAnnealingConfig::default()),
+        ]
+    }
+
+    #[test]
+    fn permutation_guard_rejects_range_for_enum_variants() {
+        for variant in permutation_variants() {
+            let result = make_ga().with_local_search(variant).build();
+            match result {
+                Err(GaError::ConfigurationError(message)) => {
+                    assert!(message.contains("Range"), "{message}");
+                    assert!(message.contains("UniqueChromosome"), "{message}");
+                }
+                other => panic!("expected ConfigurationError, got {:?}", other.err()),
+            }
+        }
+    }
+
+    #[test]
+    fn permutation_guard_rejects_multi_unique() {
+        for variant in permutation_variants() {
+            let result = Ga::<MultiUniqueChromosome<i32>>::new()
+                .with_population_size(10)
+                .with_max_generations(2)
+                .with_selection_method(Selection::Tournament)
+                .with_crossover_method(Crossover::MultiGroupOx)
+                .with_mutation_method(Mutation::Swap)
+                .with_survivor_method(Survivor::Fitness)
+                .with_fitness_fn(|dna: &[UniqueGenotype<i32>]| dna.len() as f64)
+                .with_local_search(variant)
+                .build();
+            match result {
+                Err(GaError::ConfigurationError(message)) => {
+                    assert!(message.contains("MultiUnique"), "{message}");
+                }
+                other => panic!("expected ConfigurationError, got {:?}", other.err()),
+            }
+        }
+    }
+
+    #[test]
+    fn permutation_guard_accepts_unique_and_runs() {
+        for variant in permutation_variants() {
+            let mut ga = unique_ga()
+                .with_local_search(variant)
+                .build()
+                .expect("a permutation variant builds on UniqueChromosome");
+            ga.run().expect("the run succeeds");
+            let applied: u64 = ga
+                .stats()
+                .iter()
+                .filter_map(|s| s.local_search.as_ref())
+                .map(|ls| ls.applied)
+                .sum();
+            assert!(applied > 0, "{variant:?} never ran");
+        }
+    }
+
+    #[test]
+    fn permutation_guard_rejects_custom_operator_requiring_permutation() {
+        let result = make_ga()
+            .with_local_search_operator(Arc::new(PermutationHillClimbing::<RangeGene<f64>>::new(
+                PermutationHillClimbingConfig::default(),
+            )))
+            .build();
+        match result {
+            Err(GaError::ConfigurationError(message)) => {
+                assert!(message.contains("with_local_search_operator"), "{message}");
+                assert!(message.contains("UniqueChromosome"), "{message}");
+            }
+            other => panic!("expected ConfigurationError, got {:?}", other.err()),
+        }
+    }
+
+    #[test]
+    fn permutation_guard_keeps_default_custom_operators_unchecked() {
+        let ga = make_ga()
+            .with_local_search_operator(Arc::new(DoNothing))
+            .build();
+        assert!(ga.is_ok(), "{:?}", ga.err());
+    }
+
+    #[test]
+    fn permutation_guard_rejects_invalid_variant_config() {
+        let config = SimulatedAnnealingConfig {
+            target_acceptance: 1.5,
+            ..SimulatedAnnealingConfig::default()
+        };
+        let result = unique_ga()
+            .with_local_search(LocalSearch::SimulatedAnnealing(config))
+            .build();
+        match result {
+            Err(GaError::ConfigurationError(message)) => {
+                assert!(message.contains("target_acceptance"), "{message}");
+            }
+            other => panic!("expected ConfigurationError, got {:?}", other.err()),
+        }
+    }
+
+    #[test]
+    fn permutation_guard_encoding_flags() {
+        assert!(<UniqueChromosome<i32> as OperatorCompat>::is_permutation_encoding());
+        assert!(!<MultiUniqueChromosome<i32> as OperatorCompat>::is_permutation_encoding());
+        assert!(!<RangeChromosome<f64> as OperatorCompat>::is_permutation_encoding());
+        assert!(!<Bin as OperatorCompat>::is_permutation_encoding());
+    }
+
+    #[test]
+    fn permutation_guard_legacy_improve_errors() {
+        let mut chromosome = RangeChromosome::<f64>::default();
+        let variants = permutation_variants();
+        for variant in variants {
+            let result = variant.improve(&mut chromosome, &sphere_fitness);
+            assert!(
+                matches!(result, Err(GaError::LocalSearchError(_))),
+                "{variant:?}: {result:?}"
+            );
+        }
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn permutation_guard_serde_round_trip() {
+        assert_eq!(
+            serde_json::to_string(&LocalSearch::HillClimbing).unwrap(),
+            "\"HillClimbing\""
+        );
+        assert_eq!(
+            serde_json::from_str::<LocalSearch>("\"HillClimbing\"").unwrap(),
+            LocalSearch::HillClimbing
+        );
+        for variant in permutation_variants() {
+            let json = serde_json::to_string(&variant).unwrap();
+            let back: LocalSearch = serde_json::from_str(&json).unwrap();
+            assert_eq!(back, variant);
+        }
+    }
+}

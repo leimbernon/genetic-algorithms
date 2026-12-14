@@ -422,8 +422,9 @@ pub trait ChromosomeLocalSearch<U: LinearChromosome>: Send + Sync {
     /// The default is `false`: a custom operator is not type-checked. An
     /// operator that returns `true` is rejected by `Ga::build()` on a
     /// chromosome whose `OperatorCompat::is_permutation_encoding()` is `false`
-    /// (the check is wired in by a later plan of this phase). The built-in
-    /// permutation operators return `true`.
+    /// (a check made when the operator is registered with
+    /// `with_local_search_operator`). The
+    /// built-in permutation operators return `true`.
     fn requires_permutation(&self) -> bool {
         false
     }

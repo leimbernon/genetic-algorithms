@@ -847,10 +847,11 @@ where
         crate::validators::generic_validator::operator_compat_check::<U>(&self.configuration)?;
 
         // Check the local search configuration: fitness function present, built-in method
-        // supported for this chromosome type (custom operators are not type-checked)
+        // supported for this chromosome type (custom operators are type-checked only when
+        // they declare requires_permutation)
         crate::validators::generic_validator::local_search_check::<U>(
             &self.configuration,
-            self.local_search_operator.is_some(),
+            self.local_search_operator.as_deref(),
             self.fitness_fn.is_some(),
         )?;
 
