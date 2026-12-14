@@ -4,7 +4,10 @@
 //! Each adapter is its own concrete impl. A blanket impl over every
 //! `LocalSearchOperator` would overlap with them and could not be written.
 
-use super::{HillClimbingConfig, LocalSearch, LocalSearchContext};
+use super::{
+    HillClimbingConfig, LocalSearch, LocalSearchContext, PermutationHillClimbingConfig,
+    SimulatedAnnealingConfig,
+};
 use crate::configuration::LocalSearchConfiguration;
 use crate::error::GaError;
 use crate::operations::narrowing::narrow_keep_finite;
@@ -13,8 +16,9 @@ use rand::Rng;
 use std::any::Any;
 use std::any::TypeId;
 
-/// The built-in enum forwards to the context-aware `HillClimbingConfig`
-/// implementation with default parameters. This makes it deterministic
+/// The built-in enum forwards to the context-aware implementation of each
+/// variant: `HillClimbing` uses `HillClimbingConfig::default()`; the
+/// permutation variants use their own config. This makes it deterministic
 /// across thread counts when used through the `ChromosomeLocalSearch` trait.
 impl<U: LinearChromosome> ChromosomeLocalSearch<U> for LocalSearch {
     fn improve(
@@ -23,12 +27,31 @@ impl<U: LinearChromosome> ChromosomeLocalSearch<U> for LocalSearch {
         fitness_fn: &(dyn Fn(&[U::Gene]) -> f64 + Sync),
         ctx: &mut LocalSearchContext<'_>,
     ) -> Result<usize, GaError> {
-        <HillClimbingConfig as ChromosomeLocalSearch<U>>::improve(
-            &HillClimbingConfig::default(),
-            individual,
-            fitness_fn,
-            ctx,
-        )
+        match self {
+            LocalSearch::HillClimbing => <HillClimbingConfig as ChromosomeLocalSearch<U>>::improve(
+                &HillClimbingConfig::default(),
+                individual,
+                fitness_fn,
+                ctx,
+            ),
+            LocalSearch::PermutationHillClimbing(config) => {
+                <PermutationHillClimbingConfig as ChromosomeLocalSearch<U>>::improve(
+                    config, individual, fitness_fn, ctx,
+                )
+            }
+            LocalSearch::SimulatedAnnealing(config) => {
+                <SimulatedAnnealingConfig as ChromosomeLocalSearch<U>>::improve(
+                    config, individual, fitness_fn, ctx,
+                )
+            }
+        }
+    }
+
+    fn requires_permutation(&self) -> bool {
+        match self {
+            LocalSearch::HillClimbing => false,
+            LocalSearch::PermutationHillClimbing(_) | LocalSearch::SimulatedAnnealing(_) => true,
+        }
     }
 }
 
@@ -222,6 +245,10 @@ where
 impl LocalSearchConfiguration {
     /// Resolves the serialisable `method` selector to an operator.
     pub(crate) fn built_in_operator<U: LinearChromosome>(&self) -> &dyn ChromosomeLocalSearch<U> {
-        &self.hill_climbing
+        match &self.method {
+            LocalSearch::HillClimbing => &self.hill_climbing,
+            LocalSearch::PermutationHillClimbing(config) => config,
+            LocalSearch::SimulatedAnnealing(config) => config,
+        }
     }
 }

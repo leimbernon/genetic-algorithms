@@ -235,7 +235,7 @@ pub fn local_search_check<U>(
     has_fitness_fn: bool,
 ) -> Result<(), GaError>
 where
-    U: LinearChromosome + 'static,
+    U: LinearChromosome + OperatorCompat + 'static,
 {
     let Some(local_search) = configuration.local_search_configuration.as_ref() else {
         return Ok(());
@@ -259,8 +259,28 @@ where
                 )));
             }
         }
+        crate::operations::local_search::LocalSearch::PermutationHillClimbing(config) => {
+            permutation_variant_check::<U>("PermutationHillClimbing")?;
+            config.validate()?;
+        }
+        crate::operations::local_search::LocalSearch::SimulatedAnnealing(config) => {
+            permutation_variant_check::<U>("SimulatedAnnealing")?;
+            config.validate()?;
+        }
     }
     Ok(())
+}
+
+/// Rejects a permutation-only `LocalSearch` variant on a non-permutation chromosome.
+fn permutation_variant_check<U: OperatorCompat + 'static>(variant: &str) -> Result<(), GaError> {
+    if U::is_permutation_encoding() {
+        return Ok(());
+    }
+    Err(GaError::ConfigurationError(format!(
+        "LocalSearch::{} needs a permutation chromosome such as UniqueChromosome, not {}. MultiUniqueChromosome is not supported because moves would cross group boundaries. Register your own operator with with_local_search_operator.",
+        variant,
+        std::any::type_name::<U>()
+    )))
 }
 
 /// Validates `ChromosomeLength::Variable { min, max }` bounds.
