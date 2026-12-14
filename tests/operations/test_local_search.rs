@@ -8,7 +8,8 @@ use genetic_algorithms::genotypes::{Range as RangeGene, UniqueGenotype};
 use genetic_algorithms::initializers::unique_random_initialization;
 use genetic_algorithms::operations::{
     Crossover, HillClimbingConfig, LegacyLocalSearch, LocalSearch, LocalSearchApplicationStrategy,
-    LocalSearchContext, Mutation, Selection, Survivor,
+    LocalSearchContext, Mutation, PermutationHillClimbing, PermutationHillClimbingConfig,
+    Selection, Survivor,
 };
 use genetic_algorithms::rng;
 use genetic_algorithms::traits::{
@@ -959,4 +960,125 @@ fn hill_climbing_stops_at_deadline() {
 
     // Verify fitness function was not called (by checking fitness unchanged)
     // We can't directly verify this without a mock, but we verified the iteration count is 0
+}
+
+// ---------------------------------------------------------------------------
+// Phase 89-01: PermutationHillClimbing
+// ---------------------------------------------------------------------------
+
+/// Cyclic tour length over `n` cities placed on the unit circle at angle
+/// `2*pi*k/n`; `value` is the city index. The optimum is `n * 2 * sin(pi / n)`.
+fn circle_tour_length(dna: &[PermGene]) -> f64 {
+    let n = dna.len();
+    if n < 2 {
+        return 0.0;
+    }
+    let point = |k: i32| {
+        let angle = 2.0 * std::f64::consts::PI * f64::from(k) / n as f64;
+        (angle.cos(), angle.sin())
+    };
+    (0..n)
+        .map(|i| {
+            let (ax, ay) = point(dna[i].value);
+            let (bx, by) = point(dna[(i + 1) % n].value);
+            ((ax - bx).powi(2) + (ay - by).powi(2)).sqrt()
+        })
+        .sum()
+}
+
+fn circle_optimum(n: usize) -> f64 {
+    n as f64 * 2.0 * (std::f64::consts::PI / n as f64).sin()
+}
+
+/// Builds a permutation individual whose gene `i` has id `i` and the given value.
+fn perm_individual(values: &[i32]) -> Perm {
+    Perm {
+        dna: values
+            .iter()
+            .enumerate()
+            .map(|(i, v)| PermGene::new(i as i32, *v))
+            .collect(),
+        alphabet: Arc::from((0..values.len() as i32).collect::<Vec<i32>>()),
+        ..Default::default()
+    }
+}
+
+fn sorted_values(dna: &[PermGene]) -> Vec<i32> {
+    let mut values: Vec<i32> = dna.iter().map(|g| g.value).collect();
+    values.sort();
+    values
+}
+
+#[test]
+fn permutation_hc_two_opt_improves_tour_inside_ga() {
+    const CITIES: usize = 12;
+    let alphabet: Vec<i32> = (0..CITIES as i32).collect();
+    let mut ga = Ga::<Perm>::new()
+        .with_population_size(20)
+        .with_max_generations(5)
+        .with_problem_solving(ProblemSolving::Minimization)
+        .with_selection_method(Selection::Tournament)
+        .with_crossover_method(Crossover::Order)
+        .with_mutation_method(Mutation::Inversion)
+        .with_survivor_method(Survivor::Fitness)
+        .with_initialization_fn(move |_n, _| unique_random_initialization(&alphabet))
+        .with_fitness_fn(circle_tour_length)
+        .with_rng_seed(17)
+        .with_local_search_operator(Arc::new(PermutationHillClimbing::new(
+            PermutationHillClimbingConfig::default(),
+        )))
+        .build()
+        .expect("GA build should succeed");
+
+    let best = ga
+        .run()
+        .expect("GA run should succeed")
+        .best_chromosome
+        .clone();
+
+    let stats = ga
+        .stats()
+        .iter()
+        .filter_map(|generation| generation.local_search.as_ref())
+        .collect::<Vec<_>>();
+    assert!(
+        !stats.is_empty(),
+        "no generation reported local search stats"
+    );
+    assert!(
+        stats.iter().any(|s| s.applied > 0),
+        "operator never applied"
+    );
+    assert!(
+        stats.iter().any(|s| s.improved > 0),
+        "local search never improved a candidate: {stats:?}"
+    );
+    assert_eq!(
+        sorted_values(best.dna()),
+        (0..CITIES as i32).collect::<Vec<i32>>()
+    );
+    assert_eq!(best.fitness(), circle_tour_length(best.dna()));
+}
+
+#[test]
+fn permutation_hc_two_opt_first_improvement_direct_call() {
+    let start = perm_individual(&[3, 7, 1, 9, 5, 0, 8, 2, 6, 4]);
+    let mut individual = start.clone();
+    let start_fitness = circle_tour_length(individual.dna());
+    individual.set_fitness(start_fitness);
+
+    let operator = PermutationHillClimbingConfig::default();
+    let mut r = rng::make_rng_stream(Some(3), 0, 0);
+    let mut ctx = context(&mut r, None, ProblemSolving::Minimization);
+    let improvements = operator
+        .improve(&mut individual, &circle_tour_length, &mut ctx)
+        .expect("improve should succeed");
+
+    assert!(improvements > 0, "a scrambled tour must be improvable");
+    assert_eq!(
+        sorted_values(individual.dna()),
+        (0..10).collect::<Vec<i32>>()
+    );
+    assert!(individual.fitness() < start_fitness);
+    assert_eq!(individual.fitness(), circle_tour_length(individual.dna()));
 }

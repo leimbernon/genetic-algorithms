@@ -3,12 +3,22 @@
 //! This module provides the [`LocalSearch`] enum with operator implementations,
 //! [`HillClimbingConfig`] for configuration, and supporting types for
 //! application strategy and mode selection.
+//!
+//! For permutation chromosomes (`UniqueChromosome`) it also provides
+//! [`PermutationHillClimbing`] with the reorder-only [`PermutationMove`]
+//! neighbourhoods ([`PermutationNeighbourhood`]).
 
 pub mod adapter;
 pub mod context;
+pub mod neighbourhood;
+pub mod permutation_hill_climbing;
 
 pub use adapter::LegacyLocalSearch;
 pub use context::LocalSearchContext;
+pub use neighbourhood::{PermutationMove, PermutationNeighbourhood};
+pub use permutation_hill_climbing::{
+    HillClimbingAcceptance, PermutationHillClimbing, PermutationHillClimbingConfig,
+};
 
 use crate::error::GaError;
 use crate::traits::{LinearChromosome, LocalSearchOperator};

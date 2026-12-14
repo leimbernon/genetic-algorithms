@@ -33,8 +33,10 @@ pub mod selection;
 pub mod survivor;
 
 pub use local_search::{
-    factory, factory_with_config, HillClimbingConfig, LegacyLocalSearch, LocalSearch,
-    LocalSearchApplicationStrategy, LocalSearchContext, LocalSearchMode,
+    factory, factory_with_config, HillClimbingAcceptance, HillClimbingConfig, LegacyLocalSearch,
+    LocalSearch, LocalSearchApplicationStrategy, LocalSearchContext, LocalSearchMode,
+    PermutationHillClimbing, PermutationHillClimbingConfig, PermutationMove,
+    PermutationNeighbourhood,
 };
 
 /// Parent-selection strategies.
