@@ -49,7 +49,7 @@ This example uses the defaults, so it does not call it.
 
 ```sh
 cargo run --example tsp_local_search --release
-RUST_LOG=info cargo run --example tsp_local_search --release   # LogObserver lines
+RUST_LOG=debug cargo run --example tsp_local_search --release   # LogObserver lines
 ```
 */
 

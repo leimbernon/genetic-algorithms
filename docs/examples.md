@@ -41,6 +41,7 @@ for details.
 | `hall_of_fame_demo` | Ga + HOF | Solution archive | Top-N tracking, deduplication, diversity filtering |
 | `memetic_rastrigin` | Ga + Memetic | Local search hybrid | HillClimbing, Lamarckian mode, local refinement |
 | `memetic_nqueens` | Ga + Memetic | Custom local search | Min-conflicts swap, permutation encoding, memetic algorithm |
+| `tsp_local_search` | Ga + Memetic | Permutation local search | TSP with PermutationHillClimbing and SimulatedAnnealing, 2-opt delta hook, evaluation counts |
 
 ### Where to find runnable patterns for v3.0.0 features
 
@@ -500,6 +501,7 @@ cargo run --example aos_demo
 # Memetic algorithm (GA + local search)
 cargo run --example memetic_rastrigin
 cargo run --example memetic_nqueens
+cargo run --example tsp_local_search --release
 ```
 
 Some examples use optional feature flags:

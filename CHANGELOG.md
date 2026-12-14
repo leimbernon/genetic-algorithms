@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [3.1.0] - Unreleased
 
+### Added — Permutation local search (GitHub #296, #153, Phase 89)
+- `PermutationHillClimbing` and `SimulatedAnnealing` local search operators for permutation chromosomes (`UniqueChromosome`), with `PermutationHillClimbingConfig`, `SimulatedAnnealingConfig`, `HillClimbingAcceptance` and `PermutationNeighbourhood` (`Swap`, `Insertion`, `TwoOpt`, `Mixed`)
+- `LocalSearch::PermutationHillClimbing(cfg)` and `LocalSearch::SimulatedAnnealing(cfg)` enum variants
+- `MoveDelta` trait and `PermutationMove` (`Swap`, `Insert`, `Reverse`) with `with_delta(...)` on both operators, so a user can price a move in O(1) (for example a 2-opt tour-length delta); the hook is bypassed under constraint penalties and the final solution is always re-evaluated once
+- `ChromosomeLocalSearch::requires_permutation()` and `OperatorCompat::is_permutation_encoding()`: `Ga::build()` rejects permutation operators on non-permutation chromosomes
+- `LocalSearchStats.delta_evaluations` (serde default, counted separately from `evaluations`), `LocalSearchContext::penalties_active()` and `count_delta_evaluations()`
+- `SimulatedAnnealingConfig` default `target_acceptance` is `0.3`, chosen with a recorded TSP sweep
+- `examples/tsp_local_search.rs` (closes #153): plain GA vs memetic hill climbing vs memetic simulated annealing with a 2-opt delta hook, with full and delta evaluation counts; added to the examples smoke workflow
+- `benches/local_search.rs` divan benchmark and a rewritten `docs/memetic.md`
+
+### Fixed — Local search statistics (Phase 89)
+- `LocalSearchStats.improved` counts strict improvements only (a candidate left unchanged or equal is no longer counted)
+- The local-search step no longer reads the clock on `wasm32` (`elapsed` is `0.0` there), so it compiles and runs for `wasm32-unknown-unknown`
+
 ### Added — Pluggable local search (GitHub #294)
 - `ChromosomeLocalSearch<U>` object-safe trait for custom local search operators
 - `LocalSearchContext` with deterministic per-call RNG (`make_rng_stream`), generation, optional deadline, `ProblemSolving`, and `is_better`/`expired` helpers

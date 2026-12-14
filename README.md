@@ -584,6 +584,7 @@ Run any example directly with `cargo run --example <name>`:
 | `hall_of_fame_demo` | Solution archive | `cargo run --example hall_of_fame_demo` |
 | `memetic_rastrigin` | Memetic algorithm | `cargo run --example memetic_rastrigin` |
 | `memetic_nqueens` | N-Queens with custom local search | `cargo run --example memetic_nqueens` |
+| `tsp_local_search` | TSP with permutation local search (HC / SA + delta hook) | `cargo run --example tsp_local_search` |
 | `cma_es_rastrigin` | CMA-ES on Rastrigin | `cargo run --example cma_es_rastrigin` |
 | `ipop_rastrigin` | CMA-ES + IPOP restarts | `cargo run --example ipop_rastrigin` |
 | `pso_rastrigin` | Particle Swarm Optimization | `cargo run --example pso_rastrigin` |

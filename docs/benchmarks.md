@@ -18,7 +18,10 @@ cargo bench
 cargo bench --bench selection
 cargo bench --bench ga_run
 cargo bench --bench crossover
+cargo bench --bench local_search
 ```
+
+`local_search.rs` compares a plain GA, a memetic GA with `PermutationHillClimbing` and a memetic GA with `SimulatedAnnealing` plus a 2-opt delta hook, on a 30-city circle and a 50-city random TSP instance at equal generations (the memetic variants do more evaluations per generation).
 
 ### Feature-isolated benches
 
