@@ -6,12 +6,14 @@
 //!
 //! For permutation chromosomes (`UniqueChromosome`) it also provides
 //! [`PermutationHillClimbing`] with the reorder-only [`PermutationMove`]
-//! neighbourhoods ([`PermutationNeighbourhood`]).
+//! neighbourhoods ([`PermutationNeighbourhood`]), and [`SimulatedAnnealing`]
+//! with calibrated geometric cooling.
 
 pub mod adapter;
 pub mod context;
 pub mod neighbourhood;
 pub mod permutation_hill_climbing;
+pub mod simulated_annealing;
 
 pub use adapter::LegacyLocalSearch;
 pub use context::LocalSearchContext;
@@ -19,6 +21,7 @@ pub use neighbourhood::{PermutationMove, PermutationNeighbourhood};
 pub use permutation_hill_climbing::{
     HillClimbingAcceptance, PermutationHillClimbing, PermutationHillClimbingConfig,
 };
+pub use simulated_annealing::{SimulatedAnnealing, SimulatedAnnealingConfig};
 
 use crate::error::GaError;
 use crate::traits::{LinearChromosome, LocalSearchOperator};

@@ -9,7 +9,7 @@ use genetic_algorithms::initializers::unique_random_initialization;
 use genetic_algorithms::operations::{
     Crossover, HillClimbingConfig, LegacyLocalSearch, LocalSearch, LocalSearchApplicationStrategy,
     LocalSearchContext, Mutation, PermutationHillClimbing, PermutationHillClimbingConfig,
-    Selection, Survivor,
+    Selection, SimulatedAnnealing, SimulatedAnnealingConfig, Survivor,
 };
 use genetic_algorithms::rng;
 use genetic_algorithms::traits::{
@@ -1616,4 +1616,59 @@ fn permutation_hc_identical_on_1_and_4_threads() {
 
     assert_eq!(results_1.len(), 16);
     assert_eq!(results_1, results_4);
+}
+
+// ---------------------------------------------------------------------------
+// Phase 89-02: SimulatedAnnealing
+// ---------------------------------------------------------------------------
+
+#[test]
+fn simulated_annealing_improves_tour_inside_ga() {
+    const CITIES: usize = 12;
+    let alphabet: Vec<i32> = (0..CITIES as i32).collect();
+    let mut ga = Ga::<Perm>::new()
+        .with_population_size(20)
+        .with_max_generations(5)
+        .with_problem_solving(ProblemSolving::Minimization)
+        .with_selection_method(Selection::Tournament)
+        .with_crossover_method(Crossover::Order)
+        .with_mutation_method(Mutation::Inversion)
+        .with_survivor_method(Survivor::Fitness)
+        .with_initialization_fn(move |_n, _| unique_random_initialization(&alphabet))
+        .with_fitness_fn(circle_tour_length)
+        .with_rng_seed(17)
+        .with_local_search_operator(Arc::new(SimulatedAnnealing::new(
+            SimulatedAnnealingConfig::default(),
+        )))
+        .build()
+        .expect("GA build should succeed");
+
+    let best = ga
+        .run()
+        .expect("GA run should succeed")
+        .best_chromosome
+        .clone();
+
+    let stats = ga
+        .stats()
+        .iter()
+        .filter_map(|generation| generation.local_search.as_ref())
+        .collect::<Vec<_>>();
+    assert!(
+        !stats.is_empty(),
+        "no generation reported local search stats"
+    );
+    assert!(
+        stats.iter().any(|s| s.applied > 0),
+        "operator never applied"
+    );
+    assert!(
+        stats.iter().any(|s| s.improved > 0),
+        "local search never improved a candidate: {stats:?}"
+    );
+    assert_eq!(
+        sorted_values(best.dna()),
+        (0..CITIES as i32).collect::<Vec<i32>>()
+    );
+    assert_eq!(best.fitness(), circle_tour_length(best.dna()));
 }
