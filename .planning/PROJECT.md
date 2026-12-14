@@ -113,6 +113,7 @@ Eliminated unnecessary heap allocations, reduced algorithmic complexity, and imp
 - ✓ Surrogate-assisted evaluation — v3.0.0 Phase 62
 - ✓ Prelude module for ergonomic imports — v3.0.0 Phase 81
 - ✓ Per-engine convergence integration tests — v3.0.0 Phase 82
+- ✓ `PermutationHillClimbing` and `SimulatedAnnealing` local search for `UniqueChromosome` (optional `MoveDelta` hook, build-time permutation guard) + TSP memetic example — v3.1.0 Phase 89 (#296, #153)
 
 ### Active
 
@@ -122,7 +123,6 @@ Eliminated unnecessary heap allocations, reduced algorithmic complexity, and imp
 - [ ] GpGa works with f32 node values/constants, with example — #293
 - [ ] `ChromosomeLocalSearch<U>` object-safe trait + `LocalSearchContext` + `Ga::with_local_search_operator` — #294
 - [ ] `LocalSearchStats` on `GenerationStats` + `on_local_search` observer hook (tracing/metrics) — #295
-- [ ] `PermutationHillClimbing` and `SimulatedAnnealing` local search for `UniqueChromosome` + TSP example — #296, #153
 
 ### Future
 
@@ -165,6 +165,7 @@ Eliminated unnecessary heap allocations, reduced algorithmic complexity, and imp
 
 | Decision | Rationale | Outcome |
 |----------|-----------|---------|
+| Permutation local search ships with an optional `MoveDelta` hook, always followed by one full re-evaluation; SA default `target_acceptance` 0.3 | Delta hooks make TSP-scale local search affordable; final full eval keeps a wrong hook from corrupting fitness; 0.3 won a 5-seed sweep | ✓ Phase 89 (default may need a larger sweep) |
 | fitness_std_dev as diversity metric | Simple, allocation-free, one pass over fitness values | ✓ Good — wired cleanly into extension and dynamic mutation |
 | Stats computed once per generation, then passed to subsystems | Eliminates duplicate computation; diversity is authoritative | ✓ Good — removed compute_cardinality call from ga.rs |
 | `Reporter<U>` as `Option<Box<dyn Reporter<U> + Send>>` | Simpler than Arc for single-owner; Box is fine for non-shared | ✓ Good — zero overhead confirmed via if-let guard |
@@ -214,4 +215,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-10 after starting milestone v3.1.0 (f32 Support & Pluggable Local Search)*
+*Last updated: 2026-12-14 after Phase 89*
