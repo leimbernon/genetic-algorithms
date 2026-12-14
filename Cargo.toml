@@ -139,6 +139,10 @@ harness = false
 name = "batch_fitness"
 harness = false
 
+[[bench]]
+name = "local_search"
+harness = false
+
 [[example]]
 name = "sms_emoa_zdt1"
 required-features = ["benchmarks", "logging"]
