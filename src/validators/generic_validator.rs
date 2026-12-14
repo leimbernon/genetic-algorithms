@@ -12,12 +12,12 @@
 //!
 //! [`validate`]: crate::validators::generic_validator::validate
 
+use crate::chromosomes::ChromosomeLength;
 use crate::configuration::{GaConfiguration, ProblemSolving};
 use crate::error::GaError;
 use crate::operations;
 use crate::population::Population;
 use crate::traits::{GeneT, LinearChromosome, OperatorCompat};
-use crate::chromosomes::ChromosomeLength;
 use std::collections::HashSet;
 
 /// Validate a GA configuration and/or population before running.

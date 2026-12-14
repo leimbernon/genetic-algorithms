@@ -284,6 +284,12 @@ The only built-in implementor is [`GpChromosome<N>`](../src/engines/gp/chromosom
 
 User-implemented trait that defines the function and terminal set for Genetic Programming. Implement on your own enum and use as the type parameter `N` in `GpChromosome<N>` and `GpGa<N>`.
 
+**Built-in primitive sets:**
+
+- **`MathNode`** — arithmetic functions and numeric terminals (Add, Sub, Mul, ProtectedDiv, Const(f64), Var(usize)). Suitable for symbolic regression with f64 precision.
+- **`MathNode32`** — arithmetic functions and numeric terminals with f32 precision (Add, Sub, Mul, ProtectedDiv, Const(f32), Var(usize)). Suitable for symbolic regression when f32 performance or memory is preferred.
+- **`BoolNode`** — Boolean logic functions (And, Or, Not, Gt, Lt). Suitable for classification tree learning.
+
 **Required methods:**
 
 | Name | Signature | Description |
@@ -298,6 +304,59 @@ User-implemented trait that defines the function and terminal set for Genetic Pr
 | Name | Signature | Description |
 |------|-----------|-------------|
 | `is_terminal` | `fn is_terminal(&self) -> bool` | Default impl returns `self.arity() == 0`. |
+
+**MathNode32 variant table:**
+
+| Variant | Arity | Operation |
+|---------|-------|-----------|
+| `Add` | 2 | `args[0] + args[1]` |
+| `Sub` | 2 | `args[0] - args[1]` |
+| `Mul` | 2 | `args[0] * args[1]` |
+| `ProtectedDiv` | 2 | `args[0] / args[1]` (returns 1.0 when `|args[1]| < 1e-6`) |
+| `Const(f32)` | 0 | Ephemeral random constant (ERC) — value sampled from `[-1, 1]` during init |
+| `Var(usize)` | 0 | Variable placeholder — injected by `eval_with_vars` |
+
+**Variable injection with `eval_with_vars`:**
+
+`Node<MathNode32>::eval_with_vars(&[f32]) -> f32` is the native f32 evaluation method for variable injection, analogous to the f64 version for `MathNode`. `Var(i)` nodes return `vars[i]`, falling back to `0.0_f32` when `i` is out of bounds. All other nodes are evaluated using f32 arithmetic internally.
+
+```rust
+use genetic_algorithms::gp::{MathNode32, Node};
+
+// Tree represents "x0 + x1"
+let tree: Node<MathNode32> = Node::Function {
+    value: MathNode32::Add,
+    children: vec![
+        Box::new(Node::Terminal(MathNode32::Var(0))),
+        Box::new(Node::Terminal(MathNode32::Var(1))),
+    ],
+};
+let result = tree.eval_with_vars(&[3.0_f32, 5.0_f32]);
+assert!((result - 8.0_f32).abs() < 1e-4);
+```
+
+**Fitness sanitization:**
+
+f32 evaluation can produce `inf` or `NaN` (e.g., from overflow in multiplication or division by near-zero values). The GP engine expects finite `f64` fitness values for selection and survivor logic. Use `sanitize_f32_fitness` (from the `gp` module) in your fitness function before returning `f64`:
+
+```rust
+use genetic_algorithms::gp::{MathNode32, Node, sanitize_f32_fitness};
+
+let fitness_fn = |tree: &Node<MathNode32>| -> f64 {
+    let mse: f32 = /* compute MSE using tree.eval_with_vars(...) */ 0.0_f32;
+    sanitize_f32_fitness(mse as f64, false) // false = minimization
+};
+```
+
+- **Minimization** (`is_maximization = false`): returns `f64::MAX` for non-finite input
+- **Maximization** (`is_maximization = true`): returns `f64::MIN` for non-finite input
+- Finite values pass through unchanged
+
+**Precision note:** f32 GP uses ~1e-4 relative tolerance (`F32_TOL`) for convergence checks. `ProtectedDiv` threshold is `1e-6` (vs `1e-10` for f64 `MathNode`).
+
+**Serde support:**
+
+`MathNode32` derives `Serialize`/`Deserialize` behind the `serde` feature flag with proper bounds for checkpoint round-trip. See [Serialization (serde feature)](gp.md#serialization-serde-feature) for usage with `serde_stacker`.
 
 ### `RealGene`
 

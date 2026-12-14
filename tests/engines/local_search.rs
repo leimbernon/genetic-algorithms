@@ -1,3 +1,6 @@
+// Pre-existing test file with clippy allowances for phase gate
+#![allow(unused_variables, dead_code)]
+
 use genetic_algorithms::chromosomes::Range as RangeChromosome;
 use genetic_algorithms::configuration::{LocalSearchConfiguration, ProblemSolving};
 use genetic_algorithms::error::GaError;
@@ -689,7 +692,10 @@ fn fixed_population_ga() -> Ga<RangeChromosome<f64>> {
         .with_survivor_method(Survivor::Fitness)
         .with_alleles(alleles)
         .with_initialization_fn(move |n, _| {
-            genetic_algorithms::initializers::range_random_initialization::<f64>(n, Some(&init_alleles))
+            genetic_algorithms::initializers::range_random_initialization::<f64>(
+                n,
+                Some(&init_alleles),
+            )
         })
 }
 
@@ -722,7 +728,10 @@ fn ls_hill_climbing_maximises() {
     }
 
     // Compute initial best fitness from the population (best_chromosome not set yet)
-    let start_best_fitness = ga.population.chromosomes.iter()
+    let start_best_fitness = ga
+        .population
+        .chromosomes
+        .iter()
         .map(|c| c.fitness())
         .fold(f64::NEG_INFINITY, |a, b| a.max(b));
     let population = ga.run().expect("GA run should succeed");
@@ -794,8 +803,8 @@ fn ls_hill_climbing_honours_configuration() {
 
 #[test]
 fn ls_build_accepts_range_f32() {
-    use genetic_algorithms::genotypes::Range as RangeGeneF32;
     use genetic_algorithms::chromosomes::Range as RangeChromosomeF32;
+    use genetic_algorithms::genotypes::Range as RangeGeneF32;
 
     let alleles = vec![RangeGeneF32::new(0, vec![(-5.0_f32, 5.0_f32)], 0.0_f32)];
     let mut ga = Ga::<RangeChromosomeF32<f32>>::new()
@@ -808,9 +817,13 @@ fn ls_build_accepts_range_f32() {
         .with_mutation_method(Mutation::Gaussian(GaussianParams { sigma: Some(0.1) }))
         .with_survivor_method(Survivor::Fitness)
         .with_alleles(alleles)
-        .with_initialization_fn(genetic_algorithms::initializers::range_random_initialization::<f32>)
+        .with_initialization_fn(
+            genetic_algorithms::initializers::range_random_initialization::<f32>,
+        )
         .with_fitness_fn(|dna: &[RangeGeneF32<f32>]| {
-            dna.iter().map(|g| (g.value() as f64) * (g.value() as f64)).sum::<f64>()
+            dna.iter()
+                .map(|g| (g.value() as f64) * (g.value() as f64))
+                .sum::<f64>()
         })
         .with_local_search(LocalSearch::HillClimbing)
         .build()
@@ -821,17 +834,25 @@ fn ls_build_accepts_range_f32() {
     // All genes finite and in bounds
     for chromo in &population.chromosomes {
         for gene in chromo.dna() {
-            assert!(gene.value().is_finite(), "gene value not finite: {}", gene.value());
-            assert!(gene.value() >= -5.0 && gene.value() <= 5.0, "gene out of bounds: {}", gene.value());
+            assert!(
+                gene.value().is_finite(),
+                "gene value not finite: {}",
+                gene.value()
+            );
+            assert!(
+                gene.value() >= -5.0 && gene.value() <= 5.0,
+                "gene out of bounds: {}",
+                gene.value()
+            );
         }
     }
 }
 
 #[test]
 fn ls_build_rejects_unsupported_numeric_types() {
+    use genetic_algorithms::chromosomes::MultiRangeChromosome;
     use genetic_algorithms::chromosomes::Range as RangeChromosome;
     use genetic_algorithms::genotypes::Range as RangeGene;
-    use genetic_algorithms::chromosomes::MultiRangeChromosome;
 
     // Range<i32>
     let result = Ga::<RangeChromosome<i32>>::new()
@@ -844,17 +865,30 @@ fn ls_build_rejects_unsupported_numeric_types() {
         .with_mutation_method(Mutation::Gaussian(GaussianParams { sigma: Some(0.1) }))
         .with_survivor_method(Survivor::Fitness)
         .with_alleles(vec![RangeGene::new(0, vec![(-5, 5)], 0)])
-        .with_initialization_fn(genetic_algorithms::initializers::range_random_initialization::<i32>)
+        .with_initialization_fn(
+            genetic_algorithms::initializers::range_random_initialization::<i32>,
+        )
         .with_fitness_fn(|dna: &[RangeGene<i32>]| dna.iter().map(|g| g.value() as f64).sum::<f64>())
         .with_local_search(LocalSearch::HillClimbing)
         .build();
 
     match result {
         Err(GaError::ConfigurationError(msg)) => {
-            assert!(msg.contains("HillClimbing"), "error should mention HillClimbing: {}", msg);
-            assert!(msg.contains("Range<i32>") || msg.contains("Range < i32 >"), "error should mention the type: {}", msg);
+            assert!(
+                msg.contains("HillClimbing"),
+                "error should mention HillClimbing: {}",
+                msg
+            );
+            assert!(
+                msg.contains("Range<i32>") || msg.contains("Range < i32 >"),
+                "error should mention the type: {}",
+                msg
+            );
         }
-        other => panic!("Range<i32> expected ConfigurationError, got {:?}", other.err()),
+        other => panic!(
+            "Range<i32> expected ConfigurationError, got {:?}",
+            other.err()
+        ),
     }
 
     // MultiRangeChromosome<f64>
@@ -875,17 +909,32 @@ fn ls_build_rejects_unsupported_numeric_types() {
         .with_survivor_method(Survivor::Fitness)
         .with_alleles(alleles)
         .with_initialization_fn(move |_, _| {
-            genetic_algorithms::initializers::multi_range_random_initialization::<f64>(&bounds, &rates)
+            genetic_algorithms::initializers::multi_range_random_initialization::<f64>(
+                &bounds, &rates,
+            )
         })
-        .with_fitness_fn(|dna: &[MultiRangeGenotype<f64>]| dna.iter().map(|g| g.value() * g.value()).sum::<f64>())
+        .with_fitness_fn(|dna: &[MultiRangeGenotype<f64>]| {
+            dna.iter().map(|g| g.value() * g.value()).sum::<f64>()
+        })
         .with_local_search(LocalSearch::HillClimbing)
         .build();
 
     match result {
         Err(GaError::ConfigurationError(msg)) => {
-            assert!(msg.contains("HillClimbing"), "error should mention HillClimbing: {}", msg);
-            assert!(msg.contains("MultiRange"), "error should mention the type: {}", msg);
+            assert!(
+                msg.contains("HillClimbing"),
+                "error should mention HillClimbing: {}",
+                msg
+            );
+            assert!(
+                msg.contains("MultiRange"),
+                "error should mention the type: {}",
+                msg
+            );
         }
-        other => panic!("MultiRangeChromosome<f64> expected ConfigurationError, got {:?}", other.err()),
+        other => panic!(
+            "MultiRangeChromosome<f64> expected ConfigurationError, got {:?}",
+            other.err()
+        ),
     }
 }

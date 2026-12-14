@@ -14,14 +14,16 @@
 //!   NaN exactly as before (D-02), and f64 fingerprints plus 4 golden tests
 //!   are unchanged after every operator-file edit.
 
+use genetic_algorithms::chromosomes::{MultiRangeChromosome, Range as RangeChromosome};
+use genetic_algorithms::configuration::CrossoverConfiguration;
+use genetic_algorithms::genotypes::{MultiRangeGenotype, Range as RangeGene};
 use genetic_algorithms::operations::crossover::factory as crossover_factory;
 use genetic_algorithms::operations::crossover::factory_multi_parent_dispatch;
 use genetic_algorithms::operations::mutation::factory as mutation_factory;
-use genetic_algorithms::operations::{Crossover, Mutation, GaussianParams, CauchyParams, LevyFlightParams, PolynomialParams, NonUniformParams, DifferentialParams, SelfAdaptiveGaussianParams};
-use genetic_algorithms::configuration::CrossoverConfiguration;
-use genetic_algorithms::chromosomes::{Range as RangeChromosome, MultiRangeChromosome};
-use genetic_algorithms::genotypes::{Range as RangeGene, MultiRangeGenotype};
-use genetic_algorithms::traits::{GeneT, ChromosomeT, LinearChromosome, SelfAdaptive};
+use genetic_algorithms::operations::{
+    CauchyParams, Crossover, GaussianParams, LevyFlightParams, Mutation, PolynomialParams,
+};
+use genetic_algorithms::traits::{LinearChromosome, SelfAdaptive};
 
 /// Number of iterations per bound set for property tests.
 const ITERATIONS: usize = 1000;
@@ -31,7 +33,7 @@ const ITERATIONS: usize = 1000;
 const BOUND_SETS: [(f32, f32); 5] = [
     (-3.0, 3.0),
     (-0.0, 1e-30),
-    (-1e30, 1e30),  // Large but within f32 range to avoid overflow in differential
+    (-1e30, 1e30), // Large but within f32 range to avoid overflow in differential
     (1.5, 1.5),
     (-1e-38, 1e-38),
 ];
@@ -138,10 +140,11 @@ fn f32_bounds_gaussian_property() {
         for bounds in BOUND_SETS {
             for _ in 0..ITERATIONS {
                 let mut c = range_f32(bounds, 4);
-                let before = gene_values(&c);
                 mutation_factory(Mutation::Gaussian(GaussianParams { sigma }), &mut c).unwrap();
-                let after = gene_values(&c);
-                assert_in_bounds_f32(&c, &format!("gaussian_property sigma={:?} bounds={:?}", sigma, bounds));
+                assert_in_bounds_f32(
+                    &c,
+                    &format!("gaussian_property sigma={:?} bounds={:?}", sigma, bounds),
+                );
                 // Only check unchanged bits if sigma is NaN (handled in separate test)
             }
         }
@@ -152,7 +155,13 @@ fn f32_bounds_gaussian_property() {
 fn f32_bounds_gaussian_nan_sigma_keeps_previous() {
     let mut c = range_f32((-3.0, 3.0), 4);
     let before = gene_values(&c);
-    mutation_factory(Mutation::Gaussian(GaussianParams { sigma: Some(f64::NAN) }), &mut c).unwrap();
+    mutation_factory(
+        Mutation::Gaussian(GaussianParams {
+            sigma: Some(f64::NAN),
+        }),
+        &mut c,
+    )
+    .unwrap();
     let after = gene_values(&c);
     assert_bits_unchanged(&before, &after, "gaussian_nan_sigma");
 }
@@ -161,7 +170,11 @@ fn f32_bounds_gaussian_nan_sigma_keeps_previous() {
 fn f32_bounds_multi_range_gaussian_nan_rate_keeps_previous() {
     let mut c = multi_f32(-2.0, 2.0, f64::NAN, 4);
     let before: Vec<f32> = c.dna().iter().map(|g| g.value).collect();
-    mutation_factory(Mutation::Gaussian(GaussianParams { sigma: Some(0.5) }), &mut c).unwrap();
+    mutation_factory(
+        Mutation::Gaussian(GaussianParams { sigma: Some(0.5) }),
+        &mut c,
+    )
+    .unwrap();
     let after: Vec<f32> = c.dna().iter().map(|g| g.value).collect();
     assert_bits_unchanged(&before, &after, "multi_range_gaussian_nan_rate");
 }
@@ -171,7 +184,11 @@ fn f32_bounds_multi_range_gaussian_property() {
     for bounds in BOUND_SETS {
         for _ in 0..ITERATIONS {
             let mut c = multi_f32(bounds.0, bounds.1, 0.5, 4);
-            mutation_factory(Mutation::Gaussian(GaussianParams { sigma: Some(0.5) }), &mut c).unwrap();
+            mutation_factory(
+                Mutation::Gaussian(GaussianParams { sigma: Some(0.5) }),
+                &mut c,
+            )
+            .unwrap();
             for gene in c.dna() {
                 assert!(
                     gene.value.is_finite(),
@@ -199,17 +216,32 @@ fn f64_gaussian_nan_sigma_path_unchanged_d02() {
         genes.push(RangeGene::new(j as i32, vec![(-3.0, 3.0)], -1.5 + j as f64));
     }
     c.set_dna(std::borrow::Cow::Owned(genes));
-    mutation_factory(Mutation::Gaussian(GaussianParams { sigma: Some(f64::NAN) }), &mut c).unwrap();
+    mutation_factory(
+        Mutation::Gaussian(GaussianParams {
+            sigma: Some(f64::NAN),
+        }),
+        &mut c,
+    )
+    .unwrap();
     // At least one gene should be NaN (the mutated one)
     let has_nan = c.dna().iter().any(|g| g.value.is_nan());
-    assert!(has_nan, "f64 Gaussian with NaN sigma should produce NaN gene (D-02)");
+    assert!(
+        has_nan,
+        "f64 Gaussian with NaN sigma should produce NaN gene (D-02)"
+    );
 }
 
 #[test]
 fn f32_bounds_cauchy_nan_scale_keeps_previous() {
     let mut c = range_f32((-3.0, 3.0), 4);
     let before = gene_values(&c);
-    mutation_factory(Mutation::Cauchy(CauchyParams { scale: Some(f64::NAN) }), &mut c).unwrap();
+    mutation_factory(
+        Mutation::Cauchy(CauchyParams {
+            scale: Some(f64::NAN),
+        }),
+        &mut c,
+    )
+    .unwrap();
     let after = gene_values(&c);
     assert_bits_unchanged(&before, &after, "cauchy_nan_scale");
 }
@@ -219,7 +251,13 @@ fn f32_bounds_cauchy_inf_scale_finite() {
     for bounds in BOUND_SETS {
         for _ in 0..100 {
             let mut c = range_f32(bounds, 4);
-            mutation_factory(Mutation::Cauchy(CauchyParams { scale: Some(f64::INFINITY) }), &mut c).unwrap();
+            mutation_factory(
+                Mutation::Cauchy(CauchyParams {
+                    scale: Some(f64::INFINITY),
+                }),
+                &mut c,
+            )
+            .unwrap();
             assert_in_bounds_f32(&c, &format!("cauchy_inf_scale bounds={:?}", bounds));
         }
     }
@@ -240,7 +278,13 @@ fn f32_bounds_cauchy_property() {
 fn f32_bounds_levy_flight_nan_alpha_keeps_previous() {
     let mut c = range_f32((-3.0, 3.0), 4);
     let before = gene_values(&c);
-    mutation_factory(Mutation::LevyFlight(LevyFlightParams { alpha: Some(f64::NAN) }), &mut c).unwrap();
+    mutation_factory(
+        Mutation::LevyFlight(LevyFlightParams {
+            alpha: Some(f64::NAN),
+        }),
+        &mut c,
+    )
+    .unwrap();
     let after = gene_values(&c);
     assert_bits_unchanged(&before, &after, "levy_flight_nan_alpha");
 }
@@ -250,7 +294,11 @@ fn f32_bounds_levy_flight_property() {
     for bounds in BOUND_SETS {
         for _ in 0..ITERATIONS {
             let mut c = range_f32(bounds, 4);
-            mutation_factory(Mutation::LevyFlight(LevyFlightParams { alpha: Some(1.5) }), &mut c).unwrap();
+            mutation_factory(
+                Mutation::LevyFlight(LevyFlightParams { alpha: Some(1.5) }),
+                &mut c,
+            )
+            .unwrap();
             assert_in_bounds_f32(&c, &format!("levy_flight_property bounds={:?}", bounds));
         }
     }
@@ -260,7 +308,13 @@ fn f32_bounds_levy_flight_property() {
 fn f32_bounds_polynomial_nan_eta_keeps_previous() {
     let mut c = range_f32((-3.0, 3.0), 4);
     let before = gene_values(&c);
-    mutation_factory(Mutation::Polynomial(PolynomialParams { eta: Some(f64::NAN) }), &mut c).unwrap();
+    mutation_factory(
+        Mutation::Polynomial(PolynomialParams {
+            eta: Some(f64::NAN),
+        }),
+        &mut c,
+    )
+    .unwrap();
     let after = gene_values(&c);
     assert_bits_unchanged(&before, &after, "polynomial_nan_eta");
 }
@@ -270,7 +324,11 @@ fn f32_bounds_polynomial_property() {
     for bounds in BOUND_SETS {
         for _ in 0..ITERATIONS {
             let mut c = range_f32(bounds, 4);
-            mutation_factory(Mutation::Polynomial(PolynomialParams { eta: Some(20.0) }), &mut c).unwrap();
+            mutation_factory(
+                Mutation::Polynomial(PolynomialParams { eta: Some(20.0) }),
+                &mut c,
+            )
+            .unwrap();
             assert_in_bounds_f32(&c, &format!("polynomial_property bounds={:?}", bounds));
         }
     }
@@ -293,7 +351,13 @@ fn f32_bounds_non_uniform_nan_b_keeps_previous() {
     // At generation 0, 1.0.powf(NaN) == 1.0 masks the NaN, so we use gen > 0
     let mut c = range_f32((-3.0, 3.0), 4);
     let before = gene_values(&c);
-    genetic_algorithms::operations::mutation::non_uniform::non_uniform_mutation(&mut c, 10, 100, f64::NAN).unwrap();
+    genetic_algorithms::operations::mutation::non_uniform::non_uniform_mutation(
+        &mut c,
+        10,
+        100,
+        f64::NAN,
+    )
+    .unwrap();
     let after = gene_values(&c);
     assert_bits_unchanged(&before, &after, "non_uniform_nan_b");
 }
@@ -303,18 +367,30 @@ fn f32_bounds_non_uniform_property() {
     for bounds in BOUND_SETS {
         for gen in 0..ITERATIONS {
             let mut c = range_f32(bounds, 4);
-            genetic_algorithms::operations::mutation::non_uniform::non_uniform_mutation(&mut c, gen, ITERATIONS, 3.0).unwrap();
-            assert_in_bounds_f32(&c, &format!("non_uniform_property bounds={:?} gen={}", bounds, gen));
+            genetic_algorithms::operations::mutation::non_uniform::non_uniform_mutation(
+                &mut c, gen, ITERATIONS, 3.0,
+            )
+            .unwrap();
+            assert_in_bounds_f32(
+                &c,
+                &format!("non_uniform_property bounds={:?} gen={}", bounds, gen),
+            );
         }
     }
 }
 
 #[test]
 fn f32_bounds_differential_nan_f_keeps_previous() {
-    let mut pop = pop_f32(6, (0.0, 100.0));
+    let pop = pop_f32(6, (0.0, 100.0));
     let mut target = pop[0].clone();
     let before = gene_values(&target);
-    genetic_algorithms::operations::mutation::differential::differential_mutation(&mut target, &pop, 0, f64::NAN).unwrap();
+    genetic_algorithms::operations::mutation::differential::differential_mutation(
+        &mut target,
+        &pop,
+        0,
+        f64::NAN,
+    )
+    .unwrap();
     let after = gene_values(&target);
     assert_bits_unchanged(&before, &after, "differential_nan_f");
 }
@@ -323,10 +399,19 @@ fn f32_bounds_differential_nan_f_keeps_previous() {
 fn f32_bounds_differential_property() {
     for bounds in BOUND_SETS {
         for _ in 0..100 {
-            let mut pop = pop_f32(6, bounds);
+            let pop = pop_f32(6, bounds);
             let mut target = pop[0].clone();
-            genetic_algorithms::operations::mutation::differential::differential_mutation(&mut target, &pop, 0, 0.8).unwrap();
-            assert_in_bounds_f32(&target, &format!("differential_property bounds={:?}", bounds));
+            genetic_algorithms::operations::mutation::differential::differential_mutation(
+                &mut target,
+                &pop,
+                0,
+                0.8,
+            )
+            .unwrap();
+            assert_in_bounds_f32(
+                &target,
+                &format!("differential_property bounds={:?}", bounds),
+            );
         }
     }
 }
@@ -336,7 +421,11 @@ fn f32_bounds_self_adaptive_nan_sigma_keeps_previous() {
     let mut c = RangeChromosome::<f32>::new();
     let mut genes = Vec::with_capacity(4);
     for j in 0..4 {
-        genes.push(RangeGene::new(j as i32, vec![(-3.0, 3.0)], -1.5 + j as f32 * 0.5));
+        genes.push(RangeGene::new(
+            j as i32,
+            vec![(-3.0, 3.0)],
+            -1.5 + j as f32 * 0.5,
+        ));
     }
     c.set_dna(std::borrow::Cow::Owned(genes));
     // Set strategy params to all NaN AND sigma_min = NaN (max() discards single NaN)
@@ -406,7 +495,13 @@ fn build_parents_f32(bounds: (f32, f32)) -> (RangeChromosome<f32>, RangeChromoso
 }
 
 /// Build three f32 RangeChromosome parents for multi-parent crossovers.
-fn build_three_parents_f32(bounds: (f32, f32)) -> (RangeChromosome<f32>, RangeChromosome<f32>, RangeChromosome<f32>) {
+fn build_three_parents_f32(
+    bounds: (f32, f32),
+) -> (
+    RangeChromosome<f32>,
+    RangeChromosome<f32>,
+    RangeChromosome<f32>,
+) {
     let (lo, hi) = bounds;
     let span = hi - lo;
     let mut c1 = RangeChromosome::<f32>::new();
@@ -458,8 +553,17 @@ fn assert_children_in_bounds_f32(children: &[RangeChromosome<f32>], ctx: &str) {
 }
 
 /// Assert child genes are bit-identical to parent genes.
-fn assert_children_keep_parent(child: &RangeChromosome<f32>, parent: &RangeChromosome<f32>, ctx: &str) {
-    assert_eq!(child.dna().len(), parent.dna().len(), "{}: length mismatch", ctx);
+fn assert_children_keep_parent(
+    child: &RangeChromosome<f32>,
+    parent: &RangeChromosome<f32>,
+    ctx: &str,
+) {
+    assert_eq!(
+        child.dna().len(),
+        parent.dna().len(),
+        "{}: length mismatch",
+        ctx
+    );
     for (i, (c_gene, p_gene)) in child.dna().iter().zip(parent.dna().iter()).enumerate() {
         assert_eq!(
             c_gene.value.to_bits(),
@@ -485,7 +589,8 @@ fn f32_bounds_sbx_nan_eta_keeps_parent() {
                 sbx_eta: Some(f64::NAN),
                 ..Default::default()
             },
-        ).unwrap();
+        )
+        .unwrap();
         assert_children_keep_parent(&children[0], &p1, "sbx_nan_eta child1");
         assert_children_keep_parent(&children[1], &p2, "sbx_nan_eta child2");
     }
@@ -503,7 +608,8 @@ fn f32_bounds_arithmetic_nan_alpha_keeps_parent() {
                 arithmetic_alpha: Some(f64::NAN),
                 ..Default::default()
             },
-        ).unwrap();
+        )
+        .unwrap();
         assert_children_keep_parent(&children[0], &p1, "arithmetic_nan_alpha child1");
         assert_children_keep_parent(&children[1], &p2, "arithmetic_nan_alpha child2");
     }
@@ -522,7 +628,8 @@ fn f32_bounds_blend_alpha_nan_alpha_finite() {
                 blend_alpha: Some(f64::NAN),
                 ..Default::default()
             },
-        ).unwrap();
+        )
+        .unwrap();
         assert_children_in_bounds_f32(&children, "blend_alpha_nan_alpha");
     }
 }
@@ -541,7 +648,8 @@ fn f32_bounds_two_parent_identical_parents() {
                 sbx_eta: Some(15.0),
                 ..Default::default()
             },
-        ).unwrap();
+        )
+        .unwrap();
         assert_children_in_bounds_f32(&children, "identical_parents sbx");
         children = crossover_factory(
             &p1,
@@ -551,7 +659,8 @@ fn f32_bounds_two_parent_identical_parents() {
                 arithmetic_alpha: Some(0.3),
                 ..Default::default()
             },
-        ).unwrap();
+        )
+        .unwrap();
         assert_children_in_bounds_f32(&children, "identical_parents arithmetic");
         children = crossover_factory(
             &p1,
@@ -561,7 +670,8 @@ fn f32_bounds_two_parent_identical_parents() {
                 blend_alpha: Some(0.5),
                 ..Default::default()
             },
-        ).unwrap();
+        )
+        .unwrap();
         assert_children_in_bounds_f32(&children, "identical_parents blend_alpha");
     }
 }
@@ -588,7 +698,8 @@ fn f32_bounds_two_parent_empty_ranges_overflow_finite() {
                 sbx_eta: Some(15.0),
                 ..Default::default()
             },
-        ).unwrap();
+        )
+        .unwrap();
         assert_children_in_bounds_f32(&children, "empty_ranges sbx");
         children = crossover_factory(
             &p1,
@@ -598,7 +709,8 @@ fn f32_bounds_two_parent_empty_ranges_overflow_finite() {
                 arithmetic_alpha: Some(0.3),
                 ..Default::default()
             },
-        ).unwrap();
+        )
+        .unwrap();
         assert_children_in_bounds_f32(&children, "empty_ranges arithmetic");
         children = crossover_factory(
             &p1,
@@ -608,7 +720,8 @@ fn f32_bounds_two_parent_empty_ranges_overflow_finite() {
                 blend_alpha: Some(0.5),
                 ..Default::default()
             },
-        ).unwrap();
+        )
+        .unwrap();
         assert_children_in_bounds_f32(&children, "empty_ranges blend_alpha");
     }
 }
@@ -626,7 +739,8 @@ fn f32_bounds_sbx_property() {
                     sbx_eta: Some(15.0),
                     ..Default::default()
                 },
-            ).unwrap();
+            )
+            .unwrap();
             assert_children_in_bounds_f32(&children, &format!("sbx_property bounds={:?}", bounds));
         }
     }
@@ -645,8 +759,12 @@ fn f32_bounds_arithmetic_property() {
                     arithmetic_alpha: Some(0.3),
                     ..Default::default()
                 },
-            ).unwrap();
-            assert_children_in_bounds_f32(&children, &format!("arithmetic_property bounds={:?}", bounds));
+            )
+            .unwrap();
+            assert_children_in_bounds_f32(
+                &children,
+                &format!("arithmetic_property bounds={:?}", bounds),
+            );
         }
     }
 }
@@ -664,8 +782,12 @@ fn f32_bounds_blend_alpha_property() {
                     blend_alpha: Some(0.5),
                     ..Default::default()
                 },
-            ).unwrap();
-            assert_children_in_bounds_f32(&children, &format!("blend_alpha_property bounds={:?}", bounds));
+            )
+            .unwrap();
+            assert_children_in_bounds_f32(
+                &children,
+                &format!("blend_alpha_property bounds={:?}", bounds),
+            );
         }
     }
 }
@@ -681,7 +803,8 @@ fn f32_bounds_undx_nan_sigma_keeps_parent0() {
                 undx_sigma_xi: Some(f64::NAN),
                 ..Default::default()
             },
-        ).unwrap();
+        )
+        .unwrap();
         assert_children_keep_parent(&children[0], &p1, "undx_nan_sigma");
     }
 }
@@ -697,14 +820,15 @@ fn f32_bounds_pcx_nan_sigma_keeps_parent0() {
                 pcx_sigma_eta: Some(f64::NAN),
                 ..Default::default()
             },
-        ).unwrap();
+        )
+        .unwrap();
         assert_children_keep_parent(&children[0], &p1, "pcx_nan_sigma");
     }
 }
 
 #[test]
 fn f32_bounds_multi_parent_identical_parents() {
-    let (p1, p2, p3) = build_three_parents_f32((-3.0, 3.0));
+    let (p1, _p2, _p3) = build_three_parents_f32((-3.0, 3.0));
     // Make all parents identical
     let p2 = p1.clone();
     let p3 = p1.clone();
@@ -715,7 +839,8 @@ fn f32_bounds_multi_parent_identical_parents() {
                 method: Crossover::Undx { num_parents: 3 },
                 ..Default::default()
             },
-        ).unwrap();
+        )
+        .unwrap();
         assert_children_in_bounds_f32(&children, "identical_parents undx");
         let children = factory_multi_parent_dispatch(
             &[&p1, &p2, &p3],
@@ -723,7 +848,8 @@ fn f32_bounds_multi_parent_identical_parents() {
                 method: Crossover::Spx { num_parents: 3 },
                 ..Default::default()
             },
-        ).unwrap();
+        )
+        .unwrap();
         assert_children_in_bounds_f32(&children, "identical_parents spx");
         let children = factory_multi_parent_dispatch(
             &[&p1, &p2, &p3],
@@ -731,7 +857,8 @@ fn f32_bounds_multi_parent_identical_parents() {
                 method: Crossover::Pcx { num_parents: 3 },
                 ..Default::default()
             },
-        ).unwrap();
+        )
+        .unwrap();
         assert_children_in_bounds_f32(&children, "identical_parents pcx");
     }
 }
@@ -760,7 +887,8 @@ fn f32_bounds_spx_empty_ranges_overflow_finite() {
                 method: Crossover::Spx { num_parents: 3 },
                 ..Default::default()
             },
-        ).unwrap();
+        )
+        .unwrap();
         assert_children_in_bounds_f32(&children, "empty_ranges spx");
     }
 }
@@ -776,7 +904,8 @@ fn f32_bounds_undx_property() {
                     method: Crossover::Undx { num_parents: 3 },
                     ..Default::default()
                 },
-            ).unwrap();
+            )
+            .unwrap();
             assert_children_in_bounds_f32(&children, &format!("undx_property bounds={:?}", bounds));
         }
     }
@@ -793,7 +922,8 @@ fn f32_bounds_spx_property() {
                     method: Crossover::Spx { num_parents: 3 },
                     ..Default::default()
                 },
-            ).unwrap();
+            )
+            .unwrap();
             assert_children_in_bounds_f32(&children, &format!("spx_property bounds={:?}", bounds));
         }
     }
@@ -810,7 +940,8 @@ fn f32_bounds_pcx_property() {
                     method: Crossover::Pcx { num_parents: 3 },
                     ..Default::default()
                 },
-            ).unwrap();
+            )
+            .unwrap();
             assert_children_in_bounds_f32(&children, &format!("pcx_property bounds={:?}", bounds));
         }
     }

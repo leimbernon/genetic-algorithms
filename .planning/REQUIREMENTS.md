@@ -26,12 +26,12 @@
 
 - [ ] **LS-01**: User can implement an object-safe `ChromosomeLocalSearch<U>` trait and register it with `Ga::with_local_search_operator(Arc<dyn ...>)`; it works with the existing `LocalSearchApplicationStrategy` values
 - [ ] **LS-02**: Operator receives a `LocalSearchContext` (`#[non_exhaustive]`, `new()`) carrying a deterministic per-call RNG, generation, optional deadline, and `ProblemSolving`, with `is_better`/`expired` helpers
-- [ ] **LS-03**: Two seeded runs with a stochastic custom operator produce identical results regardless of thread count (per-call RNG derived from seed, generation and candidate index)
+- [ ] **LS-03**: With a stochastic custom operator, the local-search step produces identical results regardless of thread count for the same seed, generation and input population (per-call RNG derived from seed, generation and candidate index), and two seeded whole runs are identical on one thread. Whole runs on several threads are not covered: crossover and mutation draw from a call-order-dependent RNG
 - [ ] **LS-04**: Lamarckian mode keeps the improved DNA; Baldwinian mode keeps the operator's fitness and restores the original DNA
-- [ ] **LS-05**: Engine does not start new local search calls once the `max_duration_secs` deadline has passed (deadline is `None` on wasm32)
+- [x] **LS-05**: Engine does not start new local search calls once the `max_duration_secs` deadline has passed (deadline is `None` on wasm32)
 - [ ] **LS-06**: The existing `LocalSearch` enum keeps working unchanged in the API via concrete adapters (no blanket impl)
-- [ ] **LS-07**: Local search compares and stores penalised fitness when constraint functions are configured (engine re-applies penalties to the operator's result)
-- [ ] **LS-08**: Local search errors from any path (custom or built-in) stop the run with a `GaError`; the affected individual is restored before returning; the fitness-function `.expect()` becomes a `ConfigurationError`
+- [x] **LS-07**: Local search compares and stores penalised fitness when constraint functions are configured (the fitness function handed to the operator already returns penalised fitness; the engine does not penalise the result again)
+- [x] **LS-08**: Local search errors from any path (custom or built-in) stop the run with a `GaError`; the affected individual is restored before returning; the fitness-function `.expect()` becomes a `ConfigurationError`
 - [ ] **LS-09**: Built-in `HillClimbing` honours `ProblemSolving::Maximization` and `LocalSearchConfiguration.hill_climbing` (fix, recorded in CHANGELOG)
 - [ ] **LS-10**: Module docs for the `local_search` field match the real type; a runnable example shows a custom operator on a `UniqueChromosome`
 
@@ -88,10 +88,10 @@
 | LS-02 | Phase 87 | Pending |
 | LS-03 | Phase 87 | Pending |
 | LS-04 | Phase 87 | Pending |
-| LS-05 | Phase 87 | Pending |
+| LS-05 | Phase 87 | Complete |
 | LS-06 | Phase 87 | Pending |
-| LS-07 | Phase 87 | Pending |
-| LS-08 | Phase 87 | Pending |
+| LS-07 | Phase 87 | Complete |
+| LS-08 | Phase 87 | Complete |
 | LS-09 | Phase 87 | Pending |
 | LS-10 | Phase 87 | Pending |
 | LSS-01 | Phase 88 | Pending |

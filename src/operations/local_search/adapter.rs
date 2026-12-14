@@ -7,11 +7,11 @@
 use super::{HillClimbingConfig, LocalSearch, LocalSearchContext};
 use crate::configuration::LocalSearchConfiguration;
 use crate::error::GaError;
-use crate::traits::{ChromosomeLocalSearch, LinearChromosome, LocalSearchOperator};
-use std::any::TypeId;
-use std::any::Any;
 use crate::operations::narrowing::narrow_keep_finite;
+use crate::traits::{ChromosomeLocalSearch, LinearChromosome, LocalSearchOperator};
 use rand::Rng;
+use std::any::Any;
+use std::any::TypeId;
 
 /// The built-in enum forwards to the context-aware `HillClimbingConfig`
 /// implementation with default parameters. This makes it deterministic
@@ -23,7 +23,12 @@ impl<U: LinearChromosome> ChromosomeLocalSearch<U> for LocalSearch {
         fitness_fn: &(dyn Fn(&[U::Gene]) -> f64 + Sync),
         ctx: &mut LocalSearchContext<'_>,
     ) -> Result<usize, GaError> {
-        <HillClimbingConfig as ChromosomeLocalSearch<U>>::improve(&HillClimbingConfig::default(), individual, fitness_fn, ctx)
+        <HillClimbingConfig as ChromosomeLocalSearch<U>>::improve(
+            &HillClimbingConfig::default(),
+            individual,
+            fitness_fn,
+            ctx,
+        )
     }
 }
 

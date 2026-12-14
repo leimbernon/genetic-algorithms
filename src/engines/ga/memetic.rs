@@ -2,9 +2,11 @@
 
 use super::*;
 use crate::operations::LocalSearchContext;
+use crate::stats::LocalSearchStats;
 use crate::traits::ChromosomeLocalSearch;
+use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(not(target_arch = "wasm32"))]
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Per-step values the engine hands to every candidate.
 #[derive(Clone, Copy)]
@@ -132,6 +134,9 @@ where
 /// original's; a reverted candidate keeps its DNA and fitness. Only then does
 /// Lamarckian mode store the refined clone and Baldwinian mode copy just its
 /// fitness onto the original.
+///
+/// Returns aggregated `LocalSearchStats` with applied, improved, improvements,
+/// best_delta, evaluations, and elapsed time.
 fn refine_offspring<U>(
     offspring: &mut [U],
     candidates: &[usize],
@@ -139,13 +144,15 @@ fn refine_offspring<U>(
     operator: &dyn ChromosomeLocalSearch<U>,
     fitness_fn: &(dyn Fn(&[U::Gene]) -> f64 + Sync),
     step: StepContext,
-) -> Result<(), GaError>
+) -> Result<LocalSearchStats, GaError>
 where
     U: LinearChromosome,
     U::Gene: Debug,
 {
     let source: &[U] = offspring;
-    let refine = |idx: usize| -> (usize, Result<Option<U>, GaError>) {
+    let start = Instant::now();
+
+    let refine = |idx: usize| -> (usize, Result<Option<U>, GaError>, u64, u64, f64) {
         let original = &source[idx];
         let mut individual = original.clone();
         let mut rng =
@@ -157,38 +164,92 @@ where
             step.problem_solving,
         );
         if ctx.expired() {
-            return (idx, Ok(None));
+            return (idx, Ok(None), 0, 0, 0.0);
         }
-        let outcome = operator
-            .improve(&mut individual, fitness_fn, &mut ctx)
-            .map(|_| {
-                debug_assert!(
-                    fitness_is_current(original, &individual, fitness_fn),
-                    "local search operator returned Ok but the stored fitness does not match its DNA; call set_fitness after changing genes (a non-deterministic fitness function also triggers this)"
-                );
-                let reverted = !individual.fitness().is_finite()
-                    || ctx.is_better(original.fitness(), individual.fitness());
-                if reverted {
-                    None
-                } else {
-                    Some(individual)
+
+        // Thread-local evaluation counter using AtomicU64 (Sync-compatible, thread-local so no contention)
+        let evaluations = AtomicU64::new(0);
+        let counting_fn = |dna: &[U::Gene]| {
+            evaluations.fetch_add(1, Ordering::Relaxed);
+            fitness_fn(dna)
+        };
+
+        let original_fitness = original.fitness();
+        let operator_result = operator.improve(&mut individual, &counting_fn, &mut ctx);
+        let operator_improvements = operator_result.as_ref().copied().unwrap_or(0) as u64;
+        let outcome = operator_result.map(|_| {
+            debug_assert!(
+                fitness_is_current(original, &individual, fitness_fn),
+                "local search operator returned Ok but the stored fitness does not match its DNA; call set_fitness after changing genes (a non-deterministic fitness function also triggers this)"
+            );
+            let reverted = !individual.fitness().is_finite()
+                || ctx.is_better(original_fitness, individual.fitness());
+            if reverted {
+                None
+            } else {
+                Some(individual)
+            }
+        });
+
+        // Compute best_delta for this candidate (if improved)
+        let mut best_delta = 0.0f64;
+        if let Ok(Some(ref refined)) = outcome {
+            let delta = match step.problem_solving {
+                ProblemSolving::Minimization | ProblemSolving::FixedFitness => {
+                    original_fitness - refined.fitness() // positive = improvement
                 }
-            });
-        (idx, outcome)
+                ProblemSolving::Maximization => {
+                    refined.fitness() - original_fitness // positive = improvement
+                }
+            };
+            if delta.is_finite() && delta > best_delta {
+                best_delta = delta;
+            }
+        }
+
+        // Use operator's reported improvements count (may be > 1 for multi-step operators)
+        let candidate_improvements = if outcome.as_ref().ok().and_then(|o| o.as_ref()).is_some() {
+            operator_improvements
+        } else {
+            0
+        };
+        (
+            idx,
+            outcome,
+            evaluations.load(Ordering::Relaxed),
+            candidate_improvements,
+            best_delta,
+        )
     };
 
-    #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
-    let results: Vec<(usize, Result<Option<U>, GaError>)> =
-        candidates.par_iter().map(|&idx| refine(idx)).collect();
-    #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
-    let results: Vec<(usize, Result<Option<U>, GaError>)> =
-        candidates.iter().map(|&idx| refine(idx)).collect();
+    // Type alias to reduce complexity
+    type RefineResult<U> = (usize, Result<Option<U>, GaError>, u64, u64, f64);
 
+    #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
+    let results: Vec<RefineResult<U>> = candidates.par_iter().map(|&idx| refine(idx)).collect();
+    #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
+    let results: Vec<RefineResult<U>> = candidates.iter().map(|&idx| refine(idx)).collect();
+
+    // Sequential reduce — deterministic aggregation
+    let mut total_evaluations = 0u64;
+    let mut total_improvements = 0u64;
+    let mut total_improved = 0u64;
+    let mut best_delta = 0.0f64;
     let mut first_error: Option<(usize, GaError)> = None;
     let mut refined: Vec<(usize, U)> = Vec::with_capacity(results.len());
-    for (idx, outcome) in results {
+
+    for (idx, outcome, evals, imps, delta) in results {
+        total_evaluations += evals;
+        total_improvements += imps;
+        if delta > best_delta {
+            best_delta = delta;
+        }
+
         match outcome {
-            Ok(Some(individual)) => refined.push((idx, individual)),
+            Ok(Some(individual)) => {
+                total_improved += 1;
+                refined.push((idx, individual));
+            }
             Ok(None) => {}
             Err(error) => {
                 let earlier = match first_error {
@@ -201,6 +262,7 @@ where
             }
         }
     }
+
     if let Some((_, error)) = first_error {
         return Err(error);
     }
@@ -213,7 +275,17 @@ where
             }
         }
     }
-    Ok(())
+
+    let elapsed = start.elapsed().as_secs_f64() * 1000.0;
+
+    Ok(LocalSearchStats {
+        applied: candidates.len() as u64,
+        improved: total_improved,
+        improvements: total_improvements,
+        best_delta,
+        evaluations: total_evaluations,
+        elapsed,
+    })
 }
 
 impl<U> Ga<U>
@@ -230,18 +302,21 @@ where
     ///
     /// `deadline` is the instant after which no operator call starts; candidates
     /// not yet processed then stay as they were.
+    ///
+    /// Returns `LocalSearchStats` with aggregated metrics, or a zeroed struct
+    /// when local search is disabled or no candidates were selected.
     pub(crate) fn local_search_step(
         &self,
         offspring: &mut [U],
         generation: usize,
         age: usize,
         deadline: Option<Instant>,
-    ) -> Result<(), GaError> {
+    ) -> Result<LocalSearchStats, GaError> {
         let Some(ls_config) = self.configuration.local_search_configuration.as_ref() else {
-            return Ok(());
+            return Ok(LocalSearchStats::default());
         };
         if offspring.is_empty() {
-            return Ok(());
+            return Ok(LocalSearchStats::default());
         }
         let operator = match self.local_search_operator.as_deref() {
             Some(custom) => custom,
@@ -254,6 +329,10 @@ where
             generation,
             problem_solving,
         );
+        // If no candidates selected (e.g., EveryNGenerations off-cycle), return zeroed stats.
+        if candidates.is_empty() {
+            return Ok(LocalSearchStats::default());
+        }
         // The operator gets the uncached function: a cache would serialise the
         // operators on its mutex.
         let raw_fitness_fn = self

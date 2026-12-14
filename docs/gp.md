@@ -22,17 +22,26 @@ Genetic Programming (GP) evolves tree-structured programs (expression trees) rat
 ## Quick Start
 
 ```rust
-use genetic_algorithms::gp::{GpConfiguration, GpGa, GpMutation, MathNode, Node};
+use genetic_algorithms::gp::{GpConfiguration, GpGa, GpMutation, MathNode, MathNode32, Node, sanitize_f32_fitness};
 
-// Define the fitness function (symbolic regression example).
-// This function will receive the root node of each tree.
-let fitness_fn = |tree: &Node<MathNode>| -> f64 {
-    // Evaluate the tree on training data and return the error.
+// Define the fitness function (symbolic regression example with f64 MathNode).
+let fitness_fn_f64 = |tree: &Node<MathNode>| -> f64 {
     let training_data: Vec<(f64, f64)> = vec![(1.0, 2.0), (2.0, 4.0), (3.0, 6.0)];
     training_data.iter().map(|(x, y)| {
-        let predicted = Node::<MathNode>::eval_with_vars(tree, &[*x]);
+        let predicted = tree.eval_with_vars(&[*x]);
         (predicted - y).powi(2)
     }).sum::<f64>() / training_data.len() as f64
+};
+
+// Or use f32 MathNode32 for performance-critical applications:
+let fitness_fn_f32 = |tree: &Node<MathNode32>| -> f64 {
+    let training_data: Vec<(f32, f32)> = vec![(1.0_f32, 2.0_f32), (2.0_f32, 4.0_f32), (3.0_f32, 6.0_f32)];
+    let mse: f32 = training_data.iter().map(|(x, y)| {
+        let predicted = tree.eval_with_vars(&[*x]);
+        (predicted - y).powi(2)
+    }).sum::<f32>() / training_data.len() as f32;
+    // Sanitize f32 NaN/inf before returning f64 to engine
+    sanitize_f32_fitness(mse as f64, false)
 };
 
 let config = GpConfiguration::new()
@@ -46,8 +55,8 @@ let config = GpConfiguration::new()
         (GpMutation::PointMutation { p_per_node: 0.05 }, 0.1),
     ]);
 
-// GpGa::with_ramped_half_and_half uses the standard initializer.
-let mut engine = GpGa::<MathNode>::with_ramped_half_and_half(config, fitness_fn);
+// GpGa::with_ramped_half_and_half works with MathNode, MathNode32, BoolNode, or any GpNode impl.
+let mut engine = GpGa::<MathNode>::with_ramped_half_and_half(config, fitness_fn_f64);
 let result = engine.run().unwrap();
 
 println!("Best fitness: {:.6}", result.best_fitness);
@@ -122,7 +131,7 @@ pub enum Node<N: GpNode> {
 Key methods:
 - `node.depth() -> usize` — maximum depth from root to any leaf.
 - `node.node_count() -> usize` — total number of nodes.
-- `Node::<N>::eval_with_vars(node, &[x0, x1, ...]) -> f64` — evaluates the tree with variable injection (for `MathNode::Var(i)` and `BoolNode` variable support).
+- `Node::<MathNode>::eval_with_vars(&[f64]) -> f64` and `Node::<MathNode32>::eval_with_vars(&[f32]) -> f32` — evaluates the tree with variable injection (for `Var(i)` terminals).
 
 ### `GpChromosome<N>`
 
@@ -178,6 +187,50 @@ use genetic_algorithms::gp::{MathNode, Node};
 let vars = [3.0_f64, 4.0_f64];
 let result = Node::<MathNode>::eval_with_vars(&tree, &vars);
 ```
+
+### `MathNode32` — Symbolic Regression (f32)
+
+For evolving mathematical expressions over real-valued inputs using f32 precision.
+Suitable when f32 performance or memory is preferred over f64.
+
+| Variant | Arity | Operation |
+|---------|-------|-----------|
+| `Add` | 2 | `args[0] + args[1]` |
+| `Sub` | 2 | `args[0] - args[1]` |
+| `Mul` | 2 | `args[0] * args[1]` |
+| `ProtectedDiv` | 2 | `args[0] / args[1]` (returns 1.0 when `|args[1]| < 1e-6`) |
+| `Const(f32)` | 0 | Ephemeral random constant (ERC) — value sampled from `[-1, 1]` during init |
+| `Var(usize)` | 0 | Variable placeholder — injected by `eval_with_vars` |
+
+**Variable injection:**
+
+```rust
+use genetic_algorithms::gp::{MathNode32, Node};
+
+// Evaluate (add x0 (mul x1 2.0)) with x0=3.0, x1=4.0.
+// eval_with_vars replaces Var(i) with vars[i] automatically.
+let vars = [3.0_f32, 4.0_f32];
+let result = Node::<MathNode32>::eval_with_vars(&tree, &vars);
+```
+
+**Fitness sanitization:**
+
+When f32 evaluation overflows to `inf` or `NaN` (e.g., from large multiplications or divisions by very small numbers), use `sanitize_f32_fitness(fitness, is_maximization)` in your fitness function before returning `f64` to the engine. For minimization use `false`, for maximization use `true`.
+
+```rust
+use genetic_algorithms::gp::{MathNode32, Node, sanitize_f32_fitness};
+
+let fitness_fn = |tree: &Node<MathNode32>| -> f64 {
+    let mse: f32 = /* compute MSE using tree.eval_with_vars(...) */ 0.0_f32;
+    // Convert to f64 and sanitize: replace NaN/inf with worst finite value
+    sanitize_f32_fitness(mse as f64, false) // false = minimization
+};
+```
+
+**Precision note:**
+
+f32 GP uses ~1e-4 relative tolerance (`F32_TOL`) for convergence checks.
+`ProtectedDiv` threshold is `1e-6` (vs `1e-10` for f64 `MathNode`).
 
 ### `BoolNode` — Classification Trees
 

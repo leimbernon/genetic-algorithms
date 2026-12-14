@@ -17,7 +17,6 @@
 //! `std::sync::Mutex`. It compiles for `wasm32-unknown-unknown`.
 
 use rand::Rng;
-use std::f64;
 
 /// Strategy variant for adaptive operator selection.
 ///

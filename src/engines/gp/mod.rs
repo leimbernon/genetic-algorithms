@@ -23,6 +23,7 @@ pub mod init;
 pub mod mutation;
 pub mod node;
 pub mod primitives;
+pub mod primitives_f32;
 
 pub use chromosome::{GpChromosome, GpGene, TreeChromosome};
 pub use configuration::GpConfiguration;
@@ -32,3 +33,4 @@ pub use init::ramped_half_and_half;
 pub use mutation::GpMutation;
 pub use node::{GpNode, Node};
 pub use primitives::{BoolNode, MathNode};
+pub use primitives_f32::{sanitize_f32_fitness, MathNode32};

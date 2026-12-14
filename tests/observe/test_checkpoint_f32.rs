@@ -9,18 +9,17 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
 
+use genetic_algorithms::checkpoint::{load_checkpoint, save_checkpoint, Checkpoint};
 use genetic_algorithms::chromosomes::Range as RangeChromosome;
-use genetic_algorithms::checkpoint::{Checkpoint, load_checkpoint, save_checkpoint};
 use genetic_algorithms::configuration::ProblemSolving;
 use genetic_algorithms::ga::Ga;
 use genetic_algorithms::genotypes::Range as RangeGene;
 use genetic_algorithms::initializers::range_random_initialization;
 use genetic_algorithms::operations::{Crossover, GaussianParams, Mutation, Selection, Survivor};
 use genetic_algorithms::traits::{
-    ConfigurationT, SelectionConfig, CrossoverConfig,
-    MutationConfig, StoppingConfig
+    ConfigurationT, CrossoverConfig, MutationConfig, SelectionConfig, StoppingConfig,
 };
-use genetic_algorithms::{ChromosomeLength, error::GaError};
+use genetic_algorithms::{error::GaError, ChromosomeLength};
 use serde_json::Value as JsonValue;
 
 /// Build an f32 GA with the same configuration as the tracer test.
@@ -94,10 +93,20 @@ fn f32_checkpoint_round_trip_bitwise() {
     );
 
     // Every gene value bit-identical, ranges equal, ordering preserved
-    for (i, (loaded_c, saved_c)) in loaded.population.chromosomes.iter().zip(population.chromosomes.iter()).enumerate() {
+    for (i, (loaded_c, saved_c)) in loaded
+        .population
+        .chromosomes
+        .iter()
+        .zip(population.chromosomes.iter())
+        .enumerate()
+    {
         let loaded_genes = &loaded_c.dna;
         let saved_genes = &saved_c.dna;
-        assert_eq!(loaded_genes.len(), saved_genes.len(), "chromosome {i} gene count mismatch");
+        assert_eq!(
+            loaded_genes.len(),
+            saved_genes.len(),
+            "chromosome {i} gene count mismatch"
+        );
         for (j, (loaded_g, saved_g)) in loaded_genes.iter().zip(saved_genes.iter()).enumerate() {
             assert_eq!(
                 loaded_g.value.to_bits(),
@@ -118,7 +127,11 @@ fn f32_checkpoint_round_trip_bitwise() {
     assert_eq!(loaded.generation, 30, "generation mismatch");
 
     // Stats length matches
-    assert_eq!(loaded.stats.len(), ga.stats().len(), "stats length mismatch");
+    assert_eq!(
+        loaded.stats.len(),
+        ga.stats().len(),
+        "stats length mismatch"
+    );
 
     // Clean up
     let _ = std::fs::remove_file(&path);
@@ -163,7 +176,13 @@ fn f32_checkpoint_resume_continues() {
         for g in &c.dna {
             assert!(g.value.is_finite(), "resumed gene not finite: {}", g.value);
             if let Some(&(lo, hi)) = g.ranges.first() {
-                assert!(g.value >= lo && g.value <= hi, "resumed gene out of bounds: {} not in [{}, {}]", g.value, lo, hi);
+                assert!(
+                    g.value >= lo && g.value <= hi,
+                    "resumed gene out of bounds: {} not in [{}, {}]",
+                    g.value,
+                    lo,
+                    hi
+                );
             }
         }
     }
@@ -208,7 +227,8 @@ fn f32_checkpoint_null_gene_value_is_rejected() {
     }
 
     // Write corrupted JSON back
-    std::fs::write(&path, serde_json::to_string_pretty(&json).unwrap()).expect("write corrupted checkpoint");
+    std::fs::write(&path, serde_json::to_string_pretty(&json).unwrap())
+        .expect("write corrupted checkpoint");
 
     // 3. Attempt to load - should fail with GaError::CheckpointError
     let result: Result<Checkpoint<RangeChromosome<f32>>, GaError> = load_checkpoint(&path);

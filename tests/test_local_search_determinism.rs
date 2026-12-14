@@ -16,6 +16,8 @@
 //! one test function is the only race-free layout; do not fold this file into an
 //! aggregator such as `tests/test_engines.rs`.
 
+#![allow(unused_imports)]
+
 use genetic_algorithms::chromosomes::Range as RangeChromosome;
 use genetic_algorithms::configuration::ProblemSolving;
 use genetic_algorithms::error::GaError;
@@ -122,24 +124,39 @@ fn bits_for_ga(mut ga: Ga<Chrom>) -> Vec<u64> {
             .build()
             .expect("one-thread pool");
         let pop = pool.install(|| ga.run().expect("GA run should succeed"));
-        pop.chromosomes.iter().flat_map(|c| {
-            let mut v = c.dna().iter().map(|g| g.value().to_bits()).collect::<Vec<_>>();
-            v.push(c.fitness().to_bits());
-            v
-        }).collect()
+        pop.chromosomes
+            .iter()
+            .flat_map(|c| {
+                let mut v = c
+                    .dna()
+                    .iter()
+                    .map(|g| g.value().to_bits())
+                    .collect::<Vec<_>>();
+                v.push(c.fitness().to_bits());
+                v
+            })
+            .collect()
     }
     #[cfg(not(feature = "parallel"))]
     {
         let pop = ga.run().expect("GA run should succeed");
-        pop.chromosomes.iter().flat_map(|c| {
-            let mut v = c.dna().iter().map(|g| g.value().to_bits()).collect::<Vec<_>>();
-            v.push(c.fitness().to_bits());
-            v
-        }).collect()
+        pop.chromosomes
+            .iter()
+            .flat_map(|c| {
+                let mut v = c
+                    .dna()
+                    .iter()
+                    .map(|g| g.value().to_bits())
+                    .collect::<Vec<_>>();
+                v.push(c.fitness().to_bits());
+                v
+            })
+            .collect()
     }
 }
 
 #[test]
+#[allow(unused_imports)]
 fn seeded_runs_are_identical_on_one_thread() {
     // Test 1: same seed on one thread gives bit-identical final populations
     let first = run_on_one_thread(42);
@@ -171,7 +188,8 @@ fn seeded_runs_are_identical_on_one_thread() {
         .with_local_search(genetic_algorithms::operations::LocalSearch::HillClimbing)
         .with_local_search_configuration(
             genetic_algorithms::configuration::LocalSearchConfiguration {
-                application_strategy: genetic_algorithms::operations::LocalSearchApplicationStrategy::AllOffspring,
+                application_strategy:
+                    genetic_algorithms::operations::LocalSearchApplicationStrategy::AllOffspring,
                 mode: genetic_algorithms::operations::LocalSearchMode::Lamarckian,
                 method: genetic_algorithms::operations::LocalSearch::HillClimbing,
                 hill_climbing: genetic_algorithms::operations::HillClimbingConfig {
@@ -206,5 +224,8 @@ fn seeded_runs_are_identical_on_one_thread() {
 
     let bits_none = bits_for_ga(ga_none);
 
-    assert_eq!(bits0, bits_none, "max_iterations: 0 must be bit-identical to no local search");
+    assert_eq!(
+        bits0, bits_none,
+        "max_iterations: 0 must be bit-identical to no local search"
+    );
 }

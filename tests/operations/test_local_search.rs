@@ -443,7 +443,9 @@ fn negated_sphere_fitness(dna: &[genetic_algorithms::genotypes::Range<f64>]) -> 
 }
 
 fn sphere_fitness_f32(dna: &[genetic_algorithms::genotypes::Range<f32>]) -> f64 {
-    dna.iter().map(|g| (g.value() as f64) * (g.value() as f64)).sum()
+    dna.iter()
+        .map(|g| (g.value() as f64) * (g.value() as f64))
+        .sum()
 }
 
 fn negated_sphere_fitness_f32(dna: &[genetic_algorithms::genotypes::Range<f32>]) -> f64 {
@@ -467,9 +469,14 @@ fn hill_climbing_improves_in_both_directions() {
     };
     let mut r = genetic_algorithms::rng::make_rng();
     let mut ctx = LocalSearchContext::new(&mut r, 0, None, ProblemSolving::Minimization);
-    let improvements = config.improve(&mut chromo, &sphere_fitness, &mut ctx).unwrap();
+    let improvements = config
+        .improve(&mut chromo, &sphere_fitness, &mut ctx)
+        .unwrap();
     assert!(improvements > 0, "expected improvements in minimization");
-    assert!(chromo.fitness() < start_fitness, "fitness should decrease (minimization)");
+    assert!(
+        chromo.fitness() < start_fitness,
+        "fitness should decrease (minimization)"
+    );
 
     // Maximization with f64 (negated sphere)
     let genes: Vec<genetic_algorithms::genotypes::Range<f64>> = (0..4)
@@ -482,9 +489,14 @@ fn hill_climbing_improves_in_both_directions() {
 
     let mut r = genetic_algorithms::rng::make_rng();
     let mut ctx = LocalSearchContext::new(&mut r, 0, None, ProblemSolving::Maximization);
-    let improvements = config.improve(&mut chromo, &negated_sphere_fitness, &mut ctx).unwrap();
+    let improvements = config
+        .improve(&mut chromo, &negated_sphere_fitness, &mut ctx)
+        .unwrap();
     assert!(improvements > 0, "expected improvements in maximization");
-    assert!(chromo.fitness() > start_fitness, "fitness should increase (maximization)");
+    assert!(
+        chromo.fitness() > start_fitness,
+        "fitness should increase (maximization)"
+    );
 
     // Minimization with f32
     let genes: Vec<genetic_algorithms::genotypes::Range<f32>> = (0..4)
@@ -497,9 +509,17 @@ fn hill_climbing_improves_in_both_directions() {
 
     let mut r = genetic_algorithms::rng::make_rng();
     let mut ctx = LocalSearchContext::new(&mut r, 0, None, ProblemSolving::Minimization);
-    let improvements = config.improve(&mut chromo, &sphere_fitness_f32, &mut ctx).unwrap();
-    assert!(improvements > 0, "expected improvements in f32 minimization");
-    assert!(chromo.fitness() < start_fitness, "fitness should decrease (f32 minimization)");
+    let improvements = config
+        .improve(&mut chromo, &sphere_fitness_f32, &mut ctx)
+        .unwrap();
+    assert!(
+        improvements > 0,
+        "expected improvements in f32 minimization"
+    );
+    assert!(
+        chromo.fitness() < start_fitness,
+        "fitness should decrease (f32 minimization)"
+    );
 
     // Maximization with f32 (negated sphere)
     let genes: Vec<genetic_algorithms::genotypes::Range<f32>> = (0..4)
@@ -512,9 +532,17 @@ fn hill_climbing_improves_in_both_directions() {
 
     let mut r = genetic_algorithms::rng::make_rng();
     let mut ctx = LocalSearchContext::new(&mut r, 0, None, ProblemSolving::Maximization);
-    let improvements = config.improve(&mut chromo, &negated_sphere_fitness_f32, &mut ctx).unwrap();
-    assert!(improvements > 0, "expected improvements in f32 maximization");
-    assert!(chromo.fitness() > start_fitness, "fitness should increase (f32 maximization)");
+    let improvements = config
+        .improve(&mut chromo, &negated_sphere_fitness_f32, &mut ctx)
+        .unwrap();
+    assert!(
+        improvements > 0,
+        "expected improvements in f32 maximization"
+    );
+    assert!(
+        chromo.fitness() > start_fitness,
+        "fitness should increase (f32 maximization)"
+    );
 }
 
 #[test]
@@ -533,13 +561,23 @@ fn hill_climbing_f32_stays_finite_and_in_bounds() {
     };
     let mut r = genetic_algorithms::rng::make_rng();
     let mut ctx = LocalSearchContext::new(&mut r, 0, None, ProblemSolving::Minimization);
-    let improvements = config.improve(&mut chromo, &sphere_fitness_f32, &mut ctx).unwrap();
+    let improvements = config
+        .improve(&mut chromo, &sphere_fitness_f32, &mut ctx)
+        .unwrap();
     assert!(improvements > 0, "expected improvements");
 
     // All genes stay finite and in bounds
     for gene in chromo.dna() {
-        assert!(gene.value().is_finite(), "gene value is not finite: {}", gene.value());
-        assert!(gene.value() >= -1.0 && gene.value() <= 1.0, "gene out of bounds: {}", gene.value());
+        assert!(
+            gene.value().is_finite(),
+            "gene value is not finite: {}",
+            gene.value()
+        );
+        assert!(
+            gene.value() >= -1.0 && gene.value() <= 1.0,
+            "gene out of bounds: {}",
+            gene.value()
+        );
     }
 
     // Huge step_size on gene without ranges
@@ -556,19 +594,25 @@ fn hill_climbing_f32_stays_finite_and_in_bounds() {
     };
     let mut r = genetic_algorithms::rng::make_rng();
     let mut ctx = LocalSearchContext::new(&mut r, 0, None, ProblemSolving::Minimization);
-    let _improvements = config.improve(&mut chromo, &sphere_fitness_f32, &mut ctx).unwrap();
+    let _improvements = config
+        .improve(&mut chromo, &sphere_fitness_f32, &mut ctx)
+        .unwrap();
 
     // All genes stay finite (no bounds to check)
     for gene in chromo.dna() {
-        assert!(gene.value().is_finite(), "gene value is not finite: {}", gene.value());
+        assert!(
+            gene.value().is_finite(),
+            "gene value is not finite: {}",
+            gene.value()
+        );
     }
 }
 
 #[test]
 fn hill_climbing_rejects_other_types() {
     use genetic_algorithms::chromosomes::Binary as BinaryChromosome;
-    use genetic_algorithms::genotypes::Binary as BinaryGene;
     use genetic_algorithms::chromosomes::MultiRangeChromosome;
+    use genetic_algorithms::genotypes::Binary as BinaryGene;
 
     let config = HillClimbingConfig::default();
 
@@ -580,8 +624,16 @@ fn hill_climbing_rejects_other_types() {
     assert!(result.is_err());
     match result {
         Err(GaError::LocalSearchError(msg)) => {
-            assert!(msg.contains("HillClimbing"), "error should mention HillClimbing: {}", msg);
-            assert!(msg.contains("Binary"), "error should mention the type: {}", msg);
+            assert!(
+                msg.contains("HillClimbing"),
+                "error should mention HillClimbing: {}",
+                msg
+            );
+            assert!(
+                msg.contains("Binary"),
+                "error should mention the type: {}",
+                msg
+            );
         }
         _ => panic!("expected LocalSearchError for Binary"),
     }
@@ -590,12 +642,24 @@ fn hill_climbing_rejects_other_types() {
     let mut chromo = genetic_algorithms::chromosomes::Range::<i32>::new();
     let mut r = genetic_algorithms::rng::make_rng();
     let mut ctx = LocalSearchContext::new(&mut r, 0, None, ProblemSolving::Minimization);
-    let result = config.improve(&mut chromo, &|_: &[genetic_algorithms::genotypes::Range<i32>]| 0.0, &mut ctx);
+    let result = config.improve(
+        &mut chromo,
+        &|_: &[genetic_algorithms::genotypes::Range<i32>]| 0.0,
+        &mut ctx,
+    );
     assert!(result.is_err());
     match result {
         Err(GaError::LocalSearchError(msg)) => {
-            assert!(msg.contains("HillClimbing"), "error should mention HillClimbing: {}", msg);
-            assert!(msg.contains("Range<i32>") || msg.contains("Range < i32 >"), "error should mention the type: {}", msg);
+            assert!(
+                msg.contains("HillClimbing"),
+                "error should mention HillClimbing: {}",
+                msg
+            );
+            assert!(
+                msg.contains("Range<i32>") || msg.contains("Range < i32 >"),
+                "error should mention the type: {}",
+                msg
+            );
         }
         _ => panic!("expected LocalSearchError for Range<i32>"),
     }
@@ -604,12 +668,24 @@ fn hill_climbing_rejects_other_types() {
     let mut chromo = MultiRangeChromosome::<f64>::new();
     let mut r = genetic_algorithms::rng::make_rng();
     let mut ctx = LocalSearchContext::new(&mut r, 0, None, ProblemSolving::Minimization);
-    let result = config.improve(&mut chromo, &|_: &[genetic_algorithms::genotypes::MultiRangeGenotype<f64>]| 0.0, &mut ctx);
+    let result = config.improve(
+        &mut chromo,
+        &|_: &[genetic_algorithms::genotypes::MultiRangeGenotype<f64>]| 0.0,
+        &mut ctx,
+    );
     assert!(result.is_err());
     match result {
         Err(GaError::LocalSearchError(msg)) => {
-            assert!(msg.contains("HillClimbing"), "error should mention HillClimbing: {}", msg);
-            assert!(msg.contains("MultiRange"), "error should mention the type: {}", msg);
+            assert!(
+                msg.contains("HillClimbing"),
+                "error should mention HillClimbing: {}",
+                msg
+            );
+            assert!(
+                msg.contains("MultiRange"),
+                "error should mention the type: {}",
+                msg
+            );
         }
         _ => panic!("expected LocalSearchError for MultiRangeChromosome<f64>"),
     }
@@ -645,7 +721,11 @@ fn hill_climbing_edge_inputs() {
     let result = config.improve(&mut chromo, &sphere_fitness, &mut ctx);
     assert!(result.is_ok());
     assert_eq!(result.unwrap(), 0);
-    assert_eq!(chromo.fitness(), start_fitness, "fitness unchanged with 0 iterations");
+    assert_eq!(
+        chromo.fitness(),
+        start_fitness,
+        "fitness unchanged with 0 iterations"
+    );
 
     // NaN step_size
     let genes: Vec<genetic_algorithms::genotypes::Range<f64>> = (0..3)
@@ -665,7 +745,11 @@ fn hill_climbing_edge_inputs() {
     let result = config.improve(&mut chromo, &sphere_fitness, &mut ctx);
     assert!(result.is_ok());
     assert_eq!(result.unwrap(), 0);
-    assert_eq!(chromo.fitness(), start_fitness, "fitness unchanged with NaN step_size");
+    assert_eq!(
+        chromo.fitness(),
+        start_fitness,
+        "fitness unchanged with NaN step_size"
+    );
 
     // Inverted range (lower > upper) should not panic
     let genes: Vec<genetic_algorithms::genotypes::Range<f64>> = (0..1)
@@ -732,8 +816,11 @@ fn hill_climbing_identical_on_1_and_4_threads() {
         individuals_1
             .into_iter()
             .map(|(mut chromo, mut rng)| {
-                let mut ctx = LocalSearchContext::new(&mut rng, 3, None, ProblemSolving::Minimization);
-                config.improve(&mut chromo, &sphere_fitness, &mut ctx).unwrap();
+                let mut ctx =
+                    LocalSearchContext::new(&mut rng, 3, None, ProblemSolving::Minimization);
+                config
+                    .improve(&mut chromo, &sphere_fitness, &mut ctx)
+                    .unwrap();
                 (chromo.dna().to_vec(), chromo.fitness())
             })
             .collect()
@@ -745,8 +832,11 @@ fn hill_climbing_identical_on_1_and_4_threads() {
         individuals_4
             .into_par_iter()
             .map(|(mut chromo, mut rng)| {
-                let mut ctx = LocalSearchContext::new(&mut rng, 3, None, ProblemSolving::Minimization);
-                config.improve(&mut chromo, &sphere_fitness, &mut ctx).unwrap();
+                let mut ctx =
+                    LocalSearchContext::new(&mut rng, 3, None, ProblemSolving::Minimization);
+                config
+                    .improve(&mut chromo, &sphere_fitness, &mut ctx)
+                    .unwrap();
                 (chromo.dna().to_vec(), chromo.fitness())
             })
             .collect()
@@ -793,10 +883,15 @@ fn hill_climbing_identical_on_1_and_4_threads() {
         individuals_1
             .into_iter()
             .map(|(mut chromo, mut rng)| {
-                let mut ctx = LocalSearchContext::new(&mut rng, 3, None, ProblemSolving::Minimization);
+                let mut ctx =
+                    LocalSearchContext::new(&mut rng, 3, None, ProblemSolving::Minimization);
                 <LocalSearch as genetic_algorithms::traits::ChromosomeLocalSearch<_>>::improve(
-                    &config_enum, &mut chromo, &sphere_fitness, &mut ctx
-                ).unwrap();
+                    &config_enum,
+                    &mut chromo,
+                    &sphere_fitness,
+                    &mut ctx,
+                )
+                .unwrap();
                 (chromo.dna().to_vec(), chromo.fitness())
             })
             .collect()
@@ -807,10 +902,15 @@ fn hill_climbing_identical_on_1_and_4_threads() {
         individuals_4
             .into_par_iter()
             .map(|(mut chromo, mut rng)| {
-                let mut ctx = LocalSearchContext::new(&mut rng, 3, None, ProblemSolving::Minimization);
+                let mut ctx =
+                    LocalSearchContext::new(&mut rng, 3, None, ProblemSolving::Minimization);
                 <LocalSearch as genetic_algorithms::traits::ChromosomeLocalSearch<_>>::improve(
-                    &config_enum, &mut chromo, &sphere_fitness, &mut ctx
-                ).unwrap();
+                    &config_enum,
+                    &mut chromo,
+                    &sphere_fitness,
+                    &mut ctx,
+                )
+                .unwrap();
                 (chromo.dna().to_vec(), chromo.fitness())
             })
             .collect()
@@ -843,10 +943,19 @@ fn hill_climbing_stops_at_deadline() {
 
     // Deadline already reached
     let mut r = genetic_algorithms::rng::make_rng();
-    let mut ctx = LocalSearchContext::new(&mut r, 0, Some(Instant::now() - Duration::from_secs(1)), ProblemSolving::Minimization);
+    let mut ctx = LocalSearchContext::new(
+        &mut r,
+        0,
+        Some(Instant::now() - Duration::from_secs(1)),
+        ProblemSolving::Minimization,
+    );
     let result = config.improve(&mut chromo, &sphere_fitness, &mut ctx);
     assert!(result.is_ok());
-    assert_eq!(result.unwrap(), 0, "no iterations should run when deadline already passed");
+    assert_eq!(
+        result.unwrap(),
+        0,
+        "no iterations should run when deadline already passed"
+    );
 
     // Verify fitness function was not called (by checking fitness unchanged)
     // We can't directly verify this without a mock, but we verified the iteration count is 0

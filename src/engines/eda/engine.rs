@@ -382,7 +382,7 @@ impl<U: LinearChromosome + Clone> EdaEngine<U> {
                     .par_iter()
                     .map(|ind| fitness_fn(ind.dna()))
                     .collect();
-                for (ind, f) in new_pop.iter_mut().zip(fitnesses.into_iter()) {
+                for (ind, f) in new_pop.iter_mut().zip(fitnesses) {
                     ind.set_fitness(f);
                 }
             }
@@ -748,7 +748,7 @@ where
                     .par_iter()
                     .map(|ind| fitness_fn(ind.dna()))
                     .collect();
-                for (ind, f) in new_pop.iter_mut().zip(fitnesses.into_iter()) {
+                for (ind, f) in new_pop.iter_mut().zip(fitnesses) {
                     ind.set_fitness(f);
                 }
             }

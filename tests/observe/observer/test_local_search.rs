@@ -3,15 +3,15 @@
 //! Verifies that the hook fires correctly, fans out through `CompositeObserver`,
 //! and is implemented by all four built-in observers.
 
-use std::sync::{Arc, Mutex};
+use genetic_algorithms::chromosomes::Binary;
+use genetic_algorithms::ga::TerminationCause;
 use genetic_algorithms::observer::{
     CompositeObserver, ExtensionEvent, GaObserver, IslandGaObserver, LogObserver, NoopObserver,
     Nsga2Observer,
 };
 use genetic_algorithms::stats::{GenerationStats, LocalSearchStats};
 use genetic_algorithms::traits::ChromosomeT;
-use genetic_algorithms::chromosomes::Binary;
-use genetic_algorithms::ga::TerminationCause;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Custom observer that records `on_local_search` calls for verification.

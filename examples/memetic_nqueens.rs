@@ -66,8 +66,8 @@ use genetic_algorithms::operations::{
 };
 use genetic_algorithms::rng;
 use genetic_algorithms::traits::{
-    ChromosomeLocalSearch, ChromosomeT, ConfigurationT, CrossoverConfig, ElitismConfig, LinearChromosome,
-    LocalSearchConfig, MutationConfig, SelectionConfig, StoppingConfig,
+    ChromosomeLocalSearch, ChromosomeT, ConfigurationT, CrossoverConfig, ElitismConfig,
+    LinearChromosome, LocalSearchConfig, MutationConfig, SelectionConfig, StoppingConfig,
 };
 use rand::Rng;
 use std::sync::Arc;
@@ -247,8 +247,14 @@ fn main() {
     // Pre-set seed for initialization function (runs before ga.run()).
     rng::set_seed(Some(SEED));
 
-    println!("=== N-Queens: Plain GA vs Memetic GA (board={}) ===", BOARD_SIZE);
-    println!("Population: {}, Generations: {}, Seed: {}", POPULATION_SIZE, MAX_GENERATIONS, SEED);
+    println!(
+        "=== N-Queens: Plain GA vs Memetic GA (board={}) ===",
+        BOARD_SIZE
+    );
+    println!(
+        "Population: {}, Generations: {}, Seed: {}",
+        POPULATION_SIZE, MAX_GENERATIONS, SEED
+    );
 
     let plain_best = run_ga(false);
     println!("Plain GA best:   {} conflicts", plain_best as i32);

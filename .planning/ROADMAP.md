@@ -344,11 +344,11 @@ Plans:
   - `GenerationStats` gains `Default` and `#[serde(default)] local_search`; update the 4 in-repo struct literals. Add a v3.0.0-checkpoint load test and CHANGELOG/MIGRATION notes (follows the `cache_hits` precedent).
   - Measure `best_delta` before a Baldwinian restore; pin its sign with tests under both directions and both Lamarckian/Baldwinian modes.
   - Update every observer fan-out (Composite, Log, Tracing, Metrics) — a missed forward is the classic silent bug. Benchmark with and without local search to confirm zero overhead.
-**Plans**: 2/4 plans executed
+**Plans**: 4/4 plans executed
 
 Plans:
 **Wave 1**
-- [ ] 88-01-PLAN.md — Tracer: LocalSearchStats struct + GenerationStats extension + Default derives + 4 struct literal updates (wave 1)
+- [x] 88-01-PLAN.md — Tracer: LocalSearchStats struct + GenerationStats extension + Default derives + 4 struct literal updates (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [x] 88-02-PLAN.md — refine_offspring stats collection with evaluation counting wrapper + best_delta sign logic + local_search_step return type (wave 2)
@@ -357,7 +357,7 @@ Plans:
 - [x] 88-03-PLAN.md — GaObserver::on_local_search hook + CompositeObserver fan-out + Log/Tracing/MetricsObserver implementations (wave 3)
 
 **Wave 4** *(blocked on Wave 2 + Wave 3 completion)*
-- [ ] 88-04-PLAN.md — Generation loop integration (both loops) + hook firing (applied > 0) + checkpoint compat + CHANGELOG/MIGRATION (wave 4)
+- [x] 88-04-PLAN.md — Generation loop integration (both loops) + hook firing (applied > 0) + checkpoint compat + CHANGELOG/MIGRATION (wave 4)
 
 ### Phase 89: Permutation Local Search & TSP Memetic Example
 **Goal**: Users can improve `UniqueChromosome` permutations with built-in hill climbing and simulated annealing inside a memetic GA, and see it beat a plain GA on a TSP example.
@@ -378,7 +378,25 @@ Plans:
   - Poll `ctx.expired()` inside loops and cap neighbourhood size. Retry-loop TSP test (up to 10 attempts) to avoid flakiness; wire all new test files into their harness.
   - Deliverables outside `src/`: `[[bench]] local_search` (`harness = false`, divan), `[[example]]` entry with `required-features = ["logging"]`, `docs/memetic.md` rewrite.
   - Verifying this phase closes #296 and #153.
-**Plans**: TBD
+**Plans**: 7 plans
+
+Plans:
+**Wave 1**
+- [ ] 89-01-PLAN.md — Tracer: neighbourhood helpers + `PermutationHillClimbing` (Swap/Insertion/TwoOpt/Mixed, First/BestImprovement) end-to-end in a memetic Ga; `requires_permutation`; property/determinism tests (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 89-02-PLAN.md — `SimulatedAnnealing` (calibrated T0, budget-derived cooling, best-so-far) + guarantees tests (wave 2)
+- [ ] 89-03-PLAN.md — Context penalties flag + delta counter, `LocalSearchStats.delta_evaluations`, observers, Phase 88 defect fixes (strict `improved`, wasm-safe timing) (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 89-04-PLAN.md — `MoveDelta` hook + `with_delta` on both operators, penalty bypass, final re-evaluation, counting (wave 3)
+- [ ] 89-05-PLAN.md — `LocalSearch` enum variants + `build()` permutation guard (`is_permutation_encoding`, opted-in custom operators) (wave 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 89-06-PLAN.md — TSP memetic-vs-plain test (10-retry), divan `local_search` bench, SA/HC parameter sweep for defaults (wave 4)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 89-07-PLAN.md — `tsp_local_search` example, `docs/memetic.md` rewrite, README/CHANGELOG, full phase gate (wave 5)
 
 ## Progress
 
@@ -390,7 +408,7 @@ Phases execute in numeric order (85 → 86 → 87 → 88 → 89); the f32 track 
 | 85. f32 for Real-Valued Operators & Engines | 1/5 | In Progress | - |
 | 86. GP with f32 Terminals | 0/TBD | Not started | - |
 | 87. Pluggable Local Search Foundation | 7/7 | Complete | 2026-12-11 |
-| 88. Local Search Statistics & Observer | 2/4 | In Progress | - |
-| 89. Permutation Local Search & TSP Memetic Example | 0/TBD | Not started | - |
+| 88. Local Search Statistics & Observer | 4/4 | In Progress | - |
+| 89. Permutation Local Search & TSP Memetic Example | 0/7 | Planned | - |
 
 *Progress for shipped milestones (Phases 1-84) is preserved in `.planning/milestones/v3.0.0-ROADMAP.md`.*
