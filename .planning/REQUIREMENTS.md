@@ -51,7 +51,7 @@
 - [x] **PLS-04**: User can supply an optional delta-evaluation hook for moves; operators fall back to full evaluation when it returns `None`
 - [x] **PLS-05**: Using a permutation operator on a non-permutation chromosome is rejected at `build()`
 - [x] **PLS-06**: On a small TSP instance the memetic GA beats the plain GA at equal generations (10-iteration retry test); a divan benchmark compares GA vs memetic GA
-- [ ] **PLS-07**: User can run a TSP memetic example and read `docs/` coverage of the permutation operators
+- [x] **PLS-07**: User can run a TSP memetic example and read `docs/` coverage of the permutation operators
 
 ## Future Requirements
 
@@ -105,7 +105,7 @@
 | PLS-04 | Phase 89 | Complete |
 | PLS-05 | Phase 89 | Complete |
 | PLS-06 | Phase 89 | Complete |
-| PLS-07 | Phase 89 | Pending |
+| PLS-07 | Phase 89 | Complete |
 
 **Coverage:**
 - v1 requirements: 31 total

@@ -4,16 +4,16 @@ milestone: v3.1.0
 milestone_name: f32 Support & Pluggable Local Search
 current_phase: 89
 current_phase_name: Permutation Local Search & TSP Memetic Example
-status: executing
-stopped_at: Completed 89-06-PLAN.md
-last_updated: "2026-12-14T13:41:41.984Z"
+status: verifying
+stopped_at: Completed 89-07-PLAN.md
+last_updated: "2026-12-14T13:48:07.057Z"
 last_activity: 2026-12-14
-state_head: d29a2842b92f4ab278a5555ca0aaf350cebaa216
+state_head: 119dda429fd23d725a9d95cbd3371a810d7931cc
 progress:
   total_phases: 5
   completed_phases: 4
   total_plans: 26
-  completed_plans: 25
+  completed_plans: 26
   percent: 80
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-10)
 Milestone: v3.1.0 — f32 Support & Pluggable Local Search (Phases 85-89)
 Phase: 89 (Permutation Local Search & TSP Memetic Example) — EXECUTING
 Plan: 7 of 7
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-14
 
 Progress: [████████░░] 80%
@@ -75,6 +75,7 @@ Tracks: f32 (85 → 86) and local search (87 → 88 → 89) are independent and 
 - [Phase 89]: 89-04: MoveDelta hook counts only Some answers; D-03 final re-evaluation restores start when not strictly better; MoveEvaluation drops used_delta
 - [Phase 89]: 89-05: custom operator wins over enum in local_search_check; only requires_permutation() operators are type-checked
 - [Phase 89]: 89-06: SA default target_acceptance 0.4 -> 0.3 from TSP sweep; HC defaults (1000/500) and final_temperature_ratio 0.01 kept
+- [Phase 89]: 89-07: example closing sentence is computed from the run so it cannot overclaim a memetic win; run hint is RUST_LOG=debug because LogObserver logs local-search stats at debug
 
 ### Decisions (v3.1.0 — locked at roadmap creation)
 
@@ -142,8 +143,8 @@ Items acknowledged and deferred at milestone close on 2026-06-24:
 
 ## Session Continuity
 
-Last session: 2026-12-14T13:41:41.958Z
-Stopped at: Completed 89-06-PLAN.md
+Last session: 2026-12-14T13:48:07.032Z
+Stopped at: Completed 89-07-PLAN.md
 Resume file: None
 
 ### Phase 86 Context Session (2026-12-10)
@@ -193,6 +194,7 @@ Next: /gsd-plan-phase 86
 | Phase 89 P04 | 30min | 2 tasks | 5 files |
 | Phase 89 P05 | 25min | 2 tasks | 8 files |
 | Phase 89 P06 | 35min | 3 tasks | 5 files |
+| Phase 89 P07 | 40min | 3 tasks | 10 files |
 
 ## Operator Next Steps
 
