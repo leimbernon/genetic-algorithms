@@ -26,6 +26,7 @@ fn make_stats(n: usize) -> Vec<GenerationStats> {
             cache_hits: None,
             cache_misses: None,
             true_fitness_calls: None,
+            local_search: None,
         })
         .collect()
 }
@@ -45,6 +46,7 @@ fn make_stats_with_surrogate(n: usize) -> Vec<GenerationStats> {
             cache_hits: None,
             cache_misses: None,
             true_fitness_calls: Some(50 + i as u64),
+            local_search: None,
         })
         .collect()
 }
