@@ -138,7 +138,9 @@ where
 /// fitness onto the original.
 ///
 /// Returns aggregated `LocalSearchStats` with applied, improved, improvements,
-/// best_delta, evaluations, delta_evaluations, and elapsed time.
+/// best_delta, evaluations, delta_evaluations, and elapsed time. `improved`
+/// counts only candidates whose fitness strictly improved; an equal-fitness
+/// candidate is kept but not counted. `elapsed` is 0.0 on `wasm32`.
 fn refine_offspring<U>(
     offspring: &mut [U],
     candidates: &[usize],
@@ -152,6 +154,7 @@ where
     U::Gene: Debug,
 {
     let source: &[U] = offspring;
+    #[cfg(not(target_arch = "wasm32"))]
     let start = Instant::now();
 
     let refine = |idx: usize| -> (usize, Result<Option<U>, GaError>, u64, u64, u64, f64) {
@@ -254,7 +257,11 @@ where
 
         match outcome {
             Ok(Some(individual)) => {
-                total_improved += 1;
+                // Strict improvements only: an equal-fitness candidate is kept
+                // but its per-candidate delta is 0.0.
+                if delta > 0.0 {
+                    total_improved += 1;
+                }
                 refined.push((idx, individual));
             }
             Ok(None) => {}
@@ -283,7 +290,10 @@ where
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     let elapsed = start.elapsed().as_secs_f64() * 1000.0;
+    #[cfg(target_arch = "wasm32")]
+    let elapsed = 0.0f64;
 
     Ok(LocalSearchStats {
         applied: candidates.len() as u64,
