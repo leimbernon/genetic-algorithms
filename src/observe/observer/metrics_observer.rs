@@ -19,6 +19,10 @@
 //! | `ga.event.new_best` | counter | `on_new_best` |
 //! | `ga.event.stagnation` | counter | `on_stagnation` |
 //! | `ga.event.extension_triggered` | counter | `on_extension_triggered` |
+//! | `ga.local_search.applied` / `improved` / `improvements` / `evaluations` | counter | `on_local_search` |
+//! | `ga.local_search.delta_evaluations` | counter | `on_local_search` |
+//! | `ga.local_search.best_delta` | gauge | `on_local_search` |
+//! | `ga.local_search.elapsed_ms` | histogram | `on_local_search` |
 //!
 //! # Usage
 //!
@@ -147,6 +151,8 @@ impl<U: ChromosomeT> GaObserver<U> for MetricsObserver {
             .set(stats.best_delta);
         metrics::counter!("ga.local_search.evaluations", "run_id" => self.run_id)
             .increment(stats.evaluations);
+        metrics::counter!("ga.local_search.delta_evaluations", "run_id" => self.run_id)
+            .increment(stats.delta_evaluations);
         metrics::histogram!("ga.local_search.elapsed_ms", "run_id" => self.run_id)
             .record(stats.elapsed);
     }

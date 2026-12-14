@@ -141,12 +141,13 @@ impl<U: ChromosomeT> GaObserver<U> for LogObserver {
         log::debug!(
             target="ga_events",
             method="run";
-            "local_search_complete: applied={}, improved={}, improvements={}, best_delta={}, evaluations={}, elapsed_ms={}",
+            "local_search_complete: applied={}, improved={}, improvements={}, best_delta={}, evaluations={}, delta_evaluations={}, elapsed_ms={}",
             stats.applied,
             stats.improved,
             stats.improvements,
             stats.best_delta,
             stats.evaluations,
+            stats.delta_evaluations,
             stats.elapsed,
         );
     }

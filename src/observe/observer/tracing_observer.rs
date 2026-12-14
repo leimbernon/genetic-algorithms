@@ -258,6 +258,7 @@ impl<U: ChromosomeT> GaObserver<U> for TracingObserver {
             improvements = stats.improvements,
             best_delta = stats.best_delta,
             evaluations = stats.evaluations,
+            delta_evaluations = stats.delta_evaluations,
             elapsed_ms = stats.elapsed,
             "local_search_complete"
         );

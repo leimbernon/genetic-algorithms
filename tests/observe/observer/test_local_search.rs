@@ -243,3 +243,42 @@ fn test_on_local_search_signature() {
     }
     let _ = SignatureTestObserver;
 }
+
+/// `delta_evaluations` reaches a recording observer unchanged and every built-in
+/// observer accepts it without panicking.
+#[test]
+fn delta_evaluations_reach_observers() {
+    let stats = LocalSearchStats {
+        applied: 4,
+        improved: 2,
+        improvements: 3,
+        best_delta: 0.5,
+        evaluations: 10,
+        delta_evaluations: 42,
+        elapsed: 1.0,
+    };
+
+    let recorder = RecordingObserver::new();
+    GaObserver::<Binary>::on_local_search(&recorder, &stats);
+    assert_eq!(recorder.calls()[0].delta_evaluations, 42);
+
+    GaObserver::<Binary>::on_local_search(&LogObserver, &stats);
+
+    let composite = CompositeObserver::<Binary>::new()
+        .register(Arc::new(recorder.clone()))
+        .register(Arc::new(LogObserver));
+    GaObserver::<Binary>::on_local_search(&composite, &stats);
+    assert_eq!(recorder.calls().len(), 2);
+    assert_eq!(recorder.calls()[1].delta_evaluations, 42);
+
+    #[cfg(feature = "observer-tracing")]
+    GaObserver::<Binary>::on_local_search(
+        &genetic_algorithms::observer::TracingObserver::new(),
+        &stats,
+    );
+    #[cfg(feature = "observer-metrics")]
+    GaObserver::<Binary>::on_local_search(
+        &genetic_algorithms::observer::MetricsObserver::new("delta_run"),
+        &stats,
+    );
+}

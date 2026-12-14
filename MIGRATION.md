@@ -825,10 +825,13 @@ let stats = GenerationStats {
         improvements: 7,
         best_delta: 0.42,
         evaluations: 250,
+        delta_evaluations: 0,
         elapsed: 15.3,
     }),
 };
 ```
+
+`LocalSearchStats::delta_evaluations` counts delta-evaluation hook calls and is not part of `evaluations`; it is new in 3.1.0 (unreleased) and `#[serde(default)]`, so stats JSON written without it still deserialises.
 
 **No change needed** if you use `GenerationStats::from_fitness_values()` — it automatically sets `local_search: None`.
 
