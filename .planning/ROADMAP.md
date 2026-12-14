@@ -172,7 +172,7 @@ Full archive: `.planning/milestones/v3.0.0-ROADMAP.md`
 - [ ] **Phase 86: GP with f32 Terminals** — Additive `MathNode32`; native `&[f32]` evaluation; non-finite fitness sanitisation; runnable f32 symbolic-regression example (#293)
 - [ ] **Phase 87: Pluggable Local Search Foundation** — Extract `memetic.rs`; object-safe `ChromosomeLocalSearch<U>` + `LocalSearchContext`; deterministic per-call RNG; legacy enum adapters; strict error propagation; `HillClimbing` fixes (#294)
 - [ ] **Phase 88: Local Search Statistics & Observer** — `LocalSearchStats` on `GenerationStats`; `on_local_search` hook forwarded by Composite/Log/Tracing/Metrics observers (#295)
-- [ ] **Phase 89: Permutation Local Search & TSP Memetic Example** — `PermutationHillClimbing`, `SimulatedAnnealing`, delta-evaluation hook, build-time guard, TSP example, benchmark, docs (#296, #153)
+- [x] **Phase 89: Permutation Local Search & TSP Memetic Example** — `PermutationHillClimbing`, `SimulatedAnnealing`, delta-evaluation hook, build-time guard, TSP example, benchmark, docs (#296, #153) (completed 2026-12-14)
 
 **Execution tracks:** the f32 track (85 → 86) and the local-search track (87 → 88 → 89) share no source files and may run in parallel. Inside the local-search track the chain is strict.
 
