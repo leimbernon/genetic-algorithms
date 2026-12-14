@@ -1,7 +1,7 @@
 //! Simulated annealing for permutation chromosomes (`UniqueChromosome` and friends).
 //!
 //! [`SimulatedAnnealing`] proposes one reorder-only move
-//! ([`PermutationMove`](super::PermutationMove)) per step and accepts it when
+//! ([`PermutationMove`]) per step and accepts it when
 //! it improves the fitness, or otherwise with probability `exp(gain / T)`,
 //! where `gain < 0` is the (direction-corrected) loss and `T` is the current
 //! temperature. The temperature cools geometrically, `T <- alpha * T`.
