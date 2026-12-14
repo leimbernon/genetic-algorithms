@@ -1080,5 +1080,258 @@ fn permutation_hc_two_opt_first_improvement_direct_call() {
         (0..10).collect::<Vec<i32>>()
     );
     assert!(individual.fitness() < start_fitness);
+    assert!(individual.fitness() >= circle_optimum(10) - 1e-9);
     assert_eq!(individual.fitness(), circle_tour_length(individual.dna()));
+}
+
+/// Sum of `|value - position|`; 0 is the identity.
+fn displacement(dna: &[PermGene]) -> f64 {
+    dna.iter()
+        .enumerate()
+        .map(|(i, g)| (g.value - i as i32).abs() as f64)
+        .sum()
+}
+
+fn run_hc(
+    config: PermutationHillClimbingConfig,
+    individual: &mut Perm,
+    fitness_fn: &(dyn Fn(&[PermGene]) -> f64 + Sync),
+    seed: u64,
+) -> Result<usize, GaError> {
+    let mut r = rng::make_rng_stream(Some(seed), 0, 0);
+    let mut ctx = context(&mut r, None, ProblemSolving::Minimization);
+    config.improve(individual, fitness_fn, &mut ctx)
+}
+
+#[test]
+fn permutation_hc_mixed_vnd_runs_all_stages() {
+    use genetic_algorithms::operations::PermutationNeighbourhood::{Mixed, Swap, TwoOpt};
+
+    // Only a Swap can improve `misplaced` step by step, and the Swap stage alone reaches 0.
+    let mut individual = perm_individual(&[4, 2, 7, 0, 5, 1, 6, 3]);
+    individual.set_fitness(misplaced(individual.dna()));
+    let config = PermutationHillClimbingConfig {
+        neighbourhood: Mixed,
+        ..Default::default()
+    };
+    let improvements = run_hc(config, &mut individual, &misplaced, 1).expect("mixed must run");
+    assert!(improvements > 0);
+    assert_eq!(individual.fitness(), 0.0);
+    assert_eq!(
+        sorted_values(individual.dna()),
+        (0..8).collect::<Vec<i32>>()
+    );
+
+    // Only the single 2-opt reversal that restores the identity improves this
+    // fitness: no Swap or Insertion move can reach the identity in one step.
+    let identity: Vec<i32> = (0..8).collect();
+    let only_identity = move |dna: &[PermGene]| {
+        if dna.iter().map(|g| g.value).eq(identity.iter().copied()) {
+            1.0
+        } else {
+            2.0
+        }
+    };
+    let start = [0, 1, 5, 4, 3, 2, 6, 7];
+    for (neighbourhood, expect_improvement) in [(Swap, false), (TwoOpt, true), (Mixed, true)] {
+        let mut individual = perm_individual(&start);
+        individual.set_fitness(only_identity(individual.dna()));
+        let config = PermutationHillClimbingConfig {
+            neighbourhood,
+            ..Default::default()
+        };
+        let improvements = run_hc(config, &mut individual, &only_identity, 2).unwrap();
+        assert_eq!(
+            improvements > 0,
+            expect_improvement,
+            "{neighbourhood:?}: improvements = {improvements}"
+        );
+        assert_eq!(individual.fitness(), only_identity(individual.dna()));
+        if expect_improvement {
+            assert_eq!(
+                individual.fitness(),
+                1.0,
+                "{neighbourhood:?} must reach the identity"
+            );
+        }
+    }
+
+    // Mixed on two genes must not panic (the TwoOpt stage is skipped).
+    let mut individual = perm_individual(&[1, 0]);
+    individual.set_fitness(misplaced(individual.dna()));
+    let config = PermutationHillClimbingConfig {
+        neighbourhood: Mixed,
+        ..Default::default()
+    };
+    assert_eq!(run_hc(config, &mut individual, &misplaced, 3), Ok(1));
+    assert_eq!(individual.fitness(), 0.0);
+}
+
+#[test]
+fn permutation_hc_best_improvement_full_and_sampled() {
+    use genetic_algorithms::operations::{HillClimbingAcceptance, PermutationNeighbourhood};
+
+    // Full neighbourhood, exactly one pass (15 swaps on 6 genes): the applied
+    // move must be the best one.
+    let values = [3, 5, 1, 0, 4, 2];
+    let mut expected_best = f64::INFINITY;
+    for i in 0..values.len() {
+        for j in (i + 1)..values.len() {
+            let mut v = values;
+            v.swap(i, j);
+            expected_best = expected_best.min(displacement(perm_individual(&v).dna()));
+        }
+    }
+    let mut individual = perm_individual(&values);
+    individual.set_fitness(displacement(individual.dna()));
+    let start = individual.fitness();
+    let config = PermutationHillClimbingConfig {
+        neighbourhood: PermutationNeighbourhood::Swap,
+        acceptance: HillClimbingAcceptance::BestImprovement { sample_size: None },
+        max_iterations: 15,
+        max_no_improve: usize::MAX,
+    };
+    assert_eq!(run_hc(config, &mut individual, &displacement, 4), Ok(1));
+    assert!(expected_best < start);
+    assert_eq!(individual.fitness(), expected_best);
+    assert_eq!(individual.fitness(), displacement(individual.dna()));
+    assert_eq!(
+        sorted_values(individual.dna()),
+        (0..6).collect::<Vec<i32>>()
+    );
+
+    // Sampled: at an optimum a pass finds nothing and evaluates exactly `sample_size` moves.
+    let calls = AtomicUsize::new(0);
+    let counting = |dna: &[PermGene]| {
+        calls.fetch_add(1, Ordering::SeqCst);
+        displacement(dna)
+    };
+    let mut individual = perm_individual(&[0, 1, 2, 3, 4, 5]);
+    individual.set_fitness(0.0);
+    let config = PermutationHillClimbingConfig {
+        neighbourhood: PermutationNeighbourhood::TwoOpt,
+        acceptance: HillClimbingAcceptance::BestImprovement {
+            sample_size: Some(3),
+        },
+        max_iterations: 1000,
+        max_no_improve: usize::MAX,
+    };
+    assert_eq!(run_hc(config, &mut individual, &counting, 5), Ok(0));
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        3,
+        "one sampled pass = 3 evaluations"
+    );
+    assert_eq!(individual.fitness(), 0.0);
+
+    // A sampled run on a scrambled tour still improves and stays valid.
+    let mut individual = perm_individual(&[5, 3, 4, 1, 0, 2]);
+    individual.set_fitness(displacement(individual.dna()));
+    let start = individual.fitness();
+    let config = PermutationHillClimbingConfig {
+        acceptance: HillClimbingAcceptance::BestImprovement {
+            sample_size: Some(4),
+        },
+        neighbourhood: PermutationNeighbourhood::Insertion,
+        ..Default::default()
+    };
+    assert!(run_hc(config, &mut individual, &displacement, 6).unwrap() > 0);
+    assert!(individual.fitness() < start);
+    assert_eq!(individual.fitness(), displacement(individual.dna()));
+}
+
+#[test]
+fn permutation_hc_max_no_improve_stops_search() {
+    use genetic_algorithms::operations::PermutationNeighbourhood;
+
+    let calls = AtomicUsize::new(0);
+    let counting = |dna: &[PermGene]| {
+        calls.fetch_add(1, Ordering::SeqCst);
+        displacement(dna)
+    };
+    let mut individual = perm_individual(&[0, 1, 2, 3, 4, 5, 6, 7]);
+    individual.set_fitness(0.0);
+    let config = PermutationHillClimbingConfig {
+        neighbourhood: PermutationNeighbourhood::Swap,
+        max_iterations: 1000,
+        max_no_improve: 5,
+        ..Default::default()
+    };
+    assert_eq!(run_hc(config, &mut individual, &counting, 7), Ok(0));
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        5,
+        "must stop after 5 consecutive non-improving moves"
+    );
+}
+
+#[test]
+fn permutation_hc_rejects_invalid_config() {
+    use genetic_algorithms::operations::HillClimbingAcceptance;
+
+    let bad_sample = PermutationHillClimbingConfig {
+        acceptance: HillClimbingAcceptance::BestImprovement {
+            sample_size: Some(0),
+        },
+        ..Default::default()
+    };
+    let bad_patience = PermutationHillClimbingConfig {
+        max_no_improve: 0,
+        ..Default::default()
+    };
+    for (config, field) in [
+        (bad_sample, "sample_size"),
+        (bad_patience, "max_no_improve"),
+    ] {
+        match config.validate() {
+            Err(GaError::ConfigurationError(message)) => {
+                assert!(
+                    message.contains(field),
+                    "message must name {field}: {message}"
+                )
+            }
+            other => panic!("expected ConfigurationError for {field}, got {other:?}"),
+        }
+
+        let calls = AtomicUsize::new(0);
+        let counting = |dna: &[PermGene]| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            displacement(dna)
+        };
+        let mut individual = perm_individual(&[3, 2, 1, 0]);
+        individual.set_fitness(displacement(individual.dna()));
+        let result = run_hc(config, &mut individual, &counting, 8);
+        assert!(
+            matches!(result, Err(GaError::ConfigurationError(_))),
+            "improve must return the validation error, got {result:?}"
+        );
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            0,
+            "no evaluation before validation"
+        );
+    }
+    assert!(PermutationHillClimbingConfig::default().validate().is_ok());
+}
+
+#[test]
+fn permutation_hc_requires_permutation() {
+    let config = PermutationHillClimbingConfig::default();
+    assert!(<PermutationHillClimbingConfig as ChromosomeLocalSearch<
+        Perm,
+    >>::requires_permutation(&config));
+
+    let operator = PermutationHillClimbing::<PermGene>::new(config);
+    assert!(
+        <PermutationHillClimbing<PermGene> as ChromosomeLocalSearch<Perm>>::requires_permutation(
+            &operator
+        )
+    );
+
+    let hill_climbing = HillClimbingConfig::default();
+    assert!(
+        !<HillClimbingConfig as ChromosomeLocalSearch<Range<f64>>>::requires_permutation(
+            &hill_climbing
+        )
+    );
 }

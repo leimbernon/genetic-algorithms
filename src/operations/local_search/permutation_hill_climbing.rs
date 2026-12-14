@@ -79,6 +79,13 @@ pub struct PermutationHillClimbingConfig {
     pub max_no_improve: usize,
 }
 
+impl PermutationHillClimbingConfig {
+    /// Checks the configuration (stub: tightened in the GREEN step).
+    pub fn validate(&self) -> Result<(), GaError> {
+        Ok(())
+    }
+}
+
 impl Default for PermutationHillClimbingConfig {
     fn default() -> Self {
         Self {

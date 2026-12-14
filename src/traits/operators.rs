@@ -415,4 +415,16 @@ pub trait ChromosomeLocalSearch<U: LinearChromosome>: Send + Sync {
         fitness_fn: &(dyn Fn(&[U::Gene]) -> f64 + Sync),
         ctx: &mut LocalSearchContext<'_>,
     ) -> Result<usize, GaError>;
+
+    /// Returns `true` when the operator only reorders genes and therefore needs
+    /// a permutation encoding.
+    ///
+    /// The default is `false`: a custom operator is not type-checked. An
+    /// operator that returns `true` is rejected by `Ga::build()` on a
+    /// chromosome whose `OperatorCompat::is_permutation_encoding()` is `false`
+    /// (the check is wired in by a later plan of this phase). The built-in
+    /// permutation operators return `true`.
+    fn requires_permutation(&self) -> bool {
+        false
+    }
 }
