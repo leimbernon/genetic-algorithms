@@ -390,7 +390,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [x] 89-04-PLAN.md — `MoveDelta` hook + `with_delta` on both operators, penalty bypass, final re-evaluation, counting (wave 3)
-- [ ] 89-05-PLAN.md — `LocalSearch` enum variants + `build()` permutation guard (`is_permutation_encoding`, opted-in custom operators) (wave 3)
+- [x] 89-05-PLAN.md — `LocalSearch` enum variants + `build()` permutation guard (`is_permutation_encoding`, opted-in custom operators) (wave 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 89-06-PLAN.md — TSP memetic-vs-plain test (10-retry), divan `local_search` bench, SA/HC parameter sweep for defaults (wave 4)
@@ -409,6 +409,6 @@ Phases execute in numeric order (85 → 86 → 87 → 88 → 89); the f32 track 
 | 86. GP with f32 Terminals | 0/TBD | Not started | - |
 | 87. Pluggable Local Search Foundation | 7/7 | Complete | 2026-12-11 |
 | 88. Local Search Statistics & Observer | 4/4 | In Progress | - |
-| 89. Permutation Local Search & TSP Memetic Example | 4/7 | In Progress | - |
+| 89. Permutation Local Search & TSP Memetic Example | 5/7 | In Progress|  |
 
 *Progress for shipped milestones (Phases 1-84) is preserved in `.planning/milestones/v3.0.0-ROADMAP.md`.*

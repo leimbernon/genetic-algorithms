@@ -1,21 +1,17 @@
 ---
-gsd_state_version: "1.0"
+gsd_state_version: 1.0
 milestone: v3.1.0
 milestone_name: f32 Support & Pluggable Local Search
-current_phase: 89
-current_phase_name: Permutation Local Search & TSP Memetic Example
 status: executing
-stopped_at: Completed 89-04-PLAN.md
-last_updated: "2026-12-14T13:31:17.457Z"
+stopped_at: Completed 89-05-PLAN.md
+last_updated: "2026-12-14T13:36:51.650Z"
 last_activity: 2026-12-14
-last_activity_desc: Phase 89 execution started
-state_head: 406cb6abe5c3e10a8f3ba9c7e263bb5eda4bb2bd
 progress:
   total_phases: 5
-  completed_phases: 1
+  completed_phases: 4
   total_plans: 26
-  completed_plans: 23
-  percent: 20
+  completed_plans: 24
+  percent: 80
 ---
 
 # Project State
@@ -31,11 +27,11 @@ See: .planning/PROJECT.md (updated 2026-12-10)
 
 Milestone: v3.1.0 — f32 Support & Pluggable Local Search (Phases 85-89)
 Phase: 89 (Permutation Local Search & TSP Memetic Example) — EXECUTING
-Plan: 5 of 7
+Plan: 6 of 7
 Status: Ready to execute
-Last activity: 2026-12-14 — Phase 89 execution started
+Last activity: 2026-12-14
 
-Progress: [██░░░░░░░░] 20%
+Progress: [█████████░] 92%
 
 Tracks: f32 (85 → 86) and local search (87 → 88 → 89) are independent and may run in parallel; the local-search chain is strict.
 
@@ -74,6 +70,7 @@ Tracks: f32 (85 → 86) and local search (87 → 88 → 89) are independent and 
 - [Phase 89]: 89-02: SimulatedAnnealing T0 auto-calibrated from sampled uphill losses (chi0 0.4), cooling alpha = ratio^(1/max_iterations), best-so-far returned, max_iterations counts proposals only
 - [Phase 89]: 89-03: penalties_active true only when constraint fns AND a non-None PenaltyStrategy are configured; delta evaluations counted per candidate regardless of outcome with saturating adds; LocalSearchStats.improved counts strict improvements only
 - [Phase 89]: 89-04: MoveDelta hook counts only Some answers; D-03 final re-evaluation restores start when not strictly better; MoveEvaluation drops used_delta
+- [Phase 89]: 89-05: custom operator wins over enum in local_search_check; only requires_permutation() operators are type-checked
 
 ### Decisions (v3.1.0 — locked at roadmap creation)
 
@@ -141,18 +138,21 @@ Items acknowledged and deferred at milestone close on 2026-06-24:
 
 ## Session Continuity
 
-Last session: 2026-12-14T13:31:17.432Z
-Stopped at: Completed 89-04-PLAN.md
+Last session: 2026-12-14T13:36:51.644Z
+Stopped at: Completed 89-05-PLAN.md
 Resume file: None
 
 ### Phase 86 Context Session (2026-12-10)
+
 Phase: 86 (GP with f32 Terminals) — CONTEXT gathered
 Decisions captured:
+
 - D-01: MathNode32 mirrors MathNode exactly (Add, Sub, Mul, ProtectedDiv, Const(f32), Var(usize))
 - D-02: Non-finite fitness sanitized to worst finite per ProblemSolving (min→f64::MAX, max→f64::MIN)
 - D-03: f32 eval_with_vars uses same name as f64 version (no clash on different concrete type)
 - D-04: Example is direct port of f64 gp_symbolic_regression.rs
 - D-05: MathNode32 derives Serde behind feature flag, mirroring MathNode pattern
+
 Deferred: transcendental functions, generic GP value type (v4), f32-native evaluation trait (v4)
 Next: /gsd-plan-phase 86
 
@@ -187,6 +187,7 @@ Next: /gsd-plan-phase 86
 | Phase 89 P02 | 25min | 2 tasks | 4 files |
 | Phase 89 P03 | 25min | 3 tasks | 9 files |
 | Phase 89 P04 | 30min | 2 tasks | 5 files |
+| Phase 89 P05 | 25min | 2 tasks | 8 files |
 
 ## Operator Next Steps
 
