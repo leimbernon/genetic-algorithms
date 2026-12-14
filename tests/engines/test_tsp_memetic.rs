@@ -181,7 +181,7 @@ fn tsp_memetic_simulated_annealing_with_delta_beats_plain_ga() {
         .stats()
         .iter()
         .filter_map(|s| s.local_search.as_ref())
-        .map(|ls| ls.delta_evaluations as u64)
+        .map(|ls| ls.delta_evaluations)
         .sum();
     assert!(
         deltas > 0,
