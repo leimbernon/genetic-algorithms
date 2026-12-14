@@ -6,7 +6,6 @@
 
 #![cfg(feature = "serde")]
 
-use std::borrow::Cow;
 use std::path::PathBuf;
 
 use genetic_algorithms::checkpoint::{load_checkpoint, save_checkpoint, Checkpoint};

@@ -616,7 +616,10 @@ mod integration_tests {
         assert!(!saw_false, "penalties_active() must never be false there");
 
         let (saw_true, saw_false) = run_probe(false);
-        assert!(!saw_true, "penalties_active() must be false without constraints");
+        assert!(
+            !saw_true,
+            "penalties_active() must be false without constraints"
+        );
         assert!(saw_false);
     }
 

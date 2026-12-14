@@ -125,7 +125,7 @@ fn pop_f32(n: usize, bounds: (f32, f32)) -> Vec<RangeChromosome<f32>> {
         for j in 0..4 {
             // Use different values to make differential mutation meaningful
             let v = lo + (j as f32 + 1.0) * span / 5.0;
-            genes.push(RangeGene::new(j as i32, vec![(lo, hi)], v));
+            genes.push(RangeGene::new(j, vec![(lo, hi)], v));
         }
         c.set_dna(std::borrow::Cow::Owned(genes));
         pop.push(c);
@@ -213,7 +213,7 @@ fn f64_gaussian_nan_sigma_path_unchanged_d02() {
     let mut c = RangeChromosome::<f64>::new();
     let mut genes = Vec::with_capacity(4);
     for j in 0..4 {
-        genes.push(RangeGene::new(j as i32, vec![(-3.0, 3.0)], -1.5 + j as f64));
+        genes.push(RangeGene::new(j, vec![(-3.0, 3.0)], -1.5 + j as f64));
     }
     c.set_dna(std::borrow::Cow::Owned(genes));
     mutation_factory(
@@ -421,11 +421,7 @@ fn f32_bounds_self_adaptive_nan_sigma_keeps_previous() {
     let mut c = RangeChromosome::<f32>::new();
     let mut genes = Vec::with_capacity(4);
     for j in 0..4 {
-        genes.push(RangeGene::new(
-            j as i32,
-            vec![(-3.0, 3.0)],
-            -1.5 + j as f32 * 0.5,
-        ));
+        genes.push(RangeGene::new(j, vec![(-3.0, 3.0)], -1.5 + j as f32 * 0.5));
     }
     c.set_dna(std::borrow::Cow::Owned(genes));
     // Set strategy params to all NaN AND sigma_min = NaN (max() discards single NaN)
@@ -453,7 +449,7 @@ fn f32_bounds_self_adaptive_property() {
             let mut genes = Vec::with_capacity(4);
             for j in 0..4 {
                 // Initialize within bounds
-                genes.push(RangeGene::new(j as i32, vec![bounds], m));
+                genes.push(RangeGene::new(j, vec![bounds], m));
             }
             c.set_dna(std::borrow::Cow::Owned(genes));
             c.set_strategy_params(vec![0.1; 4]);
@@ -486,8 +482,8 @@ fn build_parents_f32(bounds: (f32, f32)) -> (RangeChromosome<f32>, RangeChromoso
         let v1 = lo + (j as f32 + 1.0) * span / 5.0;
         // c2 values at 4/5, 3/5, 2/5, 1/5 of span (reversed)
         let v2 = lo + (4 - j) as f32 * span / 5.0;
-        genes1.push(RangeGene::new(j as i32, vec![(lo, hi)], v1));
-        genes2.push(RangeGene::new(j as i32, vec![(lo, hi)], v2));
+        genes1.push(RangeGene::new(j, vec![(lo, hi)], v1));
+        genes2.push(RangeGene::new(j, vec![(lo, hi)], v2));
     }
     c1.set_dna(std::borrow::Cow::Owned(genes1));
     c2.set_dna(std::borrow::Cow::Owned(genes2));
@@ -514,9 +510,9 @@ fn build_three_parents_f32(
         let v1 = lo + (j as f32 + 1.0) * span / 5.0;
         let v2 = lo + (4 - j) as f32 * span / 5.0;
         let v3 = lo + (j as f32 + 0.5) * span / 5.0;
-        genes1.push(RangeGene::new(j as i32, vec![(lo, hi)], v1));
-        genes2.push(RangeGene::new(j as i32, vec![(lo, hi)], v2));
-        genes3.push(RangeGene::new(j as i32, vec![(lo, hi)], v3));
+        genes1.push(RangeGene::new(j, vec![(lo, hi)], v1));
+        genes2.push(RangeGene::new(j, vec![(lo, hi)], v2));
+        genes3.push(RangeGene::new(j, vec![(lo, hi)], v3));
     }
     c1.set_dna(std::borrow::Cow::Owned(genes1));
     c2.set_dna(std::borrow::Cow::Owned(genes2));

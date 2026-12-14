@@ -154,7 +154,11 @@ fn build_f32_chromosome(values: [f32; 4]) -> RangeChromosome<f32> {
     let mut c = RangeChromosome::<f32>::new();
     let mut genes = Vec::with_capacity(4);
     for j in 0..4 {
-        genes.push(RangeGene::new(j as i32, vec![(-3.0f32, 3.0f32)], values[j]));
+        genes.push(RangeGene::new(
+            j,
+            vec![(-3.0f32, 3.0f32)],
+            values[j as usize],
+        ));
     }
     c.set_dna(std::borrow::Cow::Owned(genes));
     c
@@ -165,7 +169,11 @@ fn build_f64_chromosome(values: [f64; 4]) -> RangeChromosome<f64> {
     let mut c = RangeChromosome::<f64>::new();
     let mut genes = Vec::with_capacity(4);
     for j in 0..4 {
-        genes.push(RangeGene::new(j as i32, vec![(-3.0f64, 3.0f64)], values[j]));
+        genes.push(RangeGene::new(
+            j,
+            vec![(-3.0f64, 3.0f64)],
+            values[j as usize],
+        ));
     }
     c.set_dna(std::borrow::Cow::Owned(genes));
     c
@@ -179,7 +187,7 @@ fn build_f32_population() -> Vec<RangeChromosome<f32>> {
         let mut genes = Vec::with_capacity(4);
         for j in 0..4 {
             genes.push(RangeGene::new(
-                j as i32,
+                j,
                 vec![(0.0f32, 100.0f32)],
                 (i * 4 + j + 1) as f32 * 10.0,
             ));
@@ -198,7 +206,7 @@ fn build_f64_population() -> Vec<RangeChromosome<f64>> {
         let mut genes = Vec::with_capacity(4);
         for j in 0..4 {
             genes.push(RangeGene::new(
-                j as i32,
+                j,
                 vec![(0.0f64, 100.0f64)],
                 (i * 4 + j + 1) as f64 * 10.0,
             ));
@@ -254,7 +262,7 @@ fn f32_coverage_real_mutations_run_on_f32_and_f64() {
                 // Test f32
                 let mut c32 = build_f32_chromosome([-1.0, -0.5, 0.5, 1.0]);
                 for _ in 0..200 {
-                    mutation_factory(m.clone(), &mut c32).unwrap();
+                    mutation_factory(m, &mut c32).unwrap();
                     for gene in c32.dna() {
                         assert!(gene.value.is_finite(), "f32 gene not finite for {:?}", m);
                         assert!(
@@ -267,7 +275,7 @@ fn f32_coverage_real_mutations_run_on_f32_and_f64() {
                 // Test f64
                 let mut c64 = build_f64_chromosome([-1.0, -0.5, 0.5, 1.0]);
                 for _ in 0..200 {
-                    mutation_factory(m.clone(), &mut c64).unwrap();
+                    mutation_factory(m, &mut c64).unwrap();
                 }
                 exercised.push(format!("{:?}", m));
             }
@@ -377,7 +385,7 @@ fn f32_coverage_type_agnostic_mutations_smoke_f32() {
         if kind == Kind::TypeAgnostic {
             let mut c = build_f32_chromosome([1.0, 2.0, 3.0, 4.0]);
             let before: Vec<f32> = c.dna().iter().map(|g| g.value).collect();
-            mutation_factory(m.clone(), &mut c).unwrap();
+            mutation_factory(m, &mut c).unwrap();
             let after: Vec<f32> = c.dna().iter().map(|g| g.value).collect();
             // Type-agnostic mutations preserve the multiset of gene values
             let mut before_sorted = before.clone();
@@ -560,9 +568,7 @@ fn f32_coverage_multi_range_gaussian_and_uniform_crossover() {
     let mut c = MultiRangeChromosome::<f32>::new();
     let mut genes = Vec::with_capacity(5);
     for j in 0..5 {
-        genes.push(MultiRangeGenotype::new(
-            j as i32, -2.0f32, 2.0f32, 0.0f32, 0.5,
-        ));
+        genes.push(MultiRangeGenotype::new(j, -2.0f32, 2.0f32, 0.0f32, 0.5));
     }
     c.set_dna(std::borrow::Cow::Owned(genes));
 
@@ -591,14 +597,14 @@ fn f32_coverage_multi_range_gaussian_and_uniform_crossover() {
     let mut genes2 = Vec::with_capacity(5);
     for j in 0..5 {
         genes1.push(MultiRangeGenotype::new(
-            j as i32,
+            j,
             -2.0f32,
             2.0f32,
             -1.5 + j as f32 * 0.5,
             0.5,
         ));
         genes2.push(MultiRangeGenotype::new(
-            j as i32,
+            j,
             -2.0f32,
             2.0f32,
             1.5 - j as f32 * 0.5,
@@ -641,14 +647,12 @@ fn f32_coverage_empty_chromosome_parity_f32_f64() {
             // Test 0-gene f32
             let mut c32_0 = RangeChromosome::<f32>::new();
             c32_0.set_dna(std::borrow::Cow::Owned(vec![]));
-            let result32_0 =
-                catch_unwind(AssertUnwindSafe(|| mutation_factory(m.clone(), &mut c32_0)));
+            let result32_0 = catch_unwind(AssertUnwindSafe(|| mutation_factory(m, &mut c32_0)));
 
             // Test 0-gene f64
             let mut c64_0 = RangeChromosome::<f64>::new();
             c64_0.set_dna(std::borrow::Cow::Owned(vec![]));
-            let result64_0 =
-                catch_unwind(AssertUnwindSafe(|| mutation_factory(m.clone(), &mut c64_0)));
+            let result64_0 = catch_unwind(AssertUnwindSafe(|| mutation_factory(m, &mut c64_0)));
 
             // Classify outcomes
             let classify = |r: Result<
@@ -672,7 +676,7 @@ fn f32_coverage_empty_chromosome_parity_f32_f64() {
             // Test 1-gene f32
             let mut c32_1 = build_f32_chromosome([0.0, 0.0, 0.0, 0.0]);
             c32_1.set_dna(std::borrow::Cow::Owned(c32_1.dna()[0..1].to_vec()));
-            mutation_factory(m.clone(), &mut c32_1).unwrap();
+            mutation_factory(m, &mut c32_1).unwrap();
             for gene in c32_1.dna() {
                 assert!(
                     gene.value.is_finite(),
