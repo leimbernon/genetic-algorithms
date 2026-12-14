@@ -12,7 +12,7 @@
 //!   samples up to `calibration_samples` random moves from the starting
 //!   solution, keeps the uphill losses and sets
 //!   `T0 = mean_loss / -ln(target_acceptance)`, so an average loss is accepted
-//!   with probability `target_acceptance` (default `0.4`). This is scale-free:
+//!   with probability `target_acceptance` (default `0.3`). This is scale-free:
 //!   the same configuration works whether the fitness is in the units or the
 //!   millions. When no sampled move is uphill (a flat start) the fallback is
 //!   `T0 = 1e-3 * max(|fitness|, 1)`. `Some(t)` skips calibration.
@@ -46,7 +46,7 @@ use std::sync::Arc;
 /// | `neighbourhood` | `TwoOpt` | which moves are proposed (`Mixed` draws a random move type per proposal) |
 /// | `max_iterations` | `1000` | annealing proposals (calibration samples are extra) |
 /// | `initial_temperature` | `None` | `None` auto-calibrates `T0`; `Some(t)` fixes it |
-/// | `target_acceptance` | `0.4` | probability of accepting an average uphill loss at `T0` |
+/// | `target_acceptance` | `0.3` | probability of accepting an average uphill loss at `T0` (chosen by a TSP sweep over 0.3, 0.4, 0.5) |
 /// | `calibration_samples` | `30` | moves sampled to estimate the mean uphill loss |
 /// | `final_temperature_ratio` | `0.01` | `T_end / T0` used to derive the cooling rate |
 /// | `cooling_rate` | `None` | `None` derives `alpha = ratio^(1/max_iterations)`; `Some(a)` overrides |
@@ -74,7 +74,7 @@ use std::sync::Arc;
 ///
 /// let config = SimulatedAnnealingConfig::default();
 /// assert_eq!(config.neighbourhood, PermutationNeighbourhood::TwoOpt);
-/// assert_eq!(config.target_acceptance, 0.4);
+/// assert_eq!(config.target_acceptance, 0.3);
 /// assert!(config.validate().is_ok());
 /// ```
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -102,7 +102,7 @@ impl Default for SimulatedAnnealingConfig {
             neighbourhood: PermutationNeighbourhood::TwoOpt,
             max_iterations: 1000,
             initial_temperature: None,
-            target_acceptance: 0.4,
+            target_acceptance: 0.3,
             calibration_samples: 30,
             final_temperature_ratio: 0.01,
             cooling_rate: None,

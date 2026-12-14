@@ -235,3 +235,112 @@ fn tsp_memetic_reverse_delta_matches_full_evaluation() {
     assert_eq!(hook(&before, PermutationMove::Swap(1, 4)), None);
     assert_eq!(hook(&before, PermutationMove::Insert(1, 4)), None);
 }
+
+// ---------------------------------------------------------------------------
+// Parameter sweep (D-10). Run on demand:
+//   cargo test --release --test test_engines tsp_parameter_sweep -- --ignored --nocapture
+// ---------------------------------------------------------------------------
+
+/// Mean best tour length, mean full evaluations and mean delta evaluations
+/// (summed over generations) of one configuration over `seeds` runs.
+fn sweep_cell<F>(dist: &Dist, seeds: u64, build: F) -> (f64, f64, f64)
+where
+    F: Fn(u64, &Dist) -> Ga<UniqueChromosome<i32>>,
+{
+    let (mut len, mut evals, mut deltas) = (0.0, 0.0, 0.0);
+    for seed in 1..=seeds {
+        let (best, ga) = run_best(build(seed, dist));
+        len += best;
+        for ls in ga.stats().iter().filter_map(|s| s.local_search.as_ref()) {
+            evals += ls.evaluations as f64;
+            deltas += ls.delta_evaluations as f64;
+        }
+    }
+    let k = seeds as f64;
+    (len / k, evals / k, deltas / k)
+}
+
+#[test]
+#[ignore = "parameter sweep: run on demand with --ignored --nocapture"]
+fn tsp_parameter_sweep() {
+    let seeds = 5;
+    let instances: Vec<(&str, Dist, Option<f64>)> = vec![
+        (
+            "circle n=30",
+            distance_matrix(&circle_cities(30)),
+            Some(circle_optimum(30)),
+        ),
+        ("random n=50", distance_matrix(&random_cities(50, 7)), None),
+    ];
+    let gap = |len: f64, opt: Option<f64>| match opt {
+        Some(o) => format!("{:6.2} %", 100.0 * (len - o) / o),
+        None => "     - ".to_string(),
+    };
+
+    for (name, dist, opt) in &instances {
+        println!("\n=== {name} ({seeds} seeds, pop {POPULATION_SIZE}, {GENERATIONS} gens) ===");
+        println!(
+            "{:<44} {:>10} {:>9} {:>11} {:>11}",
+            "config", "mean len", "gap", "evals", "delta evals"
+        );
+        let (l, e, d) = sweep_cell(dist, seeds, plain_ga);
+        println!(
+            "{:<44} {:>10.4} {:>9} {:>11.0} {:>11.0}",
+            "plain GA",
+            l,
+            gap(l, *opt),
+            e,
+            d
+        );
+
+        for chi0 in [0.3, 0.4, 0.5] {
+            for ratio in [0.01, 0.001] {
+                let (l, e, d) = sweep_cell(dist, seeds, |seed, dist| {
+                    let cfg = SimulatedAnnealingConfig {
+                        target_acceptance: chi0,
+                        final_temperature_ratio: ratio,
+                        ..SimulatedAnnealingConfig::default()
+                    };
+                    let sa = SimulatedAnnealing::new(cfg)
+                        .with_delta(Arc::new(reverse_delta(dist.clone())));
+                    base_ga(seed, dist)
+                        .with_local_search_operator(Arc::new(sa))
+                        .build()
+                        .expect("SA sweep config")
+                });
+                println!(
+                    "{:<44} {:>10.4} {:>9} {:>11.0} {:>11.0}",
+                    format!("SA chi0={chi0} ratio={ratio}"),
+                    l,
+                    gap(l, *opt),
+                    e,
+                    d
+                );
+            }
+        }
+
+        for max_iterations in [500, 1000, 2000] {
+            for max_no_improve in [250, 500] {
+                let (l, e, d) = sweep_cell(dist, seeds, |seed, dist| {
+                    let cfg = PermutationHillClimbingConfig {
+                        max_iterations,
+                        max_no_improve,
+                        ..PermutationHillClimbingConfig::default()
+                    };
+                    base_ga(seed, dist)
+                        .with_local_search(LocalSearch::PermutationHillClimbing(cfg))
+                        .build()
+                        .expect("HC sweep config")
+                });
+                println!(
+                    "{:<44} {:>10.4} {:>9} {:>11.0} {:>11.0}",
+                    format!("HC max_iter={max_iterations} no_improve={max_no_improve}"),
+                    l,
+                    gap(l, *opt),
+                    e,
+                    d
+                );
+            }
+        }
+    }
+}
