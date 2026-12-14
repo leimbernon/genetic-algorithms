@@ -1672,3 +1672,541 @@ fn simulated_annealing_improves_tour_inside_ga() {
     );
     assert_eq!(best.fitness(), circle_tour_length(best.dna()));
 }
+
+fn every_neighbourhood() -> [genetic_algorithms::operations::PermutationNeighbourhood; 4] {
+    use genetic_algorithms::operations::PermutationNeighbourhood::*;
+    [Swap, Insertion, TwoOpt, Mixed]
+}
+
+fn sa_config(
+    neighbourhood: genetic_algorithms::operations::PermutationNeighbourhood,
+) -> SimulatedAnnealingConfig {
+    SimulatedAnnealingConfig {
+        neighbourhood,
+        max_iterations: 200,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn simulated_annealing_property_valid_never_worse() {
+    let negated = |dna: &[PermGene]| -circle_tour_length(dna);
+    for neighbourhood in every_neighbourhood() {
+        let config = sa_config(neighbourhood);
+        for problem_solving in [
+            ProblemSolving::Minimization,
+            ProblemSolving::Maximization,
+            ProblemSolving::FixedFitness,
+        ] {
+            let fitness_fn: &(dyn Fn(&[PermGene]) -> f64 + Sync) =
+                if problem_solving == ProblemSolving::Maximization {
+                    &negated
+                } else {
+                    &circle_tour_length
+                };
+            for n in [0usize, 1, 2, 3, 5, 20] {
+                for seed in 0..5u64 {
+                    let mut individual = shuffled_individual(n, seed, fitness_fn);
+                    let start = individual.fitness();
+                    let mut r = rng::make_rng_stream(Some(seed), 1, 0);
+                    let mut ctx = context(&mut r, None, problem_solving);
+                    let label = format!("{config:?} {problem_solving:?} n={n} seed={seed}");
+
+                    let result = config.improve(&mut individual, fitness_fn, &mut ctx);
+                    assert!(result.is_ok(), "{label}: {result:?}");
+
+                    let mut ids = gene_ids(individual.dna());
+                    ids.sort();
+                    assert_eq!(ids, (0..n as i32).collect::<Vec<i32>>(), "{label}: ids");
+                    assert_eq!(
+                        sorted_values(individual.dna()),
+                        (0..n as i32).collect::<Vec<i32>>(),
+                        "{label}: values"
+                    );
+                    let end = individual.fitness();
+                    match problem_solving {
+                        ProblemSolving::Maximization => assert!(end >= start, "{label}: worse"),
+                        _ => assert!(end <= start, "{label}: worse"),
+                    }
+                    assert_eq!(end, fitness_fn(individual.dna()), "{label}: stale fitness");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn simulated_annealing_returns_best_seen() {
+    use std::sync::Mutex;
+
+    for neighbourhood in every_neighbourhood() {
+        // Near random walk: the walk ends far from the best point it visited.
+        let config = SimulatedAnnealingConfig {
+            neighbourhood,
+            max_iterations: 300,
+            initial_temperature: Some(1e6),
+            cooling_rate: Some(0.999_999),
+            ..Default::default()
+        };
+        let mut individual = shuffled_individual(12, 4, &circle_tour_length);
+        let lowest = Mutex::new(individual.fitness());
+        let recording = |dna: &[PermGene]| {
+            let value = circle_tour_length(dna);
+            let mut lowest = lowest.lock().unwrap();
+            if value < *lowest {
+                *lowest = value;
+            }
+            value
+        };
+
+        let mut r = rng::make_rng_stream(Some(8), 0, 0);
+        let mut ctx = context(&mut r, None, ProblemSolving::Minimization);
+        config
+            .improve(&mut individual, &recording, &mut ctx)
+            .unwrap();
+
+        let lowest = *lowest.lock().unwrap();
+        assert_eq!(
+            individual.fitness().to_bits(),
+            lowest.to_bits(),
+            "{neighbourhood:?}: not the best seen"
+        );
+        assert_eq!(
+            individual.fitness(),
+            circle_tour_length(individual.dna()),
+            "{neighbourhood:?}: stored fitness does not match the restored DNA"
+        );
+    }
+}
+
+#[test]
+fn simulated_annealing_min_max_mirrored() {
+    let negated = |dna: &[PermGene]| -circle_tour_length(dna);
+    for neighbourhood in every_neighbourhood() {
+        for n in [3usize, 7, 20] {
+            let config = sa_config(neighbourhood);
+            let mut minimised = shuffled_individual(n, 9, &circle_tour_length);
+            let mut maximised = shuffled_individual(n, 9, &negated);
+
+            let mut r = rng::make_rng_stream(Some(21), 4, 2);
+            let mut ctx = context(&mut r, None, ProblemSolving::Minimization);
+            config
+                .improve(&mut minimised, &circle_tour_length, &mut ctx)
+                .unwrap();
+
+            let mut r = rng::make_rng_stream(Some(21), 4, 2);
+            let mut ctx = context(&mut r, None, ProblemSolving::Maximization);
+            config.improve(&mut maximised, &negated, &mut ctx).unwrap();
+
+            assert_eq!(
+                gene_ids(minimised.dna()),
+                gene_ids(maximised.dna()),
+                "{neighbourhood:?} n={n}"
+            );
+            assert_eq!(
+                minimised.fitness(),
+                -maximised.fitness(),
+                "{neighbourhood:?} n={n}"
+            );
+        }
+    }
+}
+
+#[test]
+fn simulated_annealing_explicit_temperature_and_cooling_override() {
+    use std::sync::Mutex;
+
+    // Some(t) skips calibration: exactly max_iterations evaluations.
+    let calls = AtomicUsize::new(0);
+    let counting = |dna: &[PermGene]| {
+        calls.fetch_add(1, Ordering::SeqCst);
+        circle_tour_length(dna)
+    };
+    let config = SimulatedAnnealingConfig {
+        max_iterations: 50,
+        initial_temperature: Some(0.5),
+        ..Default::default()
+    };
+    let mut r = rng::make_rng_stream(Some(2), 0, 0);
+    let mut individual = shuffled_individual(15, 6, &circle_tour_length);
+    let mut ctx = context(&mut r, None, ProblemSolving::Minimization);
+    config
+        .improve(&mut individual, &counting, &mut ctx)
+        .unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 50, "no calibration expected");
+
+    // A NaN stored fitness costs exactly one baseline evaluation.
+    calls.store(0, Ordering::SeqCst);
+    let mut r = rng::make_rng_stream(Some(2), 0, 0);
+    let mut individual = shuffled_individual(15, 6, &circle_tour_length);
+    individual.set_fitness(f64::NAN);
+    let mut ctx = context(&mut r, None, ProblemSolving::Minimization);
+    config
+        .improve(&mut individual, &counting, &mut ctx)
+        .unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 51, "NaN baseline");
+
+    // Auto-calibration adds at most calibration_samples evaluations.
+    calls.store(0, Ordering::SeqCst);
+    let config = SimulatedAnnealingConfig {
+        max_iterations: 50,
+        calibration_samples: 10,
+        ..Default::default()
+    };
+    let mut r = rng::make_rng_stream(Some(2), 0, 0);
+    let mut individual = shuffled_individual(15, 6, &circle_tour_length);
+    let mut ctx = context(&mut r, None, ProblemSolving::Minimization);
+    config
+        .improve(&mut individual, &counting, &mut ctx)
+        .unwrap();
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        60,
+        "10 calibration + 50 proposals"
+    );
+
+    // cooling_rate is used as given: a vanishing rate freezes the walk after
+    // the first proposal (greedy descent); a rate near 1 keeps it a random walk.
+    let mean_candidate = |cooling_rate: f64| {
+        let values = Mutex::new(Vec::new());
+        let recording = |dna: &[PermGene]| {
+            let value = circle_tour_length(dna);
+            values.lock().unwrap().push(value);
+            value
+        };
+        let config = SimulatedAnnealingConfig {
+            max_iterations: 400,
+            initial_temperature: Some(1e9),
+            cooling_rate: Some(cooling_rate),
+            ..Default::default()
+        };
+        let mut r = rng::make_rng_stream(Some(5), 0, 0);
+        let mut individual = shuffled_individual(20, 3, &circle_tour_length);
+        let mut ctx = context(&mut r, None, ProblemSolving::Minimization);
+        config
+            .improve(&mut individual, &recording, &mut ctx)
+            .unwrap();
+        let values = values.lock().unwrap();
+        assert_eq!(values.len(), 400);
+        values.iter().sum::<f64>() / values.len() as f64
+    };
+    let walking = mean_candidate(0.999_999_9);
+    let greedy = mean_candidate(1e-300);
+    assert!(
+        walking > greedy + 5.0,
+        "walk mean {walking} should sit far above greedy mean {greedy}"
+    );
+}
+
+#[test]
+fn simulated_annealing_mixed_uses_all_move_types() {
+    use genetic_algorithms::operations::PermutationNeighbourhood;
+    use std::sync::Mutex;
+
+    // A near random walk accepts (practically) every proposal, so successive
+    // evaluated DNAs differ by exactly one move and can be classified.
+    let config = SimulatedAnnealingConfig {
+        neighbourhood: PermutationNeighbourhood::Mixed,
+        max_iterations: 200,
+        initial_temperature: Some(1e9),
+        cooling_rate: Some(0.999_999_9),
+        ..Default::default()
+    };
+    let mut individual = shuffled_individual(8, 2, &circle_tour_length);
+    let seen = Mutex::new((
+        individual
+            .dna()
+            .iter()
+            .map(|g| g.value)
+            .collect::<Vec<i32>>(),
+        [0usize; 4], // swap-like, reverse, insertion, other
+    ));
+    let classifying = |dna: &[PermGene]| {
+        let now: Vec<i32> = dna.iter().map(|g| g.value).collect();
+        let mut guard = seen.lock().unwrap();
+        let (previous, counts) = &mut *guard;
+        let changed: Vec<usize> = (0..now.len()).filter(|&i| now[i] != previous[i]).collect();
+        let class = match (changed.first(), changed.last()) {
+            (Some(&lo), Some(&hi)) => {
+                let before = &previous[lo..=hi];
+                let after = &now[lo..=hi];
+                let reversed: Vec<i32> = before.iter().rev().copied().collect();
+                let mut left = before.to_vec();
+                left.rotate_left(1);
+                let mut right = before.to_vec();
+                right.rotate_right(1);
+                if changed.len() == 2 {
+                    0
+                } else if after == reversed.as_slice() {
+                    1
+                } else if after == left.as_slice() || after == right.as_slice() {
+                    2
+                } else {
+                    3
+                }
+            }
+            _ => 3,
+        };
+        counts[class] += 1;
+        *previous = now;
+        drop(guard);
+        circle_tour_length(dna)
+    };
+
+    let mut r = rng::make_rng_stream(Some(13), 0, 0);
+    let mut ctx = context(&mut r, None, ProblemSolving::Minimization);
+    config
+        .improve(&mut individual, &classifying, &mut ctx)
+        .unwrap();
+
+    let counts = seen.lock().unwrap().1;
+    assert!(counts[0] > 0, "no swap-like move seen: {counts:?}");
+    assert!(counts[1] > 0, "no reversal seen: {counts:?}");
+    assert!(counts[2] > 0, "no insertion seen: {counts:?}");
+    assert_eq!(counts[3], 0, "unclassifiable moves: {counts:?}");
+    assert_eq!(counts.iter().sum::<usize>(), 200);
+
+    // Mixed on two genes only has Swap and Insertion and stays valid.
+    for seed in 0..5u64 {
+        let mut individual = shuffled_individual(2, seed, &circle_tour_length);
+        let mut r = rng::make_rng_stream(Some(seed), 0, 0);
+        let mut ctx = context(&mut r, None, ProblemSolving::Minimization);
+        config
+            .improve(&mut individual, &circle_tour_length, &mut ctx)
+            .unwrap();
+        assert_eq!(sorted_values(individual.dna()), vec![0, 1]);
+    }
+}
+
+#[test]
+fn simulated_annealing_expired_deadline_evaluates_nothing() {
+    for neighbourhood in every_neighbourhood() {
+        for initial_temperature in [None, Some(1.0)] {
+            for stored in [
+                circle_tour_length(shuffled_individual(10, 1, &circle_tour_length).dna()),
+                f64::NAN,
+            ] {
+                let config = SimulatedAnnealingConfig {
+                    initial_temperature,
+                    ..sa_config(neighbourhood)
+                };
+                let calls = AtomicUsize::new(0);
+                let counting = |dna: &[PermGene]| {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    circle_tour_length(dna)
+                };
+                let mut individual = shuffled_individual(10, 1, &circle_tour_length);
+                individual.set_fitness(stored);
+                let before = gene_ids(individual.dna());
+
+                let mut r = rng::make_rng_stream(Some(1), 0, 0);
+                let mut ctx = context(
+                    &mut r,
+                    Some(Instant::now() - Duration::from_secs(1)),
+                    ProblemSolving::Minimization,
+                );
+                let result = config.improve(&mut individual, &counting, &mut ctx);
+
+                assert_eq!(result, Ok(0), "{config:?}");
+                assert_eq!(calls.load(Ordering::SeqCst), 0, "{config:?}: evaluated");
+                assert_eq!(
+                    gene_ids(individual.dna()),
+                    before,
+                    "{config:?}: DNA changed"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn simulated_annealing_stops_at_deadline_in_calibration_and_annealing() {
+    let slow = |dna: &[PermGene]| {
+        std::thread::sleep(Duration::from_millis(1));
+        circle_tour_length(dna)
+    };
+    // Calibration alone would take far longer than the deadline.
+    for initial_temperature in [None, Some(1.0)] {
+        let config = SimulatedAnnealingConfig {
+            max_iterations: 1_000_000,
+            calibration_samples: 1_000_000,
+            initial_temperature,
+            ..Default::default()
+        };
+        let mut individual = shuffled_individual(10, 1, &circle_tour_length);
+        let mut r = rng::make_rng_stream(Some(1), 0, 0);
+        let mut ctx = context(
+            &mut r,
+            Some(Instant::now() + Duration::from_millis(30)),
+            ProblemSolving::Minimization,
+        );
+        let started = Instant::now();
+        config.improve(&mut individual, &slow, &mut ctx).unwrap();
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "{initial_temperature:?}: ignored the deadline"
+        );
+        assert_eq!(
+            individual.fitness(),
+            circle_tour_length(individual.dna()),
+            "{initial_temperature:?}: stale fitness after the deadline"
+        );
+    }
+}
+
+#[test]
+fn simulated_annealing_rejects_invalid_config() {
+    let base = SimulatedAnnealingConfig::default();
+    let invalid = [
+        SimulatedAnnealingConfig {
+            target_acceptance: 0.0,
+            ..base
+        },
+        SimulatedAnnealingConfig {
+            target_acceptance: 1.0,
+            ..base
+        },
+        SimulatedAnnealingConfig {
+            target_acceptance: f64::NAN,
+            ..base
+        },
+        SimulatedAnnealingConfig {
+            final_temperature_ratio: 1.5,
+            ..base
+        },
+        SimulatedAnnealingConfig {
+            final_temperature_ratio: 0.0,
+            ..base
+        },
+        SimulatedAnnealingConfig {
+            cooling_rate: Some(1.0),
+            ..base
+        },
+        SimulatedAnnealingConfig {
+            cooling_rate: Some(0.0),
+            ..base
+        },
+        SimulatedAnnealingConfig {
+            initial_temperature: Some(-1.0),
+            ..base
+        },
+        SimulatedAnnealingConfig {
+            initial_temperature: Some(0.0),
+            ..base
+        },
+        SimulatedAnnealingConfig {
+            initial_temperature: Some(f64::NAN),
+            ..base
+        },
+        SimulatedAnnealingConfig {
+            initial_temperature: Some(f64::INFINITY),
+            ..base
+        },
+        SimulatedAnnealingConfig {
+            calibration_samples: 0,
+            initial_temperature: None,
+            ..base
+        },
+    ];
+    for config in invalid {
+        assert!(
+            matches!(config.validate(), Err(GaError::ConfigurationError(_))),
+            "{config:?} should be rejected"
+        );
+        let calls = AtomicUsize::new(0);
+        let counting = |dna: &[PermGene]| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            circle_tour_length(dna)
+        };
+        let mut individual = shuffled_individual(8, 1, &circle_tour_length);
+        let before = gene_ids(individual.dna());
+        let mut r = rng::make_rng_stream(Some(1), 0, 0);
+        let mut ctx = context(&mut r, None, ProblemSolving::Minimization);
+        let result = config.improve(&mut individual, &counting, &mut ctx);
+        assert!(
+            matches!(result, Err(GaError::ConfigurationError(_))),
+            "{config:?}: {result:?}"
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 0, "{config:?}: evaluated");
+        assert_eq!(gene_ids(individual.dna()), before);
+    }
+
+    // calibration_samples == 0 is fine when T0 is fixed.
+    let fixed = SimulatedAnnealingConfig {
+        calibration_samples: 0,
+        initial_temperature: Some(1.0),
+        ..base
+    };
+    assert!(fixed.validate().is_ok());
+    assert!(base.validate().is_ok());
+    assert!(ChromosomeLocalSearch::<Perm>::requires_permutation(&base));
+    assert!(ChromosomeLocalSearch::<Perm>::requires_permutation(
+        &SimulatedAnnealing::<PermGene>::new(base)
+    ));
+}
+
+#[test]
+fn simulated_annealing_is_idempotent_for_same_stream() {
+    for neighbourhood in every_neighbourhood() {
+        let config = sa_config(neighbourhood);
+        let original = shuffled_individual(12, 5, &circle_tour_length);
+        let mut first = original.clone();
+        let mut second = original.clone();
+
+        for individual in [&mut first, &mut second] {
+            let mut r = rng::make_rng_stream(Some(11), 2, 0);
+            let mut ctx = context(&mut r, None, ProblemSolving::Minimization);
+            config
+                .improve(individual, &circle_tour_length, &mut ctx)
+                .unwrap();
+        }
+
+        assert_eq!(
+            gene_ids(first.dna()),
+            gene_ids(second.dna()),
+            "{neighbourhood:?}"
+        );
+        assert_eq!(
+            first.fitness().to_bits(),
+            second.fitness().to_bits(),
+            "{neighbourhood:?}"
+        );
+    }
+}
+
+#[cfg(feature = "parallel")]
+#[test]
+fn simulated_annealing_identical_on_1_and_4_threads() {
+    use genetic_algorithms::rng::make_rng_stream;
+    use rayon::ThreadPoolBuilder;
+
+    let build_inputs = || -> Vec<(Perm, rand::rngs::SmallRng)> {
+        (0..16u64)
+            .map(|i| {
+                (
+                    shuffled_individual(15, i, &circle_tour_length),
+                    make_rng_stream(Some(7), 3, i),
+                )
+            })
+            .collect()
+    };
+    let refine = |(mut individual, mut r): (Perm, rand::rngs::SmallRng)| {
+        let config = SimulatedAnnealingConfig {
+            neighbourhood: genetic_algorithms::operations::PermutationNeighbourhood::Mixed,
+            ..Default::default()
+        };
+        let mut ctx = LocalSearchContext::new(&mut r, 3, None, ProblemSolving::Minimization);
+        config
+            .improve(&mut individual, &circle_tour_length, &mut ctx)
+            .unwrap();
+        (gene_ids(individual.dna()), individual.fitness().to_bits())
+    };
+
+    let pool1 = ThreadPoolBuilder::new().num_threads(1).build().unwrap();
+    let results_1: Vec<_> = pool1.install(|| build_inputs().into_par_iter().map(refine).collect());
+    let pool4 = ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+    let results_4: Vec<_> = pool4.install(|| build_inputs().into_par_iter().map(refine).collect());
+
+    assert_eq!(results_1.len(), 16);
+    assert_eq!(results_1, results_4);
+}
