@@ -45,9 +45,9 @@
 
 ### PLS — Permutation local search for UniqueChromosome (#296, #153)
 
-- [ ] **PLS-01**: User can apply `PermutationHillClimbing` with `Swap`, `Insertion`, `TwoOpt` or `Mixed` neighbourhoods and `FirstImprovement` / `BestImprovement` (optional sample size) acceptance
+- [x] **PLS-01**: User can apply `PermutationHillClimbing` with `Swap`, `Insertion`, `TwoOpt` or `Mixed` neighbourhoods and `FirstImprovement` / `BestImprovement` (optional sample size) acceptance
 - [ ] **PLS-02**: User can apply `SimulatedAnnealing` (geometric cooling, `exp(-delta/T)` acceptance, optional auto-calibrated initial temperature) that returns the best solution seen
-- [ ] **PLS-03**: Results are always valid permutations (same alphabet, no duplicates); hill climbing never worsens fitness; both respect minimisation and maximisation and poll the deadline inside their loops
+- [x] **PLS-03**: Results are always valid permutations (same alphabet, no duplicates); hill climbing never worsens fitness; both respect minimisation and maximisation and poll the deadline inside their loops
 - [ ] **PLS-04**: User can supply an optional delta-evaluation hook for moves; operators fall back to full evaluation when it returns `None`
 - [ ] **PLS-05**: Using a permutation operator on a non-permutation chromosome is rejected at `build()`
 - [ ] **PLS-06**: On a small TSP instance the memetic GA beats the plain GA at equal generations (10-iteration retry test); a divan benchmark compares GA vs memetic GA
@@ -99,9 +99,9 @@
 | LSS-03 | Phase 88 | Pending |
 | LSS-04 | Phase 88 | Pending |
 | LSS-05 | Phase 88 | Pending |
-| PLS-01 | Phase 89 | Pending |
+| PLS-01 | Phase 89 | Complete |
 | PLS-02 | Phase 89 | Pending |
-| PLS-03 | Phase 89 | Pending |
+| PLS-03 | Phase 89 | Complete |
 | PLS-04 | Phase 89 | Pending |
 | PLS-05 | Phase 89 | Pending |
 | PLS-06 | Phase 89 | Pending |

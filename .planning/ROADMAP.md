@@ -378,11 +378,11 @@ Plans:
   - Poll `ctx.expired()` inside loops and cap neighbourhood size. Retry-loop TSP test (up to 10 attempts) to avoid flakiness; wire all new test files into their harness.
   - Deliverables outside `src/`: `[[bench]] local_search` (`harness = false`, divan), `[[example]]` entry with `required-features = ["logging"]`, `docs/memetic.md` rewrite.
   - Verifying this phase closes #296 and #153.
-**Plans**: 7 plans
+**Plans**: 1/7 plans executed
 
 Plans:
 **Wave 1**
-- [ ] 89-01-PLAN.md — Tracer: neighbourhood helpers + `PermutationHillClimbing` (Swap/Insertion/TwoOpt/Mixed, First/BestImprovement) end-to-end in a memetic Ga; `requires_permutation`; property/determinism tests (wave 1)
+- [x] 89-01-PLAN.md — Tracer: neighbourhood helpers + `PermutationHillClimbing` (Swap/Insertion/TwoOpt/Mixed, First/BestImprovement) end-to-end in a memetic Ga; `requires_permutation`; property/determinism tests (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 89-02-PLAN.md — `SimulatedAnnealing` (calibrated T0, budget-derived cooling, best-so-far) + guarantees tests (wave 2)
@@ -409,6 +409,6 @@ Phases execute in numeric order (85 → 86 → 87 → 88 → 89); the f32 track 
 | 86. GP with f32 Terminals | 0/TBD | Not started | - |
 | 87. Pluggable Local Search Foundation | 7/7 | Complete | 2026-12-11 |
 | 88. Local Search Statistics & Observer | 4/4 | In Progress | - |
-| 89. Permutation Local Search & TSP Memetic Example | 0/7 | Planned | - |
+| 89. Permutation Local Search & TSP Memetic Example | 1/7 | In Progress | - |
 
 *Progress for shipped milestones (Phases 1-84) is preserved in `.planning/milestones/v3.0.0-ROADMAP.md`.*

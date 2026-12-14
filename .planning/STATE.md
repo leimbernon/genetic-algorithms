@@ -5,16 +5,16 @@ milestone_name: f32 Support & Pluggable Local Search
 current_phase: 89
 current_phase_name: Permutation Local Search & TSP Memetic Example
 status: executing
-stopped_at: Phase 89 context gathered
-last_updated: "2026-12-14T13:05:15.125Z"
+stopped_at: Completed 89-01-PLAN.md
+last_updated: "2026-12-14T13:14:32.375Z"
 last_activity: 2026-12-14
 last_activity_desc: Phase 89 execution started
-state_head: 9a7bd60cbbf2cebfc4041c58917ff55bc1c1e93b
+state_head: a3e2e418211d70adb216ac957c3948d5eabe34dd
 progress:
   total_phases: 5
   completed_phases: 1
   total_plans: 26
-  completed_plans: 19
+  completed_plans: 20
   percent: 20
 ---
 
@@ -31,8 +31,8 @@ See: .planning/PROJECT.md (updated 2026-12-10)
 
 Milestone: v3.1.0 — f32 Support & Pluggable Local Search (Phases 85-89)
 Phase: 89 (Permutation Local Search & TSP Memetic Example) — EXECUTING
-Plan: 1 of 7
-Status: Executing Phase 89
+Plan: 2 of 7
+Status: Ready to execute
 Last activity: 2026-12-14 — Phase 89 execution started
 
 Progress: [██░░░░░░░░] 20%
@@ -70,6 +70,7 @@ Tracks: f32 (85 → 86) and local search (87 → 88 → 89) are independent and 
 - [Phase 85]: Plan 85-01: f64 to_bits fingerprints (tests/test_f64_fingerprint.rs, commit 531e656) are enforced only on macos-aarch64; goldens guard other platforms.
 - [Phase 87]: 87-04: local_search_step and refine_offspring require U::Gene: Debug (hash_dna for the untouched-individual exemption)
 - [Phase 87]: 87-05: FixedFitness penalties stay additive; only Maximization subtracts. Local search wraps the raw function with constraints::penalize only when constraint fns and a strategy exist
+- [Phase 89]: 89-01: pair-index decode is an O(n) row walk (no allocation); single-stage and Mixed neighbourhoods share one VND stage loop; BestImprovement applies the best already-evaluated move even when a pass is cut short
 
 ### Decisions (v3.1.0 — locked at roadmap creation)
 
@@ -137,9 +138,9 @@ Items acknowledged and deferred at milestone close on 2026-06-24:
 
 ## Session Continuity
 
-Last session: 2026-12-14T12:13:35.542Z
-Stopped at: Phase 89 context gathered
-Resume file: .planning/phases/89-permutation-local-search-tsp-memetic-example/89-CONTEXT.md
+Last session: 2026-12-14T13:14:32.349Z
+Stopped at: Completed 89-01-PLAN.md
+Resume file: None
 
 ### Phase 86 Context Session (2026-12-10)
 Phase: 86 (GP with f32 Terminals) — CONTEXT gathered
@@ -179,6 +180,7 @@ Next: /gsd-plan-phase 86
 | Phase 87 P05 | 40min | 2 tasks | 6 files |
 | Phase 88 P02 | 45min | 3 tasks | 4 files |
 | Phase 88 P03 | 30min | 3 tasks | 8 files |
+| Phase 89 P01 | 45min | 3 tasks | 6 files |
 
 ## Operator Next Steps
 
