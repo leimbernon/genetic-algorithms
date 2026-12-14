@@ -187,6 +187,10 @@ name = "job_scheduling"
 required-features = ["logging"]
 
 [[example]]
+name = "tsp_local_search"
+required-features = ["logging"]
+
+[[example]]
 name = "onemax_extension"
 required-features = ["logging"]
 
