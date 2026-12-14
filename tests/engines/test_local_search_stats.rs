@@ -701,7 +701,6 @@ mod additional_integration_tests {
         ChromosomeT, ConfigurationT, CrossoverConfig, LinearChromosome, LocalSearchConfig,
         MutationConfig, SelectionConfig, StoppingConfig,
     };
-    use rand::Rng;
     use std::sync::{Arc, Mutex};
 
     type Chrom = RangeChromosome<f64>;
@@ -778,6 +777,7 @@ mod additional_integration_tests {
             self.calls.lock().unwrap().clone()
         }
 
+        #[allow(dead_code)]
         fn call_count(&self) -> usize {
             self.calls.lock().unwrap().len()
         }

@@ -4,15 +4,12 @@
 //! and is implemented by all four built-in observers.
 
 use genetic_algorithms::chromosomes::Binary;
-use genetic_algorithms::ga::TerminationCause;
 use genetic_algorithms::observer::{
-    CompositeObserver, ExtensionEvent, GaObserver, IslandGaObserver, LogObserver, NoopObserver,
-    Nsga2Observer,
+    CompositeObserver, GaObserver, IslandGaObserver, LogObserver, NoopObserver, Nsga2Observer,
 };
-use genetic_algorithms::stats::{GenerationStats, LocalSearchStats};
+use genetic_algorithms::stats::LocalSearchStats;
 use genetic_algorithms::traits::ChromosomeT;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 /// Custom observer that records `on_local_search` calls for verification.
 #[derive(Clone, Default)]
