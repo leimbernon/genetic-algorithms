@@ -13,8 +13,8 @@
 //!
 //! - move counting and allocation-free decoding of a linear index into a move,
 //! - in-place apply / undo,
-//! - the single min/max direction helper [`gain`],
-//! - a zero-allocation pseudo-random scan order ([`ScanOrder`]).
+//! - the single min/max direction helper `gain`,
+//! - a zero-allocation pseudo-random scan order (`ScanOrder`).
 
 use crate::configuration::ProblemSolving;
 use crate::traits::LinearChromosome;
@@ -143,7 +143,6 @@ pub(crate) fn decode_move(kind: MoveKind, n: usize, index: usize) -> Permutation
 }
 
 /// Draws one uniformly random move of `kind`, or `None` when none exists.
-#[allow(dead_code)] // first used by BestImprovement sampling (plan 89-01 task 2)
 pub(crate) fn random_move<R: Rng>(
     kind: MoveKind,
     n: usize,
