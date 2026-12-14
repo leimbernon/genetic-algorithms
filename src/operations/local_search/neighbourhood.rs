@@ -16,6 +16,7 @@
 //! - the single min/max direction helper `gain`,
 //! - a zero-allocation pseudo-random scan order (`ScanOrder`).
 
+use super::context::LocalSearchContext;
 use crate::configuration::ProblemSolving;
 use crate::traits::LinearChromosome;
 use rand::Rng;
@@ -288,17 +289,151 @@ pub(crate) fn kinds_for(neighbourhood: PermutationNeighbourhood, n: usize) -> &'
     }
 }
 
-/// Applies `mv` to the individual's DNA and returns the fitness of the result.
+/// Optional O(1) move-delta hook for permutation local search.
 ///
-/// The caller keeps the move on acceptance and calls [`undo_move`] on
-/// rejection.
+/// A hook lets an operator score a [`PermutationMove`] without applying it and
+/// without calling the full fitness function. Attach one with
+/// [`PermutationHillClimbing::with_delta`](super::PermutationHillClimbing::with_delta)
+/// or [`SimulatedAnnealing::with_delta`](super::SimulatedAnnealing::with_delta).
+/// Any `Fn(&[G], PermutationMove) -> Option<f64> + Send + Sync` closure is a
+/// hook.
+///
+/// # Contract
+///
+/// - `dna` is the **current** DNA, before the move is applied. The move
+///   semantics are exactly those documented on [`PermutationMove`].
+/// - Return `Some(new_fitness - old_fitness)`, in the same units and with the
+///   same sign as the fitness function. The operator applies the
+///   `Minimization` / `Maximization` direction itself, so a hook never reasons
+///   about it.
+/// - Return `None` to say "evaluate this move fully": the operator applies the
+///   move and calls the fitness function.
+/// - The hook knows only the raw objective. While
+///   [`LocalSearchContext::penalties_active`] is `true` the fitness function is
+///   penalised, so the hook is never called and every move is fully evaluated.
+/// - After any call that used the hook, the operator evaluates the final DNA
+///   once with the fitness function, stores that value, and restores the start
+///   DNA when the result is not strictly better than the start. A wrong hook
+///   therefore costs search quality, never a stale or worse stored fitness.
+/// - A `NaN` or infinite delta is never accepted.
+/// - Only calls that return `Some` are counted, in
+///   `LocalSearchStats::delta_evaluations`; a `None` is followed by a full
+///   evaluation counted in `LocalSearchStats::evaluations`, so a move is never
+///   counted twice.
+/// - A panicking hook propagates like a panicking fitness function; it is not
+///   caught.
+///
+/// # Examples
+///
+/// ```rust
+/// use genetic_algorithms::genotypes::UniqueGenotype;
+/// use genetic_algorithms::operations::{
+///     PermutationHillClimbing, PermutationHillClimbingConfig, PermutationMove,
+/// };
+/// use std::sync::Arc;
+///
+/// // Tour length is not cheap for Swap or Insert, so the hook answers only
+/// // for `Reverse` and returns `None` otherwise.
+/// let hook = |_dna: &[UniqueGenotype<i32>], mv: PermutationMove| match mv {
+///     PermutationMove::Reverse(_, _) => Some(0.0),
+///     _ => None,
+/// };
+/// let operator = PermutationHillClimbing::<UniqueGenotype<i32>>::new(
+///     PermutationHillClimbingConfig::default(),
+/// )
+/// .with_delta(Arc::new(hook));
+/// assert!(operator.has_delta());
+/// ```
+pub trait MoveDelta<G>: Send + Sync {
+    /// Returns `new_fitness - old_fitness` for `mv` applied to `dna`, or `None`
+    /// to request a full evaluation of that move.
+    fn delta(&self, dna: &[G], mv: PermutationMove) -> Option<f64>;
+}
+
+impl<G, F> MoveDelta<G> for F
+where
+    F: Fn(&[G], PermutationMove) -> Option<f64> + Send + Sync,
+{
+    fn delta(&self, dna: &[G], mv: PermutationMove) -> Option<f64> {
+        self(dna, mv)
+    }
+}
+
+/// The result of evaluating one move.
+pub(crate) struct MoveEvaluation {
+    /// Fitness the DNA would have after the move.
+    pub(crate) candidate: f64,
+    /// `true` when the move was applied to the individual (full evaluation);
+    /// `false` when the hook produced `candidate` and the DNA is unchanged.
+    pub(crate) applied: bool,
+}
+
+/// Scores `mv` for the individual.
+///
+/// With a hook that is usable (`!ctx.penalties_active()`) and answers `Some`,
+/// the move is **not** applied: the candidate is `current + delta` and the
+/// call is counted with `ctx.count_delta_evaluations(1)`. Otherwise the move
+/// is applied and the fitness function is called.
+///
+/// The caller keeps an applied move on acceptance and calls [`undo_move`] on
+/// rejection. After a delta evaluation the caller applies the move itself on
+/// acceptance and does nothing on rejection.
 pub(crate) fn evaluate_move<U: LinearChromosome>(
     individual: &mut U,
     mv: PermutationMove,
+    current: f64,
     fitness_fn: &(dyn Fn(&[U::Gene]) -> f64 + Sync),
-) -> f64 {
+    hook: Option<&dyn MoveDelta<U::Gene>>,
+    ctx: &mut LocalSearchContext<'_>,
+) -> MoveEvaluation {
+    if let Some(hook) = hook {
+        if !ctx.penalties_active() {
+            if let Some(delta) = hook.delta(individual.dna(), mv) {
+                ctx.count_delta_evaluations(1);
+                return MoveEvaluation {
+                    candidate: current + delta,
+                    applied: false,
+                };
+            }
+        }
+    }
     apply_move(individual.dna_mut(), mv);
-    fitness_fn(individual.dna())
+    MoveEvaluation {
+        candidate: fitness_fn(individual.dna()),
+        applied: true,
+    }
+}
+
+/// `true` when a hook is attached and usable for this call.
+pub(crate) fn hook_usable<G>(
+    hook: Option<&dyn MoveDelta<G>>,
+    ctx: &LocalSearchContext<'_>,
+) -> bool {
+    hook.is_some() && !ctx.penalties_active()
+}
+
+/// Final step after a call that used delta evaluations (D-03).
+///
+/// Evaluates the final DNA once with the real fitness function and stores that
+/// value. When it is not strictly better than the start, the start DNA and
+/// fitness are restored. Returns `true` when the start was restored, so the
+/// caller can report zero improvements.
+pub(crate) fn finish_after_delta<U: LinearChromosome>(
+    individual: &mut U,
+    fitness_fn: &(dyn Fn(&[U::Gene]) -> f64 + Sync),
+    ctx: &LocalSearchContext<'_>,
+    start_dna: &[U::Gene],
+    start_fitness: f64,
+) -> bool {
+    let verified = fitness_fn(individual.dna());
+    if ctx.is_better(verified, start_fitness) {
+        individual.set_fitness(verified);
+        false
+    } else {
+        individual.dna_mut().clone_from_slice(start_dna);
+        individual.set_fitness(start_fitness);
+        true
+    }
 }
 
 #[cfg(test)]

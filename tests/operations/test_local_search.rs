@@ -8,8 +8,9 @@ use genetic_algorithms::genotypes::{Range as RangeGene, UniqueGenotype};
 use genetic_algorithms::initializers::unique_random_initialization;
 use genetic_algorithms::operations::{
     Crossover, HillClimbingConfig, LegacyLocalSearch, LocalSearch, LocalSearchApplicationStrategy,
-    LocalSearchContext, Mutation, PermutationHillClimbing, PermutationHillClimbingConfig,
-    Selection, SimulatedAnnealing, SimulatedAnnealingConfig, Survivor,
+    LocalSearchContext, MoveDelta, Mutation, PermutationHillClimbing,
+    PermutationHillClimbingConfig, PermutationMove, PermutationNeighbourhood, Selection,
+    SimulatedAnnealing, SimulatedAnnealingConfig, Survivor,
 };
 use genetic_algorithms::rng;
 use genetic_algorithms::traits::{
@@ -2209,4 +2210,401 @@ fn simulated_annealing_identical_on_1_and_4_threads() {
 
     assert_eq!(results_1.len(), 16);
     assert_eq!(results_1, results_4);
+}
+
+// ---------------------------------------------------------------------------
+// Phase 89-04: MoveDelta hook
+// ---------------------------------------------------------------------------
+
+/// Exact Swap delta for [`displacement`]; `None` for every other move.
+fn displacement_swap_delta(dna: &[PermGene], mv: PermutationMove) -> Option<f64> {
+    match mv {
+        PermutationMove::Swap(i, j) => {
+            let (vi, vj) = (dna[i].value, dna[j].value);
+            let (i, j) = (i as i32, j as i32);
+            let after = (vj - i).abs() + (vi - j).abs();
+            let before = (vi - i).abs() + (vj - j).abs();
+            Some(f64::from(after - before))
+        }
+        _ => None,
+    }
+}
+
+/// Distance between two cities of the circle tour used by [`circle_tour_length`].
+fn circle_distance(a: &PermGene, b: &PermGene, n: usize) -> f64 {
+    let point = |k: i32| {
+        let angle = 2.0 * std::f64::consts::PI * f64::from(k) / n as f64;
+        (angle.cos(), angle.sin())
+    };
+    let (ax, ay) = point(a.value);
+    let (bx, by) = point(b.value);
+    ((ax - bx).powi(2) + (ay - by).powi(2)).sqrt()
+}
+
+/// Exact Reverse delta for a cyclic tour; `None` for Swap and Insert.
+fn circle_reverse_delta(dna: &[PermGene], mv: PermutationMove) -> Option<f64> {
+    let n = dna.len();
+    match mv {
+        PermutationMove::Reverse(i, j) if i == 0 && j == n - 1 => Some(0.0),
+        PermutationMove::Reverse(i, j) => {
+            let a = &dna[(i + n - 1) % n];
+            let b = &dna[i];
+            let c = &dna[j];
+            let d = &dna[(j + 1) % n];
+            Some(
+                circle_distance(a, c, n) + circle_distance(b, d, n)
+                    - circle_distance(a, b, n)
+                    - circle_distance(c, d, n),
+            )
+        }
+        _ => None,
+    }
+}
+
+fn swap_hc_config() -> PermutationHillClimbingConfig {
+    PermutationHillClimbingConfig {
+        neighbourhood: PermutationNeighbourhood::Swap,
+        ..Default::default()
+    }
+}
+
+fn two_opt_sa_config() -> SimulatedAnnealingConfig {
+    SimulatedAnnealingConfig {
+        neighbourhood: PermutationNeighbourhood::TwoOpt,
+        max_iterations: 300,
+        ..Default::default()
+    }
+}
+
+const SCRAMBLED: [i32; 12] = [5, 11, 2, 8, 0, 9, 3, 10, 1, 7, 4, 6];
+
+/// A scrambled tour individual with its fitness set from `fitness_fn`.
+fn scrambled_tour(fitness_fn: &dyn Fn(&[PermGene]) -> f64) -> Perm {
+    let mut individual = perm_individual(&SCRAMBLED);
+    let f = fitness_fn(individual.dna());
+    individual.set_fitness(f);
+    individual
+}
+
+fn values(dna: &[PermGene]) -> Vec<i32> {
+    dna.iter().map(|g| g.value).collect()
+}
+
+#[test]
+fn delta_hook_used_and_counted_inside_ga() {
+    const N: usize = 20;
+    let alphabet: Vec<i32> = (0..N as i32).collect();
+    let operator = PermutationHillClimbing::<PermGene>::new(swap_hc_config())
+        .with_delta(Arc::new(displacement_swap_delta));
+    assert!(operator.has_delta());
+
+    let mut ga = Ga::<Perm>::new()
+        .with_population_size(20)
+        .with_max_generations(5)
+        .with_problem_solving(ProblemSolving::Minimization)
+        .with_selection_method(Selection::Tournament)
+        .with_crossover_method(Crossover::Order)
+        .with_mutation_method(Mutation::Swap)
+        .with_survivor_method(Survivor::Fitness)
+        .with_initialization_fn(move |_n, _| unique_random_initialization(&alphabet))
+        .with_fitness_fn(displacement)
+        .with_rng_seed(23)
+        .with_local_search_operator(Arc::new(operator))
+        .build()
+        .expect("GA build should succeed");
+
+    let best = ga
+        .run()
+        .expect("GA run should succeed")
+        .best_chromosome
+        .clone();
+
+    let stats = ga
+        .stats()
+        .iter()
+        .filter_map(|generation| generation.local_search.as_ref())
+        .collect::<Vec<_>>();
+    assert!(
+        !stats.is_empty(),
+        "no generation reported local search stats"
+    );
+    assert!(
+        stats.iter().any(|s| s.delta_evaluations > 0),
+        "the hook was never used: {stats:?}"
+    );
+    assert_eq!(
+        sorted_values(best.dna()),
+        (0..N as i32).collect::<Vec<i32>>()
+    );
+    assert_eq!(best.fitness(), displacement(best.dna()));
+}
+
+#[test]
+fn delta_hook_reduces_full_evaluations_direct_call() {
+    let calls_plain = AtomicUsize::new(0);
+    let plain_fn = |dna: &[PermGene]| {
+        calls_plain.fetch_add(1, Ordering::SeqCst);
+        displacement(dna)
+    };
+    let mut plain = scrambled_tour(&displacement);
+    let mut r = rng::make_rng_stream(Some(9), 0, 0);
+    let mut ctx = context(&mut r, None, ProblemSolving::Minimization);
+    PermutationHillClimbing::<PermGene>::new(swap_hc_config())
+        .improve(&mut plain, &plain_fn, &mut ctx)
+        .expect("plain run");
+    assert_eq!(ctx.delta_evaluations(), 0);
+
+    let calls_hook = AtomicUsize::new(0);
+    let hook_fn = |dna: &[PermGene]| {
+        calls_hook.fetch_add(1, Ordering::SeqCst);
+        displacement(dna)
+    };
+    let mut hooked = scrambled_tour(&displacement);
+    let mut r = rng::make_rng_stream(Some(9), 0, 0);
+    let mut ctx = context(&mut r, None, ProblemSolving::Minimization);
+    PermutationHillClimbing::<PermGene>::new(swap_hc_config())
+        .with_delta(Arc::new(displacement_swap_delta))
+        .improve(&mut hooked, &hook_fn, &mut ctx)
+        .expect("hooked run");
+
+    assert!(ctx.delta_evaluations() > 0);
+    assert_eq!(values(hooked.dna()), values(plain.dna()));
+    assert_eq!(hooked.fitness(), plain.fitness());
+    assert_eq!(hooked.fitness(), displacement(hooked.dna()));
+    let (plain_calls, hook_calls) = (
+        calls_plain.load(Ordering::SeqCst),
+        calls_hook.load(Ordering::SeqCst),
+    );
+    assert!(
+        hook_calls < plain_calls,
+        "hook must save full evaluations: {hook_calls} vs {plain_calls}"
+    );
+    assert_eq!(hook_calls, 1, "exactly one verifying full evaluation");
+}
+
+#[test]
+fn delta_hook_simulated_annealing_reverse_exact() {
+    let start = scrambled_tour(&circle_tour_length);
+    let start_fitness = start.fitness();
+    let mut individual = start.clone();
+    let mut r = rng::make_rng_stream(Some(4), 0, 0);
+    let mut ctx = context(&mut r, None, ProblemSolving::Minimization);
+    let operator = SimulatedAnnealing::<PermGene>::new(two_opt_sa_config())
+        .with_delta(Arc::new(circle_reverse_delta));
+    operator
+        .improve(&mut individual, &circle_tour_length, &mut ctx)
+        .expect("annealing should succeed");
+
+    assert!(ctx.delta_evaluations() > 0);
+    assert_eq!(
+        sorted_values(individual.dna()),
+        (0..12).collect::<Vec<i32>>()
+    );
+    assert_eq!(individual.fitness(), circle_tour_length(individual.dna()));
+    assert!(individual.fitness() <= start_fitness);
+    assert!(
+        individual.fitness() < start_fitness,
+        "an exact hook on a scrambled tour must improve it"
+    );
+}
+
+#[test]
+fn delta_hook_none_matches_no_hook() {
+    let none_hook = |_dna: &[PermGene], _mv: PermutationMove| -> Option<f64> { None };
+
+    // Hill climbing.
+    let mut plain = scrambled_tour(&circle_tour_length);
+    let mut r = rng::make_rng_stream(Some(11), 0, 0);
+    let mut ctx = context(&mut r, None, ProblemSolving::Minimization);
+    PermutationHillClimbing::<PermGene>::new(PermutationHillClimbingConfig::default())
+        .improve(&mut plain, &circle_tour_length, &mut ctx)
+        .unwrap();
+
+    let mut hooked = scrambled_tour(&circle_tour_length);
+    let mut r = rng::make_rng_stream(Some(11), 0, 0);
+    let mut ctx = context(&mut r, None, ProblemSolving::Minimization);
+    PermutationHillClimbing::<PermGene>::new(PermutationHillClimbingConfig::default())
+        .with_delta(Arc::new(none_hook))
+        .improve(&mut hooked, &circle_tour_length, &mut ctx)
+        .unwrap();
+    assert_eq!(ctx.delta_evaluations(), 0);
+    assert_eq!(values(hooked.dna()), values(plain.dna()));
+    assert_eq!(hooked.fitness(), plain.fitness());
+
+    // Simulated annealing.
+    let mut plain = scrambled_tour(&circle_tour_length);
+    let mut r = rng::make_rng_stream(Some(11), 0, 0);
+    let mut ctx = context(&mut r, None, ProblemSolving::Minimization);
+    SimulatedAnnealing::<PermGene>::new(two_opt_sa_config())
+        .improve(&mut plain, &circle_tour_length, &mut ctx)
+        .unwrap();
+
+    let mut hooked = scrambled_tour(&circle_tour_length);
+    let mut r = rng::make_rng_stream(Some(11), 0, 0);
+    let mut ctx = context(&mut r, None, ProblemSolving::Minimization);
+    SimulatedAnnealing::<PermGene>::new(two_opt_sa_config())
+        .with_delta(Arc::new(none_hook))
+        .improve(&mut hooked, &circle_tour_length, &mut ctx)
+        .unwrap();
+    assert_eq!(ctx.delta_evaluations(), 0);
+    assert_eq!(values(hooked.dna()), values(plain.dna()));
+    assert_eq!(hooked.fitness(), plain.fitness());
+}
+
+/// A hook that counts its calls and answers an exact-looking `Some(-1.0)`.
+fn counting_hook(calls: &Arc<AtomicUsize>) -> Arc<dyn MoveDelta<PermGene>> {
+    let calls = Arc::clone(calls);
+    Arc::new(move |_dna: &[PermGene], _mv: PermutationMove| {
+        calls.fetch_add(1, Ordering::SeqCst);
+        Some(-1.0)
+    })
+}
+
+#[test]
+fn delta_hook_ignored_when_penalties_active() {
+    let calls = Arc::new(AtomicUsize::new(0));
+
+    let mut individual = scrambled_tour(&circle_tour_length);
+    let mut r = rng::make_rng_stream(Some(2), 0, 0);
+    let mut ctx = context(&mut r, None, ProblemSolving::Minimization).with_penalties_active(true);
+    PermutationHillClimbing::<PermGene>::new(PermutationHillClimbingConfig::default())
+        .with_delta(counting_hook(&calls))
+        .improve(&mut individual, &circle_tour_length, &mut ctx)
+        .unwrap();
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        0,
+        "hill climbing called the hook"
+    );
+    assert_eq!(ctx.delta_evaluations(), 0);
+    assert_eq!(individual.fitness(), circle_tour_length(individual.dna()));
+
+    let mut individual = scrambled_tour(&circle_tour_length);
+    let mut r = rng::make_rng_stream(Some(2), 0, 0);
+    let mut ctx = context(&mut r, None, ProblemSolving::Minimization).with_penalties_active(true);
+    SimulatedAnnealing::<PermGene>::new(two_opt_sa_config())
+        .with_delta(counting_hook(&calls))
+        .improve(&mut individual, &circle_tour_length, &mut ctx)
+        .unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 0, "annealing called the hook");
+    assert_eq!(ctx.delta_evaluations(), 0);
+    assert_eq!(individual.fitness(), circle_tour_length(individual.dna()));
+}
+
+#[test]
+fn delta_hook_ignored_when_penalties_active_in_ga() {
+    const N: usize = 12;
+    let alphabet: Vec<i32> = (0..N as i32).collect();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let operator =
+        PermutationHillClimbing::<PermGene>::new(PermutationHillClimbingConfig::default())
+            .with_delta(counting_hook(&calls));
+
+    let mut ga = Ga::<Perm>::new()
+        .with_population_size(20)
+        .with_max_generations(4)
+        .with_problem_solving(ProblemSolving::Minimization)
+        .with_selection_method(Selection::Tournament)
+        .with_crossover_method(Crossover::Order)
+        .with_mutation_method(Mutation::Inversion)
+        .with_survivor_method(Survivor::Fitness)
+        .with_initialization_fn(move |_n, _| unique_random_initialization(&alphabet))
+        .with_fitness_fn(circle_tour_length)
+        .with_constraint_fns(vec![|dna: &[PermGene]| {
+            if dna[0].value == 0 {
+                0.0
+            } else {
+                1.0
+            }
+        }])
+        .with_penalty_strategy(genetic_algorithms::PenaltyStrategy::Static { coefficient: 5.0 })
+        .with_rng_seed(5)
+        .with_local_search_operator(Arc::new(operator))
+        .build()
+        .expect("GA build should succeed");
+    ga.run().expect("GA run should succeed");
+
+    let stats = ga
+        .stats()
+        .iter()
+        .filter_map(|generation| generation.local_search.as_ref())
+        .collect::<Vec<_>>();
+    assert!(!stats.is_empty(), "local search never ran");
+    assert!(stats.iter().all(|s| s.delta_evaluations == 0));
+    assert!(stats.iter().any(|s| s.evaluations > 0));
+    assert_eq!(calls.load(Ordering::SeqCst), 0, "the hook must stay unused");
+}
+
+#[test]
+fn delta_hook_lying_hook_keeps_fitness_current() {
+    let lie = |_dna: &[PermGene], _mv: PermutationMove| Some(-1000.0);
+
+    let start = scrambled_tour(&circle_tour_length);
+    let start_fitness = start.fitness();
+
+    let mut individual = start.clone();
+    let mut r = rng::make_rng_stream(Some(6), 0, 0);
+    let mut ctx = context(&mut r, None, ProblemSolving::Minimization);
+    PermutationHillClimbing::<PermGene>::new(PermutationHillClimbingConfig::default())
+        .with_delta(Arc::new(lie))
+        .improve(&mut individual, &circle_tour_length, &mut ctx)
+        .unwrap();
+    assert!(ctx.delta_evaluations() > 0);
+    assert_eq!(individual.fitness(), circle_tour_length(individual.dna()));
+    assert!(individual.fitness() <= start_fitness);
+    assert_eq!(
+        sorted_values(individual.dna()),
+        (0..12).collect::<Vec<i32>>()
+    );
+
+    let mut individual = start.clone();
+    let mut r = rng::make_rng_stream(Some(6), 0, 0);
+    let mut ctx = context(&mut r, None, ProblemSolving::Minimization);
+    SimulatedAnnealing::<PermGene>::new(two_opt_sa_config())
+        .with_delta(Arc::new(lie))
+        .improve(&mut individual, &circle_tour_length, &mut ctx)
+        .unwrap();
+    assert!(ctx.delta_evaluations() > 0);
+    assert_eq!(individual.fitness(), circle_tour_length(individual.dna()));
+    assert!(individual.fitness() <= start_fitness);
+    assert_eq!(
+        sorted_values(individual.dna()),
+        (0..12).collect::<Vec<i32>>()
+    );
+}
+
+#[test]
+fn delta_hook_nan_never_accepted() {
+    let nan = |_dna: &[PermGene], _mv: PermutationMove| Some(f64::NAN);
+    let inf = |_dna: &[PermGene], _mv: PermutationMove| Some(f64::NEG_INFINITY);
+
+    let start = scrambled_tour(&circle_tour_length);
+    let start_fitness = start.fitness();
+
+    for hook in [
+        Arc::new(nan) as Arc<dyn MoveDelta<PermGene>>,
+        Arc::new(inf) as Arc<dyn MoveDelta<PermGene>>,
+    ] {
+        let mut individual = start.clone();
+        let mut r = rng::make_rng_stream(Some(8), 0, 0);
+        let mut ctx = context(&mut r, None, ProblemSolving::Minimization);
+        let accepted =
+            PermutationHillClimbing::<PermGene>::new(PermutationHillClimbingConfig::default())
+                .with_delta(Arc::clone(&hook))
+                .improve(&mut individual, &circle_tour_length, &mut ctx)
+                .unwrap();
+        assert_eq!(accepted, 0);
+        assert_eq!(values(individual.dna()), SCRAMBLED.to_vec());
+        assert_eq!(individual.fitness(), start_fitness);
+
+        let mut individual = start.clone();
+        let mut r = rng::make_rng_stream(Some(8), 0, 0);
+        let mut ctx = context(&mut r, None, ProblemSolving::Minimization);
+        SimulatedAnnealing::<PermGene>::new(two_opt_sa_config())
+            .with_delta(hook)
+            .improve(&mut individual, &circle_tour_length, &mut ctx)
+            .unwrap();
+        assert_eq!(values(individual.dna()), SCRAMBLED.to_vec());
+        assert_eq!(individual.fitness(), start_fitness);
+    }
 }

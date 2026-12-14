@@ -8,12 +8,13 @@
 
 use super::context::LocalSearchContext;
 use super::neighbourhood::{
-    apply_move, decode_move, evaluate_move, gain, kinds_for, move_count, random_move, undo_move,
-    MoveKind, PermutationMove, PermutationNeighbourhood, ScanOrder,
+    apply_move, decode_move, evaluate_move, finish_after_delta, gain, hook_usable, kinds_for,
+    move_count, random_move, undo_move, MoveDelta, MoveEvaluation, MoveKind, PermutationMove,
+    PermutationNeighbourhood, ScanOrder,
 };
 use crate::error::GaError;
 use crate::traits::{ChromosomeLocalSearch, LinearChromosome};
-use std::marker::PhantomData;
+use std::sync::Arc;
 
 /// How a hill climber accepts a move inside one pass over the neighbourhood.
 ///
@@ -161,9 +162,17 @@ impl Default for PermutationHillClimbingConfig {
 /// );
 /// assert_eq!(operator.config().max_iterations, 1000);
 /// ```
+///
+/// # Delta evaluation
+///
+/// [`with_delta`](Self::with_delta) attaches an optional [`MoveDelta`] hook
+/// that scores a move in O(1) instead of calling the fitness function. See
+/// [`MoveDelta`] for the contract: the hook is skipped while penalties are
+/// active, a `None` answer falls back to a full evaluation, and the final DNA
+/// is always re-evaluated once with the fitness function.
 pub struct PermutationHillClimbing<G> {
     config: PermutationHillClimbingConfig,
-    _gene: PhantomData<fn() -> G>,
+    delta: Option<Arc<dyn MoveDelta<G>>>,
 }
 
 impl<G> PermutationHillClimbing<G> {
@@ -171,8 +180,19 @@ impl<G> PermutationHillClimbing<G> {
     pub fn new(config: PermutationHillClimbingConfig) -> Self {
         Self {
             config,
-            _gene: PhantomData,
+            delta: None,
         }
+    }
+
+    /// Attaches a delta-evaluation hook (see [`MoveDelta`]).
+    pub fn with_delta(mut self, delta: Arc<dyn MoveDelta<G>>) -> Self {
+        self.delta = Some(delta);
+        self
+    }
+
+    /// `true` when a delta-evaluation hook is attached.
+    pub fn has_delta(&self) -> bool {
+        self.delta.is_some()
     }
 
     /// The configuration this operator runs with.
@@ -185,7 +205,7 @@ impl<G> Clone for PermutationHillClimbing<G> {
     fn clone(&self) -> Self {
         Self {
             config: self.config,
-            _gene: PhantomData,
+            delta: self.delta.clone(),
         }
     }
 }
@@ -194,6 +214,7 @@ impl<G> std::fmt::Debug for PermutationHillClimbing<G> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PermutationHillClimbing")
             .field("config", &self.config)
+            .field("has_delta", &self.delta.is_some())
             .finish()
     }
 }
@@ -205,7 +226,7 @@ impl<U: LinearChromosome> ChromosomeLocalSearch<U> for PermutationHillClimbingCo
         fitness_fn: &(dyn Fn(&[U::Gene]) -> f64 + Sync),
         ctx: &mut LocalSearchContext<'_>,
     ) -> Result<usize, GaError> {
-        hill_climb(self, individual, fitness_fn, ctx)
+        hill_climb(self, None, individual, fitness_fn, ctx)
     }
 
     fn requires_permutation(&self) -> bool {
@@ -220,7 +241,13 @@ impl<U: LinearChromosome> ChromosomeLocalSearch<U> for PermutationHillClimbing<U
         fitness_fn: &(dyn Fn(&[U::Gene]) -> f64 + Sync),
         ctx: &mut LocalSearchContext<'_>,
     ) -> Result<usize, GaError> {
-        hill_climb(&self.config, individual, fitness_fn, ctx)
+        hill_climb(
+            &self.config,
+            self.delta.as_deref(),
+            individual,
+            fitness_fn,
+            ctx,
+        )
     }
 
     fn requires_permutation(&self) -> bool {
@@ -241,6 +268,7 @@ struct Climb<'a, 'c, U: LinearChromosome> {
     config: &'a PermutationHillClimbingConfig,
     individual: &'a mut U,
     fitness_fn: &'a (dyn Fn(&[U::Gene]) -> f64 + Sync),
+    hook: Option<&'a dyn MoveDelta<U::Gene>>,
     ctx: &'a mut LocalSearchContext<'c>,
     n: usize,
     /// Fitness of the current DNA (always equal to `fitness_fn(dna)`).
@@ -262,11 +290,19 @@ impl<U: LinearChromosome> Climb<'_, '_, U> {
             || (self.evaluated % 8 == 0 && self.ctx.expired())
     }
 
-    /// Applies `mv`, evaluates the result and counts the evaluation. The move
-    /// stays applied: the caller keeps it or calls `undo_move`.
-    fn probe(&mut self, mv: PermutationMove) -> f64 {
+    /// Evaluates `mv` and counts the evaluation. When the result says the move
+    /// was `applied`, it stays applied: the caller keeps it or calls
+    /// `undo_move`. A delta-evaluated move was not applied.
+    fn probe(&mut self, mv: PermutationMove) -> MoveEvaluation {
         self.evaluated += 1;
-        evaluate_move(self.individual, mv, self.fitness_fn)
+        evaluate_move(
+            self.individual,
+            mv,
+            self.current,
+            self.fitness_fn,
+            self.hook,
+            self.ctx,
+        )
     }
 
     /// Records whether the last evaluated move was an improving one.
@@ -317,12 +353,17 @@ impl<U: LinearChromosome> Climb<'_, '_, U> {
                 return (accepted, true);
             }
             let mv = decode_move(kind, self.n, index);
-            let candidate = self.probe(mv);
-            if self.improvement(candidate).is_some() {
-                self.accept(candidate);
+            let evaluation = self.probe(mv);
+            if self.improvement(evaluation.candidate).is_some() {
+                if !evaluation.applied {
+                    apply_move(self.individual.dna_mut(), mv);
+                }
+                self.accept(evaluation.candidate);
                 accepted += 1;
             } else {
-                undo_move(self.individual.dna_mut(), mv);
+                if evaluation.applied {
+                    undo_move(self.individual.dna_mut(), mv);
+                }
                 self.note(false);
             }
         }
@@ -332,8 +373,11 @@ impl<U: LinearChromosome> Climb<'_, '_, U> {
     /// Evaluates `mv`, undoes it, and keeps it in `best` when it has the
     /// largest strictly positive gain seen in this pass.
     fn evaluate_for_best(&mut self, mv: PermutationMove, best: &mut Option<BestMove>) {
-        let candidate = self.probe(mv);
-        undo_move(self.individual.dna_mut(), mv);
+        let evaluation = self.probe(mv);
+        if evaluation.applied {
+            undo_move(self.individual.dna_mut(), mv);
+        }
+        let candidate = evaluation.candidate;
         let improving = self.improvement(candidate);
         if let Some(g) = improving {
             let better = match best {
@@ -385,7 +429,8 @@ impl<U: LinearChromosome> Climb<'_, '_, U> {
         }
 
         // Apply the best move found so far, even when the pass was cut short:
-        // it was already evaluated, so no extra evaluation is needed.
+        // it was already evaluated (fully or by the delta hook), and every
+        // probe left the DNA unmodified, so it is applied exactly once here.
         let mut accepted = 0;
         if let Some(b) = best {
             apply_move(self.individual.dna_mut(), b.mv);
@@ -399,6 +444,7 @@ impl<U: LinearChromosome> Climb<'_, '_, U> {
 /// The shared driver. Returns the number of accepted moves.
 fn hill_climb<U: LinearChromosome>(
     config: &PermutationHillClimbingConfig,
+    hook: Option<&dyn MoveDelta<U::Gene>>,
     individual: &mut U,
     fitness_fn: &(dyn Fn(&[U::Gene]) -> f64 + Sync),
     ctx: &mut LocalSearchContext<'_>,
@@ -417,10 +463,16 @@ fn hill_climb<U: LinearChromosome>(
         individual.set_fitness(current);
     }
 
+    // The start state, kept only when a delta hook can be used, so a wrong
+    // hook can never leave a worse or stale result (D-03).
+    let start = hook_usable(hook, ctx).then(|| (individual.dna().to_vec(), current));
+    let delta_before = ctx.delta_evaluations();
+
     let mut climb = Climb {
         config,
         individual,
         fitness_fn,
+        hook,
         ctx,
         n,
         current,
@@ -448,5 +500,19 @@ fn hill_climb<U: LinearChromosome>(
         }
     }
 
-    Ok(climb.accepted)
+    let mut accepted = climb.accepted;
+    if let Some((start_dna, start_fitness)) = start {
+        if climb.ctx.delta_evaluations() > delta_before
+            && finish_after_delta(
+                climb.individual,
+                fitness_fn,
+                climb.ctx,
+                &start_dna,
+                start_fitness,
+            )
+        {
+            accepted = 0;
+        }
+    }
+    Ok(accepted)
 }

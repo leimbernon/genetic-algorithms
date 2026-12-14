@@ -31,13 +31,13 @@
 
 use super::context::LocalSearchContext;
 use super::neighbourhood::{
-    evaluate_move, gain, kinds_for, random_move, undo_move, MoveKind, PermutationMove,
-    PermutationNeighbourhood,
+    apply_move, evaluate_move, finish_after_delta, gain, hook_usable, kinds_for, random_move,
+    undo_move, MoveDelta, MoveKind, PermutationMove, PermutationNeighbourhood,
 };
 use crate::error::GaError;
 use crate::traits::{ChromosomeLocalSearch, LinearChromosome};
 use rand::Rng;
-use std::marker::PhantomData;
+use std::sync::Arc;
 
 /// Configuration of [`SimulatedAnnealing`].
 ///
@@ -219,9 +219,17 @@ fn accept(gain: f64, temperature: f64, u: f64) -> bool {
 /// );
 /// assert_eq!(operator.config().max_iterations, 1000);
 /// ```
+///
+/// # Delta evaluation
+///
+/// [`with_delta`](Self::with_delta) attaches an optional [`MoveDelta`] hook
+/// that scores a move in O(1) instead of calling the fitness function. See
+/// [`MoveDelta`] for the contract: the hook is skipped while penalties are
+/// active, a `None` answer falls back to a full evaluation, and the final DNA
+/// is always re-evaluated once with the fitness function.
 pub struct SimulatedAnnealing<G> {
     config: SimulatedAnnealingConfig,
-    _gene: PhantomData<fn() -> G>,
+    delta: Option<Arc<dyn MoveDelta<G>>>,
 }
 
 impl<G> SimulatedAnnealing<G> {
@@ -229,8 +237,19 @@ impl<G> SimulatedAnnealing<G> {
     pub fn new(config: SimulatedAnnealingConfig) -> Self {
         Self {
             config,
-            _gene: PhantomData,
+            delta: None,
         }
+    }
+
+    /// Attaches a delta-evaluation hook (see [`MoveDelta`]).
+    pub fn with_delta(mut self, delta: Arc<dyn MoveDelta<G>>) -> Self {
+        self.delta = Some(delta);
+        self
+    }
+
+    /// `true` when a delta-evaluation hook is attached.
+    pub fn has_delta(&self) -> bool {
+        self.delta.is_some()
     }
 
     /// The configuration this operator runs with.
@@ -243,7 +262,7 @@ impl<G> Clone for SimulatedAnnealing<G> {
     fn clone(&self) -> Self {
         Self {
             config: self.config,
-            _gene: PhantomData,
+            delta: self.delta.clone(),
         }
     }
 }
@@ -252,6 +271,7 @@ impl<G> std::fmt::Debug for SimulatedAnnealing<G> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SimulatedAnnealing")
             .field("config", &self.config)
+            .field("has_delta", &self.delta.is_some())
             .finish()
     }
 }
@@ -263,7 +283,7 @@ impl<U: LinearChromosome> ChromosomeLocalSearch<U> for SimulatedAnnealingConfig 
         fitness_fn: &(dyn Fn(&[U::Gene]) -> f64 + Sync),
         ctx: &mut LocalSearchContext<'_>,
     ) -> Result<usize, GaError> {
-        anneal(self, individual, fitness_fn, ctx)
+        anneal(self, None, individual, fitness_fn, ctx)
     }
 
     fn requires_permutation(&self) -> bool {
@@ -278,7 +298,13 @@ impl<U: LinearChromosome> ChromosomeLocalSearch<U> for SimulatedAnnealing<U::Gen
         fitness_fn: &(dyn Fn(&[U::Gene]) -> f64 + Sync),
         ctx: &mut LocalSearchContext<'_>,
     ) -> Result<usize, GaError> {
-        anneal(&self.config, individual, fitness_fn, ctx)
+        anneal(
+            &self.config,
+            self.delta.as_deref(),
+            individual,
+            fitness_fn,
+            ctx,
+        )
     }
 
     fn requires_permutation(&self) -> bool {
@@ -306,6 +332,7 @@ fn propose(
 /// `None` when the deadline passes during sampling.
 fn calibrate<U: LinearChromosome>(
     config: &SimulatedAnnealingConfig,
+    hook: Option<&dyn MoveDelta<U::Gene>>,
     individual: &mut U,
     fitness_fn: &(dyn Fn(&[U::Gene]) -> f64 + Sync),
     ctx: &mut LocalSearchContext<'_>,
@@ -322,8 +349,11 @@ fn calibrate<U: LinearChromosome>(
         let Some(mv) = propose(kinds, n, ctx) else {
             continue;
         };
-        let candidate = evaluate_move(individual, mv, fitness_fn);
-        undo_move(individual.dna_mut(), mv);
+        let evaluation = evaluate_move(individual, mv, current, fitness_fn, hook, ctx);
+        if evaluation.applied {
+            undo_move(individual.dna_mut(), mv);
+        }
+        let candidate = evaluation.candidate;
         if !candidate.is_finite() {
             continue;
         }
@@ -348,6 +378,7 @@ fn calibrate<U: LinearChromosome>(
 /// The shared driver. Returns the number of times a new best solution was found.
 fn anneal<U: LinearChromosome>(
     config: &SimulatedAnnealingConfig,
+    hook: Option<&dyn MoveDelta<U::Gene>>,
     individual: &mut U,
     fitness_fn: &(dyn Fn(&[U::Gene]) -> f64 + Sync),
     ctx: &mut LocalSearchContext<'_>,
@@ -366,9 +397,14 @@ fn anneal<U: LinearChromosome>(
         individual.set_fitness(current);
     }
 
+    // The start state, kept only when a delta hook can be used, so a wrong
+    // hook can never leave a worse or stale result (D-03).
+    let start = hook_usable(hook, ctx).then(|| (individual.dna().to_vec(), current));
+    let delta_before = ctx.delta_evaluations();
+
     let mut temperature = match config.initial_temperature {
         Some(t) => t,
-        None => match calibrate(config, individual, fitness_fn, ctx, kinds, current) {
+        None => match calibrate(config, hook, individual, fitness_fn, ctx, kinds, current) {
             Some(t) => t,
             None => return Ok(0),
         },
@@ -389,13 +425,17 @@ fn anneal<U: LinearChromosome>(
             break;
         }
         if let Some(mv) = propose(kinds, n, ctx) {
-            let candidate = evaluate_move(individual, mv, fitness_fn);
+            let evaluation = evaluate_move(individual, mv, current, fitness_fn, hook, ctx);
+            let candidate = evaluation.candidate;
             let accepted = candidate.is_finite() && {
                 let g = gain(ctx.problem_solving, current, candidate);
                 let u: f64 = ctx.rng.random();
                 accept(g, temperature, u)
             };
             if accepted {
+                if !evaluation.applied {
+                    apply_move(individual.dna_mut(), mv);
+                }
                 current = candidate;
                 individual.set_fitness(candidate);
                 if ctx.is_better(candidate, best_fitness) {
@@ -407,7 +447,7 @@ fn anneal<U: LinearChromosome>(
                 } else {
                     current_is_best = false;
                 }
-            } else {
+            } else if evaluation.applied {
                 undo_move(individual.dna_mut(), mv);
             }
         }
@@ -417,6 +457,14 @@ fn anneal<U: LinearChromosome>(
     if !current_is_best {
         individual.dna_mut().clone_from_slice(&best_dna);
         individual.set_fitness(best_fitness);
+    }
+
+    if let Some((start_dna, start_fitness)) = start {
+        if ctx.delta_evaluations() > delta_before
+            && finish_after_delta(individual, fitness_fn, ctx, &start_dna, start_fitness)
+        {
+            new_bests = 0;
+        }
     }
     Ok(new_bests)
 }
