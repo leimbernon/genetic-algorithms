@@ -507,6 +507,20 @@ mod integration_tests {
         }
     }
 
+    /// Operator that leaves the individual untouched.
+    struct NoOp;
+
+    impl genetic_algorithms::traits::ChromosomeLocalSearch<Chrom> for NoOp {
+        fn improve(
+            &self,
+            _individual: &mut Chrom,
+            _fitness_fn: &(dyn Fn(&[Gene]) -> f64 + Sync),
+            _ctx: &mut LocalSearchContext<'_>,
+        ) -> Result<usize, GaError> {
+            Ok(0)
+        }
+    }
+
     /// Operator that records what `ctx.penalties_active()` returned.
     struct ProbePenalties {
         saw_true: Arc<AtomicBool>,
@@ -623,6 +637,40 @@ mod integration_tests {
         ga.run().unwrap();
         assert!(!saw_true.load(Ordering::SeqCst));
         assert!(saw_false.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn improved_counts_only_strict_improvements() {
+        // NoOp returns the candidate unchanged: kept, but not an improvement.
+        let mut ga = make_ga_minimization(sphere_fitness)
+            .with_rng_seed(42)
+            .with_local_search_operator(Arc::new(NoOp))
+            .build()
+            .unwrap();
+        ga.run().unwrap();
+        let ls = ga
+            .stats()
+            .iter()
+            .find_map(|s| s.local_search.clone())
+            .expect("local search should be present");
+        assert_eq!(ls.applied, 10);
+        assert_eq!(ls.improved, 0);
+        assert_eq!(ls.best_delta, 0.0);
+
+        // Halve strictly improves every candidate whose genes are not both zero.
+        let mut ga = make_ga_minimization(sphere_fitness)
+            .with_rng_seed(42)
+            .with_local_search_operator(Arc::new(Halve))
+            .build()
+            .unwrap();
+        ga.run().unwrap();
+        let ls = ga
+            .stats()
+            .iter()
+            .find_map(|s| s.local_search.clone())
+            .expect("local search should be present");
+        assert_eq!(ls.applied, 10);
+        assert_eq!(ls.improved, ls.applied);
     }
 }
 
