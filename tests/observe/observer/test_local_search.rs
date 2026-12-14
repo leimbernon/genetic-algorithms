@@ -5,11 +5,14 @@
 
 use genetic_algorithms::chromosomes::Binary;
 use genetic_algorithms::observer::{
-    CompositeObserver, GaObserver, IslandGaObserver, LogObserver, NoopObserver, Nsga2Observer,
+    CompositeObserver, GaObserver, IslandGaObserver, NoopObserver, Nsga2Observer,
 };
 use genetic_algorithms::stats::LocalSearchStats;
 use genetic_algorithms::traits::ChromosomeT;
 use std::sync::{Arc, Mutex};
+
+#[cfg(feature = "logging")]
+use genetic_algorithms::observer::LogObserver;
 
 /// Custom observer that records `on_local_search` calls for verification.
 #[derive(Clone, Default)]
@@ -121,10 +124,9 @@ fn test_composite_observer_fan_out_order() {
 }
 
 /// Test 4: LogObserver emits debug log with all 6 fields
+#[cfg(feature = "logging")]
 #[test]
 fn test_log_observer_on_local_search_compiles() {
-    use genetic_algorithms::observer::LogObserver;
-
     let obs = LogObserver;
     let stats = LocalSearchStats {
         applied: 10,
@@ -259,14 +261,17 @@ fn delta_evaluations_reach_observers() {
     GaObserver::<Binary>::on_local_search(&recorder, &stats);
     assert_eq!(recorder.calls()[0].delta_evaluations, 42);
 
-    GaObserver::<Binary>::on_local_search(&LogObserver, &stats);
+    #[cfg(feature = "logging")]
+    {
+        GaObserver::<Binary>::on_local_search(&LogObserver, &stats);
 
-    let composite = CompositeObserver::<Binary>::new()
-        .register(Arc::new(recorder.clone()))
-        .register(Arc::new(LogObserver));
-    GaObserver::<Binary>::on_local_search(&composite, &stats);
-    assert_eq!(recorder.calls().len(), 2);
-    assert_eq!(recorder.calls()[1].delta_evaluations, 42);
+        let composite = CompositeObserver::<Binary>::new()
+            .register(Arc::new(recorder.clone()))
+            .register(Arc::new(LogObserver));
+        GaObserver::<Binary>::on_local_search(&composite, &stats);
+        assert_eq!(recorder.calls().len(), 2);
+        assert_eq!(recorder.calls()[1].delta_evaluations, 42);
+    }
 
     #[cfg(feature = "observer-tracing")]
     GaObserver::<Binary>::on_local_search(
