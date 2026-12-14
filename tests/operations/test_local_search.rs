@@ -1335,3 +1335,285 @@ fn permutation_hc_requires_permutation() {
         )
     );
 }
+
+// ---------------------------------------------------------------------------
+// Phase 89-01: PermutationHillClimbing property, deadline, budget and determinism
+// ---------------------------------------------------------------------------
+
+fn gene_ids(dna: &[PermGene]) -> Vec<i32> {
+    dna.iter().map(|g| g.id).collect()
+}
+
+/// A seeded random permutation individual with a stored, current fitness.
+fn shuffled_individual(n: usize, seed: u64, fitness_fn: &dyn Fn(&[PermGene]) -> f64) -> Perm {
+    use rand::seq::SliceRandom;
+
+    let mut values: Vec<i32> = (0..n as i32).collect();
+    let mut r = rng::make_rng_stream(Some(seed), 100, n as u64);
+    values.shuffle(&mut r);
+    let mut individual = perm_individual(&values);
+    individual.set_fitness(fitness_fn(individual.dna()));
+    individual
+}
+
+fn every_config() -> Vec<PermutationHillClimbingConfig> {
+    use genetic_algorithms::operations::{HillClimbingAcceptance, PermutationNeighbourhood};
+
+    let mut configs = Vec::new();
+    for neighbourhood in [
+        PermutationNeighbourhood::Swap,
+        PermutationNeighbourhood::Insertion,
+        PermutationNeighbourhood::TwoOpt,
+        PermutationNeighbourhood::Mixed,
+    ] {
+        for acceptance in [
+            HillClimbingAcceptance::FirstImprovement,
+            HillClimbingAcceptance::BestImprovement { sample_size: None },
+            HillClimbingAcceptance::BestImprovement {
+                sample_size: Some(4),
+            },
+        ] {
+            configs.push(PermutationHillClimbingConfig {
+                neighbourhood,
+                acceptance,
+                ..Default::default()
+            });
+        }
+    }
+    configs
+}
+
+#[test]
+fn permutation_hc_property_valid_permutation_never_worse() {
+    let negated = |dna: &[PermGene]| -circle_tour_length(dna);
+    for config in every_config() {
+        for problem_solving in [
+            ProblemSolving::Minimization,
+            ProblemSolving::Maximization,
+            ProblemSolving::FixedFitness,
+        ] {
+            let fitness_fn: &(dyn Fn(&[PermGene]) -> f64 + Sync) =
+                if problem_solving == ProblemSolving::Maximization {
+                    &negated
+                } else {
+                    &circle_tour_length
+                };
+            for n in [0usize, 1, 2, 3, 5, 20] {
+                for seed in 0..5u64 {
+                    let mut individual = shuffled_individual(n, seed, fitness_fn);
+                    let start = individual.fitness();
+                    let mut r = rng::make_rng_stream(Some(seed), 1, 0);
+                    let mut ctx = context(&mut r, None, problem_solving);
+                    let label = format!("{config:?} {problem_solving:?} n={n} seed={seed}");
+
+                    let result = config.improve(&mut individual, fitness_fn, &mut ctx);
+                    assert!(result.is_ok(), "{label}: {result:?}");
+
+                    let mut ids = gene_ids(individual.dna());
+                    ids.sort();
+                    assert_eq!(ids, (0..n as i32).collect::<Vec<i32>>(), "{label}: ids");
+                    assert_eq!(
+                        sorted_values(individual.dna()),
+                        (0..n as i32).collect::<Vec<i32>>(),
+                        "{label}: values"
+                    );
+                    let end = individual.fitness();
+                    match problem_solving {
+                        ProblemSolving::Maximization => assert!(end >= start, "{label}: worse"),
+                        _ => assert!(end <= start, "{label}: worse"),
+                    }
+                    assert_eq!(end, fitness_fn(individual.dna()), "{label}: stale fitness");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn permutation_hc_min_max_mirrored() {
+    let negated = |dna: &[PermGene]| -circle_tour_length(dna);
+    for config in every_config() {
+        for n in [3usize, 7, 20] {
+            let mut minimised = shuffled_individual(n, 9, &circle_tour_length);
+            let mut maximised = shuffled_individual(n, 9, &negated);
+
+            let mut r = rng::make_rng_stream(Some(21), 4, 2);
+            let mut ctx = context(&mut r, None, ProblemSolving::Minimization);
+            config
+                .improve(&mut minimised, &circle_tour_length, &mut ctx)
+                .unwrap();
+
+            let mut r = rng::make_rng_stream(Some(21), 4, 2);
+            let mut ctx = context(&mut r, None, ProblemSolving::Maximization);
+            config.improve(&mut maximised, &negated, &mut ctx).unwrap();
+
+            assert_eq!(
+                gene_ids(minimised.dna()),
+                gene_ids(maximised.dna()),
+                "{config:?} n={n}"
+            );
+            assert_eq!(
+                minimised.fitness(),
+                -maximised.fitness(),
+                "{config:?} n={n}"
+            );
+        }
+    }
+}
+
+#[test]
+fn permutation_hc_expired_deadline_evaluates_nothing() {
+    for config in every_config() {
+        for stored in [
+            circle_tour_length(shuffled_individual(10, 1, &circle_tour_length).dna()),
+            f64::NAN,
+        ] {
+            let calls = AtomicUsize::new(0);
+            let counting = |dna: &[PermGene]| {
+                calls.fetch_add(1, Ordering::SeqCst);
+                circle_tour_length(dna)
+            };
+            let mut individual = shuffled_individual(10, 1, &circle_tour_length);
+            individual.set_fitness(stored);
+            let before = gene_ids(individual.dna());
+
+            let mut r = rng::make_rng_stream(Some(1), 0, 0);
+            let mut ctx = context(
+                &mut r,
+                Some(Instant::now() - Duration::from_secs(1)),
+                ProblemSolving::Minimization,
+            );
+            let result = config.improve(&mut individual, &counting, &mut ctx);
+
+            assert_eq!(result, Ok(0), "{config:?}");
+            assert_eq!(calls.load(Ordering::SeqCst), 0, "{config:?}: evaluated");
+            assert_eq!(
+                gene_ids(individual.dna()),
+                before,
+                "{config:?}: DNA changed"
+            );
+        }
+    }
+}
+
+#[test]
+fn permutation_hc_max_iterations_counts_moves() {
+    for base in every_config() {
+        let config = PermutationHillClimbingConfig {
+            max_iterations: 10,
+            ..base
+        };
+        // Start fitness is current: only the 10 moves are evaluated.
+        let calls = AtomicUsize::new(0);
+        let counting = |dna: &[PermGene]| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            circle_tour_length(dna)
+        };
+        let mut individual = shuffled_individual(20, 3, &circle_tour_length);
+        assert!(run_hc(config, &mut individual, &counting, 5).is_ok());
+        assert_eq!(calls.load(Ordering::SeqCst), 10, "{config:?}");
+        assert_eq!(individual.fitness(), circle_tour_length(individual.dna()));
+
+        // Start fitness is NaN: one extra baseline evaluation.
+        calls.store(0, Ordering::SeqCst);
+        let mut individual = shuffled_individual(20, 3, &circle_tour_length);
+        individual.set_fitness(f64::NAN);
+        assert!(run_hc(config, &mut individual, &counting, 5).is_ok());
+        assert_eq!(calls.load(Ordering::SeqCst), 11, "{config:?}: NaN baseline");
+        assert_eq!(individual.fitness(), circle_tour_length(individual.dna()));
+    }
+}
+
+#[test]
+fn permutation_hc_is_idempotent_for_same_stream() {
+    for config in every_config() {
+        let original = shuffled_individual(12, 5, &circle_tour_length);
+        let mut first = original.clone();
+        let mut second = original.clone();
+
+        for individual in [&mut first, &mut second] {
+            let mut r = rng::make_rng_stream(Some(11), 2, 0);
+            let mut ctx = context(&mut r, None, ProblemSolving::Minimization);
+            config
+                .improve(individual, &circle_tour_length, &mut ctx)
+                .unwrap();
+        }
+
+        assert_eq!(gene_ids(first.dna()), gene_ids(second.dna()), "{config:?}");
+        assert_eq!(
+            first.fitness().to_bits(),
+            second.fitness().to_bits(),
+            "{config:?}"
+        );
+    }
+}
+
+#[test]
+fn permutation_hc_local_optimum_rerun_returns_zero() {
+    use genetic_algorithms::operations::{HillClimbingAcceptance, PermutationNeighbourhood};
+
+    for neighbourhood in [
+        PermutationNeighbourhood::Swap,
+        PermutationNeighbourhood::Insertion,
+        PermutationNeighbourhood::TwoOpt,
+        PermutationNeighbourhood::Mixed,
+    ] {
+        let config = PermutationHillClimbingConfig {
+            neighbourhood,
+            acceptance: HillClimbingAcceptance::FirstImprovement,
+            max_iterations: 1_000_000,
+            max_no_improve: usize::MAX,
+        };
+        let mut individual = shuffled_individual(10, 2, &circle_tour_length);
+        let first = run_hc(config, &mut individual, &circle_tour_length, 11).unwrap();
+        assert!(first > 0, "{neighbourhood:?}: nothing to improve");
+        let fitness = individual.fitness();
+        let ids = gene_ids(individual.dna());
+
+        // A different scan order must still find no improving move.
+        let again = run_hc(config, &mut individual, &circle_tour_length, 99).unwrap();
+        assert_eq!(
+            again, 0,
+            "{neighbourhood:?}: output was not a local optimum"
+        );
+        assert_eq!(individual.fitness().to_bits(), fitness.to_bits());
+        assert_eq!(gene_ids(individual.dna()), ids);
+    }
+}
+
+#[cfg(feature = "parallel")]
+#[test]
+fn permutation_hc_identical_on_1_and_4_threads() {
+    use genetic_algorithms::rng::make_rng_stream;
+    use rayon::ThreadPoolBuilder;
+
+    let build_inputs = || -> Vec<(Perm, rand::rngs::SmallRng)> {
+        (0..16u64)
+            .map(|i| {
+                (
+                    shuffled_individual(15, i, &circle_tour_length),
+                    make_rng_stream(Some(7), 3, i),
+                )
+            })
+            .collect()
+    };
+    let refine = |(mut individual, mut r): (Perm, rand::rngs::SmallRng)| {
+        let config = PermutationHillClimbingConfig {
+            neighbourhood: genetic_algorithms::operations::PermutationNeighbourhood::Mixed,
+            ..Default::default()
+        };
+        let mut ctx = LocalSearchContext::new(&mut r, 3, None, ProblemSolving::Minimization);
+        config
+            .improve(&mut individual, &circle_tour_length, &mut ctx)
+            .unwrap();
+        (gene_ids(individual.dna()), individual.fitness().to_bits())
+    };
+
+    let pool1 = ThreadPoolBuilder::new().num_threads(1).build().unwrap();
+    let results_1: Vec<_> = pool1.install(|| build_inputs().into_par_iter().map(refine).collect());
+    let pool4 = ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+    let results_4: Vec<_> = pool4.install(|| build_inputs().into_par_iter().map(refine).collect());
+
+    assert_eq!(results_1.len(), 16);
+    assert_eq!(results_1, results_4);
+}
