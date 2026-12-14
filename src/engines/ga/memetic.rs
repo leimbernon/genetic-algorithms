@@ -16,6 +16,8 @@ struct StepContext {
     problem_solving: ProblemSolving,
     /// Wall-clock limit of the run; no operator call starts once it has passed.
     deadline: Option<Instant>,
+    /// Constraint penalties are active for this step.
+    penalised: bool,
 }
 
 /// Turns the run's `max_duration_secs` into the instant after which no local
@@ -136,7 +138,7 @@ where
 /// fitness onto the original.
 ///
 /// Returns aggregated `LocalSearchStats` with applied, improved, improvements,
-/// best_delta, evaluations, and elapsed time.
+/// best_delta, evaluations, delta_evaluations, and elapsed time.
 fn refine_offspring<U>(
     offspring: &mut [U],
     candidates: &[usize],
@@ -152,7 +154,7 @@ where
     let source: &[U] = offspring;
     let start = Instant::now();
 
-    let refine = |idx: usize| -> (usize, Result<Option<U>, GaError>, u64, u64, f64) {
+    let refine = |idx: usize| -> (usize, Result<Option<U>, GaError>, u64, u64, u64, f64) {
         let original = &source[idx];
         let mut individual = original.clone();
         let mut rng =
@@ -162,9 +164,10 @@ where
             step.generation,
             step.deadline,
             step.problem_solving,
-        );
+        )
+        .with_penalties_active(step.penalised);
         if ctx.expired() {
-            return (idx, Ok(None), 0, 0, 0.0);
+            return (idx, Ok(None), 0, 0, 0, 0.0);
         }
 
         // Thread-local evaluation counter using AtomicU64 (Sync-compatible, thread-local so no contention)
@@ -176,6 +179,7 @@ where
 
         let original_fitness = original.fitness();
         let operator_result = operator.improve(&mut individual, &counting_fn, &mut ctx);
+        let delta_evaluations = ctx.delta_evaluations();
         let operator_improvements = operator_result.as_ref().copied().unwrap_or(0) as u64;
         let outcome = operator_result.map(|_| {
             debug_assert!(
@@ -217,13 +221,14 @@ where
             idx,
             outcome,
             evaluations.load(Ordering::Relaxed),
+            delta_evaluations,
             candidate_improvements,
             best_delta,
         )
     };
 
     // Type alias to reduce complexity
-    type RefineResult<U> = (usize, Result<Option<U>, GaError>, u64, u64, f64);
+    type RefineResult<U> = (usize, Result<Option<U>, GaError>, u64, u64, u64, f64);
 
     #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
     let results: Vec<RefineResult<U>> = candidates.par_iter().map(|&idx| refine(idx)).collect();
@@ -232,14 +237,16 @@ where
 
     // Sequential reduce — deterministic aggregation
     let mut total_evaluations = 0u64;
+    let mut total_delta_evaluations = 0u64;
     let mut total_improvements = 0u64;
     let mut total_improved = 0u64;
     let mut best_delta = 0.0f64;
     let mut first_error: Option<(usize, GaError)> = None;
     let mut refined: Vec<(usize, U)> = Vec::with_capacity(results.len());
 
-    for (idx, outcome, evals, imps, delta) in results {
+    for (idx, outcome, evals, delta_evals, imps, delta) in results {
         total_evaluations += evals;
+        total_delta_evaluations = total_delta_evaluations.saturating_add(delta_evals);
         total_improvements += imps;
         if delta > best_delta {
             best_delta = delta;
@@ -284,6 +291,7 @@ where
         improvements: total_improvements,
         best_delta,
         evaluations: total_evaluations,
+        delta_evaluations: total_delta_evaluations,
         elapsed,
     })
 }
@@ -344,17 +352,18 @@ where
                     "Local search requires a fitness function (with_fitness_fn)".to_string(),
                 )
             })?;
-        let step = StepContext {
-            rng_seed: self.configuration.rng_seed,
-            generation,
-            problem_solving,
-            deadline,
-        };
         let penalised = match self.constraint_fns.as_ref() {
             Some(constraint_fns) if self.penalty_strategy != PenaltyStrategy::None => {
                 Some((constraint_fns, &self.penalty_strategy))
             }
             _ => None,
+        };
+        let step = StepContext {
+            rng_seed: self.configuration.rng_seed,
+            generation,
+            problem_solving,
+            deadline,
+            penalised: penalised.is_some(),
         };
         match penalised {
             Some((constraint_fns, strategy)) => {
@@ -426,6 +435,7 @@ mod tests {
             generation,
             problem_solving: ProblemSolving::Minimization,
             deadline: None,
+            penalised: false,
         }
     }
 

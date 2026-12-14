@@ -53,6 +53,7 @@ fn test_observer_receives_on_local_search_when_applied_positive() {
         improvements: 7,
         best_delta: 0.42,
         evaluations: 250,
+        delta_evaluations: 0,
         elapsed: 15.3,
     };
 
@@ -104,6 +105,7 @@ fn test_composite_observer_fan_out_order() {
         improvements: 4,
         best_delta: 0.1,
         evaluations: 100,
+        delta_evaluations: 0,
         elapsed: 5.0,
     };
 
@@ -133,6 +135,7 @@ fn test_log_observer_on_local_search_compiles() {
         improvements: 7,
         best_delta: 0.42,
         evaluations: 250,
+        delta_evaluations: 0,
         elapsed: 15.3,
     };
 
@@ -153,6 +156,7 @@ fn test_tracing_observer_on_local_search_compiles() {
         improvements: 7,
         best_delta: 0.42,
         evaluations: 250,
+        delta_evaluations: 0,
         elapsed: 15.3,
     };
 
@@ -173,6 +177,7 @@ fn test_metrics_observer_on_local_search_compiles() {
         improvements: 7,
         best_delta: 0.42,
         evaluations: 250,
+        delta_evaluations: 0,
         elapsed: 15.3,
     };
 
@@ -190,6 +195,7 @@ fn test_noop_observer_on_local_search() {
         improvements: 7,
         best_delta: 0.42,
         evaluations: 250,
+        delta_evaluations: 0,
         elapsed: 15.3,
     };
 
@@ -214,6 +220,7 @@ fn test_composite_with_noop_and_recording() {
         improvements: 3,
         best_delta: 0.25,
         evaluations: 80,
+        delta_evaluations: 0,
         elapsed: 8.5,
     };
 

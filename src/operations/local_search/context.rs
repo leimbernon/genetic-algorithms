@@ -25,6 +25,7 @@ use std::time::Instant;
 /// let ctx = LocalSearchContext::new(&mut rng, 0, None, ProblemSolving::Minimization);
 /// assert!(ctx.is_better(1.0, 2.0));
 /// assert!(!ctx.is_better(2.0, 2.0));
+/// assert!(!ctx.penalties_active());
 /// ```
 #[derive(Debug)]
 #[non_exhaustive]
@@ -37,6 +38,10 @@ pub struct LocalSearchContext<'a> {
     pub deadline: Option<Instant>,
     /// Optimisation direction, used by [`LocalSearchContext::is_better`].
     pub problem_solving: ProblemSolving,
+    /// `true` when the fitness function handed to the operator is penalised.
+    penalties_active: bool,
+    /// Number of delta-evaluation hook calls that returned a value.
+    delta_evaluations: u64,
 }
 
 impl<'a> LocalSearchContext<'a> {
@@ -52,7 +57,43 @@ impl<'a> LocalSearchContext<'a> {
             generation,
             deadline,
             problem_solving,
+            penalties_active: false,
+            delta_evaluations: 0,
         }
+    }
+
+    /// Sets whether the fitness function handed to the operator is penalised.
+    ///
+    /// The engine calls this with `true` when constraint functions and a
+    /// `PenaltyStrategy` other than `None` are configured. Tests that build a
+    /// context by hand can use it to exercise an operator's penalised path.
+    pub fn with_penalties_active(mut self, active: bool) -> Self {
+        self.penalties_active = active;
+        self
+    }
+
+    /// Returns `true` when constraint functions and a `PenaltyStrategy` other
+    /// than `None` are configured.
+    ///
+    /// The fitness function handed to the operator is then penalised, so a
+    /// user delta-evaluation hook (which knows only the raw objective) is not
+    /// valid: operators must fall back to full evaluation.
+    pub fn penalties_active(&self) -> bool {
+        self.penalties_active
+    }
+
+    /// Records `n` calls to a delta-evaluation hook that returned a value.
+    ///
+    /// The total is reported as `LocalSearchStats::delta_evaluations`. It is
+    /// separate from `LocalSearchStats::evaluations`, which counts full
+    /// fitness calls only. The addition saturates.
+    pub fn count_delta_evaluations(&mut self, n: u64) {
+        self.delta_evaluations = self.delta_evaluations.saturating_add(n);
+    }
+
+    /// Returns the number of delta-evaluation hook calls recorded so far.
+    pub fn delta_evaluations(&self) -> u64 {
+        self.delta_evaluations
     }
 
     /// Returns `true` when `candidate` is strictly better than `current`.

@@ -22,6 +22,7 @@
 //! | [`LocalSearchStats::improvements`] | Total individual improvements across candidates |
 //! | [`LocalSearchStats::best_delta`] | Best fitness delta (positive = improvement) |
 //! | [`LocalSearchStats::evaluations`] | Fitness evaluations consumed by local search |
+//! | [`LocalSearchStats::delta_evaluations`] | Delta-evaluation hook calls (not counted in `evaluations`) |
 //! | [`LocalSearchStats::elapsed`] | Wall-clock time spent in local search (ms) |
 //!
 //! # When to use
@@ -47,6 +48,7 @@
 ///     improvements: 7,
 ///     best_delta: 0.42,
 ///     evaluations: 250,
+///     delta_evaluations: 0,
 ///     elapsed: 15.3,
 /// };
 /// assert_eq!(stats.applied, 10);
@@ -74,6 +76,12 @@ pub struct LocalSearchStats {
     /// Includes all calls made by the operator through the provided fitness function.
     #[cfg_attr(feature = "serde", serde(default))]
     pub evaluations: u64,
+    /// Number of delta-evaluation hook calls that returned a value this generation.
+    ///
+    /// Not included in [`LocalSearchStats::evaluations`], which counts full
+    /// fitness calls only.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub delta_evaluations: u64,
     /// Wall-clock time spent in local search this generation, in milliseconds.
     #[cfg_attr(feature = "serde", serde(default))]
     pub elapsed: f64,

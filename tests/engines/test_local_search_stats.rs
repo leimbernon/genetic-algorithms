@@ -10,6 +10,7 @@ fn test_local_search_stats_default_all_zero() {
     assert_eq!(stats.improvements, 0);
     assert_eq!(stats.best_delta, 0.0);
     assert_eq!(stats.evaluations, 0);
+    assert_eq!(stats.delta_evaluations, 0);
     assert_eq!(stats.elapsed, 0.0);
 }
 
@@ -56,6 +57,7 @@ mod serde_tests {
             improvements: 7,
             best_delta: 0.42,
             evaluations: 250,
+            delta_evaluations: 37,
             elapsed: 15.3,
         };
 
@@ -67,6 +69,7 @@ mod serde_tests {
         assert_eq!(deserialized.improvements, original.improvements);
         assert_eq!(deserialized.best_delta, original.best_delta);
         assert_eq!(deserialized.evaluations, original.evaluations);
+        assert_eq!(deserialized.delta_evaluations, original.delta_evaluations);
         assert_eq!(deserialized.elapsed, original.elapsed);
     }
 
@@ -81,6 +84,7 @@ mod serde_tests {
         assert_eq!(deserialized.improvements, 0);
         assert_eq!(deserialized.best_delta, 0.0);
         assert_eq!(deserialized.evaluations, 0);
+        assert_eq!(deserialized.delta_evaluations, 0);
         assert_eq!(deserialized.elapsed, 0.0);
     }
 
@@ -105,6 +109,7 @@ mod serde_tests {
                 improvements: 12,
                 best_delta: 0.75,
                 evaluations: 400,
+                delta_evaluations: 0,
                 elapsed: 25.5,
             }),
         };
@@ -184,7 +189,9 @@ mod integration_tests {
         ChromosomeT, ConfigurationT, CrossoverConfig, LinearChromosome, LocalSearchConfig,
         MutationConfig, SelectionConfig, StoppingConfig,
     };
+    use genetic_algorithms::PenaltyStrategy;
     use rand::Rng;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
 
     type Chrom = RangeChromosome<f64>;
@@ -481,6 +488,141 @@ mod integration_tests {
             "elapsed should be reasonable (< 10s), got {}",
             ls.elapsed
         );
+    }
+
+    // ----- delta evaluations, penalties flag and strict improved (phase 89-03) -----
+
+    /// Operator that reports two delta-evaluation hook calls and changes nothing.
+    struct CountDelta;
+
+    impl genetic_algorithms::traits::ChromosomeLocalSearch<Chrom> for CountDelta {
+        fn improve(
+            &self,
+            _individual: &mut Chrom,
+            _fitness_fn: &(dyn Fn(&[Gene]) -> f64 + Sync),
+            ctx: &mut LocalSearchContext<'_>,
+        ) -> Result<usize, GaError> {
+            ctx.count_delta_evaluations(2);
+            Ok(0)
+        }
+    }
+
+    /// Operator that records what `ctx.penalties_active()` returned.
+    struct ProbePenalties {
+        saw_true: Arc<AtomicBool>,
+        saw_false: Arc<AtomicBool>,
+    }
+
+    impl genetic_algorithms::traits::ChromosomeLocalSearch<Chrom> for ProbePenalties {
+        fn improve(
+            &self,
+            _individual: &mut Chrom,
+            _fitness_fn: &(dyn Fn(&[Gene]) -> f64 + Sync),
+            ctx: &mut LocalSearchContext<'_>,
+        ) -> Result<usize, GaError> {
+            if ctx.penalties_active() {
+                self.saw_true.store(true, Ordering::SeqCst);
+            } else {
+                self.saw_false.store(true, Ordering::SeqCst);
+            }
+            Ok(0)
+        }
+    }
+
+    #[test]
+    fn delta_evaluations_summed_from_operator_counter() {
+        let mut ga = make_ga_minimization(sphere_fitness)
+            .with_rng_seed(42)
+            .with_local_search_operator(Arc::new(CountDelta))
+            .build()
+            .unwrap();
+
+        ga.run().unwrap();
+
+        let mut seen = 0;
+        for gen_stats in ga.stats() {
+            if let Some(ls) = gen_stats.local_search.as_ref() {
+                assert_eq!(ls.delta_evaluations, 2 * ls.applied);
+                assert_eq!(
+                    ls.evaluations, 0,
+                    "the operator made no full fitness calls, delta calls must not count"
+                );
+                if ls.applied > 0 {
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen > 0, "local search should have run");
+    }
+
+    #[test]
+    fn delta_evaluations_default_zero() {
+        assert_eq!(LocalSearchStats::default().delta_evaluations, 0);
+
+        let mut ga = make_ga_minimization(sphere_fitness)
+            .with_rng_seed(42)
+            .with_local_search_operator(Arc::new(Halve))
+            .build()
+            .unwrap();
+        ga.run().unwrap();
+        for gen_stats in ga.stats() {
+            if let Some(ls) = gen_stats.local_search.as_ref() {
+                assert_eq!(ls.delta_evaluations, 0);
+            }
+        }
+    }
+
+    fn run_probe(with_penalties: bool) -> (bool, bool) {
+        let saw_true = Arc::new(AtomicBool::new(false));
+        let saw_false = Arc::new(AtomicBool::new(false));
+        let probe = ProbePenalties {
+            saw_true: Arc::clone(&saw_true),
+            saw_false: Arc::clone(&saw_false),
+        };
+        let mut builder = make_ga_minimization(sphere_fitness)
+            .with_rng_seed(42)
+            .with_local_search_operator(Arc::new(probe));
+        if with_penalties {
+            builder = builder
+                .with_constraint_fns(vec![|dna: &[Gene]| (dna[0].value - 1.0).max(0.0)])
+                .with_penalty_strategy(PenaltyStrategy::Static { coefficient: 10.0 });
+        }
+        let mut ga = builder.build().unwrap();
+        ga.run().unwrap();
+        (
+            saw_true.load(Ordering::SeqCst),
+            saw_false.load(Ordering::SeqCst),
+        )
+    }
+
+    #[test]
+    fn penalties_active_flag_set_only_with_penalty_strategy() {
+        let (saw_true, saw_false) = run_probe(true);
+        assert!(saw_true, "penalties_active() must be true with a strategy");
+        assert!(!saw_false, "penalties_active() must never be false there");
+
+        let (saw_true, saw_false) = run_probe(false);
+        assert!(!saw_true, "penalties_active() must be false without constraints");
+        assert!(saw_false);
+    }
+
+    #[test]
+    fn penalties_active_flag_false_with_constraints_but_no_strategy() {
+        let saw_true = Arc::new(AtomicBool::new(false));
+        let saw_false = Arc::new(AtomicBool::new(false));
+        let probe = ProbePenalties {
+            saw_true: Arc::clone(&saw_true),
+            saw_false: Arc::clone(&saw_false),
+        };
+        let mut ga = make_ga_minimization(sphere_fitness)
+            .with_rng_seed(42)
+            .with_local_search_operator(Arc::new(probe))
+            .with_constraint_fns(vec![|dna: &[Gene]| (dna[0].value - 1.0).max(0.0)])
+            .build()
+            .unwrap();
+        ga.run().unwrap();
+        assert!(!saw_true.load(Ordering::SeqCst));
+        assert!(saw_false.load(Ordering::SeqCst));
     }
 }
 
