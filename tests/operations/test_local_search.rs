@@ -169,6 +169,7 @@ fn contract_custom_operator_runs_end_to_end() {
     let operator = Arc::new(CountingSwap::default());
     let mut ga = permutation_ga()
         .with_local_search_operator(operator.clone())
+        .with_local_search_configuration(LocalSearchConfiguration::default())
         .build()
         .expect("GA build should succeed");
 
@@ -178,6 +179,7 @@ fn contract_custom_operator_runs_end_to_end() {
         operator.calls.load(Ordering::SeqCst) > 0,
         "operator never called"
     );
+    // With default AllOffspring strategy and 5 generations, operator should be called in generation 4 (0-indexed)
     assert_eq!(operator.max_generation.load(Ordering::SeqCst), 4);
     for chromosome in &population.chromosomes {
         let mut values: Vec<i32> = chromosome.dna().iter().map(|g| g.value).collect();
