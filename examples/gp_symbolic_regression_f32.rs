@@ -19,8 +19,7 @@ cargo run --example gp_symbolic_regression_f32
 */
 
 use genetic_algorithms::gp::{
-    sanitize_f32_fitness, GpConfiguration, GpGa, GpNode, MathNode32, Node,
-    chromosome::GpChromosome,
+    chromosome::GpChromosome, sanitize_f32_fitness, GpConfiguration, GpGa, GpNode, MathNode32, Node,
 };
 use genetic_algorithms::rng;
 use rand::Rng;
@@ -32,10 +31,7 @@ fn target(x: f32) -> f32 {
 
 /// Generates a fully-populated tree of exactly `max_depth` levels with
 /// variable terminals (10% chance).
-fn full_tree_with_variables(
-    max_depth: usize,
-    rng: &mut impl Rng,
-) -> Node<MathNode32> {
+fn full_tree_with_variables(max_depth: usize, rng: &mut impl Rng) -> Node<MathNode32> {
     if max_depth <= 1 {
         // 90% Const, 10% Var(0)
         return if rng.random::<f64>() < 0.1 {
@@ -63,10 +59,7 @@ fn full_tree_with_variables(
 
 /// Generates a tree where branches can stop at any depth with
 /// variable terminals (10% chance).
-fn grow_tree_with_variables(
-    max_depth: usize,
-    rng: &mut impl Rng,
-) -> Node<MathNode32> {
+fn grow_tree_with_variables(max_depth: usize, rng: &mut impl Rng) -> Node<MathNode32> {
     let functions = MathNode32::all_functions();
     if max_depth <= 1 || functions.is_empty() || rng.random::<f64>() < 0.5 {
         // 90% Const, 10% Var(0)
@@ -87,10 +80,7 @@ fn grow_tree_with_variables(
 
 /// Custom initializer that includes variable terminals (Var(0)) in addition to
 /// the standard ramped half-and-half with ephemeral random constants.
-fn init_with_variables(
-    pop_size: usize,
-    init_max_depth: usize,
-) -> Vec<GpChromosome<MathNode32>> {
+fn init_with_variables(pop_size: usize, init_max_depth: usize) -> Vec<GpChromosome<MathNode32>> {
     let mut rng = rng::make_rng();
     let depth_range = 2..=init_max_depth.max(2);
     let num_depths = depth_range.clone().count().max(1);
