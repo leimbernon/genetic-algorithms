@@ -1,5 +1,5 @@
 {
-  "dev_build_s": 8.744,
+  "dev_build_s": 10.5,
   "wasm_check_s": 26.591,
   "test_suite_s": 305.201,
   "dep_count": 71,
