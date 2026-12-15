@@ -91,6 +91,10 @@ pub struct LocalSearchStats {
 ///
 /// Collected at the end of each generation and optionally passed to callbacks.
 ///
+/// This struct is marked `#[non_exhaustive]` to allow adding fields in minor
+/// versions without breaking downstream code that uses `..Default::default()`.
+/// Construct instances via `GenerationStats::default()` or `GenerationStats::from_fitness_values()`.
+///
 /// # Examples
 ///
 /// ```rust
@@ -104,6 +108,7 @@ pub struct LocalSearchStats {
 /// ```
 #[derive(Debug, Clone, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
 pub struct GenerationStats {
     /// Generation number (0-based).
     pub generation: usize,

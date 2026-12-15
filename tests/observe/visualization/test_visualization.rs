@@ -13,40 +13,33 @@ use genetic_algorithms::visualization::{
 
 fn make_stats(n: usize) -> Vec<GenerationStats> {
     (0..n)
-        .map(|i| GenerationStats {
-            generation: i,
-            best_fitness: 100.0 - i as f64,
-            worst_fitness: i as f64,
-            avg_fitness: 50.0,
-            fitness_std_dev: 10.0,
-            population_size: 100,
-            diversity: 10.0,
-            dynamic_mutation_probability: None,
-            avg_node_count: 0.0,
-            cache_hits: None,
-            cache_misses: None,
-            true_fitness_calls: None,
-            local_search: None,
+        .map(|i| {
+            let mut s = GenerationStats::default();
+            s.generation = i;
+            s.best_fitness = 100.0 - i as f64;
+            s.worst_fitness = i as f64;
+            s.avg_fitness = 50.0;
+            s.fitness_std_dev = 10.0;
+            s.population_size = 100;
+            s.diversity = 10.0;
+            s
         })
         .collect()
 }
 
 fn make_stats_with_surrogate(n: usize) -> Vec<GenerationStats> {
     (0..n)
-        .map(|i| GenerationStats {
-            generation: i,
-            best_fitness: 100.0 - i as f64,
-            worst_fitness: i as f64,
-            avg_fitness: 50.0,
-            fitness_std_dev: 10.0,
-            population_size: 100,
-            diversity: 10.0,
-            dynamic_mutation_probability: None,
-            avg_node_count: 0.0,
-            cache_hits: None,
-            cache_misses: None,
-            true_fitness_calls: Some(50 + i as u64),
-            local_search: None,
+        .map(|i| {
+            let mut s = GenerationStats::default();
+            s.generation = i;
+            s.best_fitness = 100.0 - i as f64;
+            s.worst_fitness = i as f64;
+            s.avg_fitness = 50.0;
+            s.fitness_std_dev = 10.0;
+            s.population_size = 100;
+            s.diversity = 10.0;
+            s.true_fitness_calls = Some(50 + i as u64);
+            s
         })
         .collect()
 }

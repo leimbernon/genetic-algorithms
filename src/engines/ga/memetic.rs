@@ -157,7 +157,7 @@ where
     #[cfg(not(target_arch = "wasm32"))]
     let start = Instant::now();
 
-    let refine = |idx: usize| -> (usize, Result<Option<U>, GaError>, u64, u64, u64, f64) {
+    let refine = |idx: usize| -> (usize, Result<Option<U>, GaError>, u64, u64, u64, f64, bool) {
         let original = &source[idx];
         let mut individual = original.clone();
         let mut rng =
@@ -170,7 +170,8 @@ where
         )
         .with_penalties_active(step.penalised);
         if ctx.expired() {
-            return (idx, Ok(None), 0, 0, 0, 0.0);
+            // operator not called — mark applied=false
+            return (idx, Ok(None), 0, 0, 0, 0.0, false);
         }
 
         // Thread-local evaluation counter using AtomicU64 (Sync-compatible, thread-local so no contention)
@@ -227,11 +228,12 @@ where
             delta_evaluations,
             candidate_improvements,
             best_delta,
+            true, // operator was actually called
         )
     };
 
     // Type alias to reduce complexity
-    type RefineResult<U> = (usize, Result<Option<U>, GaError>, u64, u64, u64, f64);
+    type RefineResult<U> = (usize, Result<Option<U>, GaError>, u64, u64, u64, f64, bool);
 
     #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
     let results: Vec<RefineResult<U>> = candidates.par_iter().map(|&idx| refine(idx)).collect();
@@ -243,14 +245,18 @@ where
     let mut total_delta_evaluations = 0u64;
     let mut total_improvements = 0u64;
     let mut total_improved = 0u64;
+    let mut total_applied = 0u64;
     let mut best_delta = 0.0f64;
     let mut first_error: Option<(usize, GaError)> = None;
     let mut refined: Vec<(usize, U)> = Vec::with_capacity(results.len());
 
-    for (idx, outcome, evals, delta_evals, imps, delta) in results {
+    for (idx, outcome, evals, delta_evals, imps, delta, applied) in results {
         total_evaluations += evals;
         total_delta_evaluations = total_delta_evaluations.saturating_add(delta_evals);
         total_improvements += imps;
+        if applied {
+            total_applied += 1;
+        }
         if delta > best_delta {
             best_delta = delta;
         }
@@ -296,7 +302,7 @@ where
     let elapsed = 0.0f64;
 
     Ok(LocalSearchStats {
-        applied: candidates.len() as u64,
+        applied: total_applied,
         improved: total_improved,
         improvements: total_improvements,
         best_delta,

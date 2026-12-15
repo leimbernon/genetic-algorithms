@@ -7,7 +7,7 @@
 # Usage:
 #   bash bench/build_perf.sh           # measure and write results.json
 #   bash bench/build_perf.sh --commit  # as above, then copy results.json to
-#                                      # .planning/baselines/v3.0.0-baseline.json
+#                                      # .planning/baselines/v3.1.0-baseline.json
 #
 # Revert plan: delete bench/build_perf.sh
 #
@@ -160,12 +160,12 @@ printf "  public_api_hash: %s\n"  "$PUBLIC_API_HASH"
 printf "  captured_at   : %s\n"   "$CAPTURED_AT"
 
 # ---------------------------------------------------------------------------
-# Optional --commit: copy results.json to .planning/baselines/v3.0.0-baseline.json
+# Optional --commit: copy results.json to .planning/baselines/v3.1.0-baseline.json
 # ---------------------------------------------------------------------------
 if [[ "$COMMIT_BASELINE" == true ]]; then
     BASELINE_DIR=".planning/baselines"
     mkdir -p "$BASELINE_DIR"
-    BASELINE_FILE="$BASELINE_DIR/v3.0.0-baseline.json"
+    BASELINE_FILE="$BASELINE_DIR/v3.1.0-baseline.json"
     cp "$OUT_DIR/results.json" "$BASELINE_FILE"
     echo ""
     echo "Baseline committed to $BASELINE_FILE"

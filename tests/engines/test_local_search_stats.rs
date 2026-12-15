@@ -90,29 +90,28 @@ mod serde_tests {
 
     #[test]
     fn test_generation_stats_serde_roundtrip_with_local_search() {
-        let original = GenerationStats {
-            generation: 5,
-            best_fitness: 1.5,
-            worst_fitness: 3.2,
-            avg_fitness: 2.1,
-            fitness_std_dev: 0.8,
-            population_size: 100,
-            diversity: 0.8,
-            dynamic_mutation_probability: Some(0.1),
-            avg_node_count: 10.0,
-            cache_hits: Some(50),
-            cache_misses: Some(10),
-            true_fitness_calls: Some(90),
-            local_search: Some(LocalSearchStats {
-                applied: 20,
-                improved: 5,
-                improvements: 12,
-                best_delta: 0.75,
-                evaluations: 400,
-                delta_evaluations: 0,
-                elapsed: 25.5,
-            }),
-        };
+        let mut original = GenerationStats::default();
+        original.generation = 5;
+        original.best_fitness = 1.5;
+        original.worst_fitness = 3.2;
+        original.avg_fitness = 2.1;
+        original.fitness_std_dev = 0.8;
+        original.population_size = 100;
+        original.diversity = 0.8;
+        original.dynamic_mutation_probability = Some(0.1);
+        original.avg_node_count = 10.0;
+        original.cache_hits = Some(50);
+        original.cache_misses = Some(10);
+        original.true_fitness_calls = Some(90);
+        original.local_search = Some(LocalSearchStats {
+            applied: 20,
+            improved: 5,
+            improvements: 12,
+            best_delta: 0.75,
+            evaluations: 400,
+            delta_evaluations: 0,
+            elapsed: 25.5,
+        });
 
         let json = serde_json::to_string(&original).expect("serialize");
         let deserialized: GenerationStats = serde_json::from_str(&json).expect("deserialize");
@@ -124,21 +123,20 @@ mod serde_tests {
 
     #[test]
     fn test_generation_stats_serde_roundtrip_local_search_none() {
-        let original = GenerationStats {
-            generation: 5,
-            best_fitness: 1.5,
-            worst_fitness: 3.2,
-            avg_fitness: 2.1,
-            fitness_std_dev: 0.8,
-            population_size: 100,
-            diversity: 0.8,
-            dynamic_mutation_probability: Some(0.1),
-            avg_node_count: 10.0,
-            cache_hits: Some(50),
-            cache_misses: Some(10),
-            true_fitness_calls: Some(90),
-            local_search: None,
-        };
+        let mut original = GenerationStats::default();
+        original.generation = 5;
+        original.best_fitness = 1.5;
+        original.worst_fitness = 3.2;
+        original.avg_fitness = 2.1;
+        original.fitness_std_dev = 0.8;
+        original.population_size = 100;
+        original.diversity = 0.8;
+        original.dynamic_mutation_probability = Some(0.1);
+        original.avg_node_count = 10.0;
+        original.cache_hits = Some(50);
+        original.cache_misses = Some(10);
+        original.true_fitness_calls = Some(90);
+        original.local_search = None;
 
         let json = serde_json::to_string(&original).expect("serialize");
         let deserialized: GenerationStats = serde_json::from_str(&json).expect("deserialize");
