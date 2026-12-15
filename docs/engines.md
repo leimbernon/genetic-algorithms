@@ -142,7 +142,7 @@ Covariance Matrix Adaptation Evolution Strategy. Evolves a multivariate Gaussian
 ### When to Use
 
 - **Problem type:** Continuous real-valued optimization (sphere, Rosenbrock, Rastrigin, etc.)
-- **Variable type:** `RangeChromosome<f64>` with `RealGene`-bounded genes
+- **Variable type:** `RangeChromosome<f64>` or `RangeChromosome<f32>` (also `MultiRangeChromosome<f64 | f32>`) with `RealGene`-bounded genes; see the [RealGene section in traits.md](traits.md#realgene) for f32 precision notes
 - **Key strength:** Self-adapts to non-separable and correlated landscapes; most internal parameters auto-tune (Hansen's formulas)
 - **Key weakness:** O(n²) memory and update cost — practical upper bound ~40 dimensions; prefer PSO for higher dimensions
 
@@ -189,7 +189,7 @@ Swarm-based continuous optimizer. Each particle tracks its personal best and is 
 ### When to Use
 
 - **Problem type:** Continuous real-valued optimization where gradients are unavailable
-- **Variable type:** `RangeChromosome<f64>` with `RealGene`-bounded genes
+- **Variable type:** `RangeChromosome<f64>` or `RangeChromosome<f32>` (also `MultiRangeChromosome<f64 | f32>`) with `RealGene`-bounded genes; see the [RealGene section in traits.md](traits.md#realgene) for f32 precision notes
 - **Key strength:** Few hyperparameters; fast convergence on smooth/unimodal landscapes; no covariance matrix overhead
 - **Key weakness:** Prone to premature convergence on multimodal problems with Global topology; no correlation modeling
 
@@ -233,7 +233,7 @@ Probabilistic model-building optimization (UMDA). No crossover or mutation opera
 ### When to Use
 
 - **Problem type (Bernoulli):** Binary deceptive/epistasis problems (trap functions, feature selection)
-- **Problem type (Gaussian):** Continuous separable problems where univariate Gaussian marginals suffice
+- **Problem type (Gaussian):** Continuous separable problems where univariate Gaussian marginals suffice — `EdaRealEngine` accepts `RangeChromosome<f64>`, `RangeChromosome<f32>`, `MultiRangeChromosome<f64>` and `MultiRangeChromosome<f32>` with `RealGene`-bounded genes; see the [RealGene section in traits.md](traits.md#realgene) for f32 precision notes
 - **Key strength:** Model-building preserves building blocks, naturally handling deceptive binary landscapes
 - **Key weakness:** Univariate model — captures only marginal distributions; no inter-variable linkage (epistasis)
 
@@ -410,7 +410,8 @@ then crossed with the original candidate.
 
 **Entry point:** `src/engines/de/`
 
-Uses the `DeGene` type (a `f64` value with bounds) rather than the standard chromosome system.
+Works with any chromosome whose genes implement `RealGene`, namely
+`Range<f64>`, `Range<f32>`, `MultiRangeGenotype<f64>` and `MultiRangeGenotype<f32>`.
 
 ### Configuration
 
@@ -480,6 +481,9 @@ optionally refined by a built-in hill-climbing local search, and the reference s
 updated with the best survivors.
 
 **Entry point:** `src/engines/scatter/`
+
+Accepts `RangeChromosome<f64>`, `RangeChromosome<f32>`, `MultiRangeChromosome<f64>` and
+`MultiRangeChromosome<f32>` with `RealGene`-bounded genes; see the [RealGene section in traits.md](traits.md#realgene) for f32 precision notes.
 
 ### Configuration
 

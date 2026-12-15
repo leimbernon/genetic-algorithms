@@ -26,6 +26,7 @@ jobs:
           - nsga2_zdt1
           - island_model
           - job_scheduling
+          - tsp_local_search
           - niching
           - hall_of_fame_demo
           - aos_demo

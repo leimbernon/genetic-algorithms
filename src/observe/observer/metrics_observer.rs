@@ -19,6 +19,10 @@
 //! | `ga.event.new_best` | counter | `on_new_best` |
 //! | `ga.event.stagnation` | counter | `on_stagnation` |
 //! | `ga.event.extension_triggered` | counter | `on_extension_triggered` |
+//! | `ga.local_search.applied` / `improved` / `improvements` / `evaluations` | counter | `on_local_search` |
+//! | `ga.local_search.delta_evaluations` | counter | `on_local_search` |
+//! | `ga.local_search.best_delta` | gauge | `on_local_search` |
+//! | `ga.local_search.elapsed_ms` | histogram | `on_local_search` |
 //!
 //! # Usage
 //!
@@ -35,7 +39,7 @@
 //! ```
 
 use crate::observer::{ExtensionEvent, GaObserver, IslandGaObserver, Nsga2Observer};
-use crate::stats::GenerationStats;
+use crate::stats::{GenerationStats, LocalSearchStats};
 use crate::traits::ChromosomeT;
 use std::time::Duration;
 
@@ -134,6 +138,23 @@ impl<U: ChromosomeT> GaObserver<U> for MetricsObserver {
 
     fn on_extension_triggered(&self, _event: ExtensionEvent) {
         metrics::counter!("ga.event.extension_triggered", "run_id" => self.run_id).increment(1);
+    }
+
+    fn on_local_search(&self, stats: &LocalSearchStats) {
+        metrics::counter!("ga.local_search.applied", "run_id" => self.run_id)
+            .increment(stats.applied);
+        metrics::counter!("ga.local_search.improved", "run_id" => self.run_id)
+            .increment(stats.improved);
+        metrics::counter!("ga.local_search.improvements", "run_id" => self.run_id)
+            .increment(stats.improvements);
+        metrics::gauge!("ga.local_search.best_delta", "run_id" => self.run_id)
+            .set(stats.best_delta);
+        metrics::counter!("ga.local_search.evaluations", "run_id" => self.run_id)
+            .increment(stats.evaluations);
+        metrics::counter!("ga.local_search.delta_evaluations", "run_id" => self.run_id)
+            .increment(stats.delta_evaluations);
+        metrics::histogram!("ga.local_search.elapsed_ms", "run_id" => self.run_id)
+            .record(stats.elapsed);
     }
 
     fn on_generation_end(&self, stats: &GenerationStats) {

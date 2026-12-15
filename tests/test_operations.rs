@@ -16,6 +16,9 @@ mod operations {
     mod test_crossover_spx;
     mod test_crossover_undx;
     mod test_crossover_uniform;
+    mod test_f32_bounds;
+    mod test_f32_coverage;
+    mod test_local_search;
     mod test_mutation;
     mod test_mutation_bit_flip;
     mod test_mutation_cauchy_levy_uniform;

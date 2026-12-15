@@ -85,6 +85,10 @@ impl<T: Sync + Send + Clone + Default + Debug + 'static> OperatorCompat for Uniq
     fn valid_mutations() -> Option<&'static [Mutation]> {
         Some(&[Mutation::Insertion, Mutation::Swap, Mutation::Inversion])
     }
+
+    fn is_permutation_encoding() -> bool {
+        true
+    }
 }
 
 impl<T: Sync + Send + Clone + Default + Debug> Default for UniqueChromosome<T> {

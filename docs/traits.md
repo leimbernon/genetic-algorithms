@@ -284,6 +284,12 @@ The only built-in implementor is [`GpChromosome<N>`](../src/engines/gp/chromosom
 
 User-implemented trait that defines the function and terminal set for Genetic Programming. Implement on your own enum and use as the type parameter `N` in `GpChromosome<N>` and `GpGa<N>`.
 
+**Built-in primitive sets:**
+
+- **`MathNode`** — arithmetic functions and numeric terminals (Add, Sub, Mul, ProtectedDiv, Const(f64), Var(usize)). Suitable for symbolic regression with f64 precision.
+- **`MathNode32`** — arithmetic functions and numeric terminals with f32 precision (Add, Sub, Mul, ProtectedDiv, Const(f32), Var(usize)). Suitable for symbolic regression when f32 performance or memory is preferred.
+- **`BoolNode`** — Boolean logic functions (And, Or, Not, Gt, Lt). Suitable for classification tree learning.
+
 **Required methods:**
 
 | Name | Signature | Description |
@@ -298,6 +304,148 @@ User-implemented trait that defines the function and terminal set for Genetic Pr
 | Name | Signature | Description |
 |------|-----------|-------------|
 | `is_terminal` | `fn is_terminal(&self) -> bool` | Default impl returns `self.arity() == 0`. |
+
+**MathNode32 variant table:**
+
+| Variant | Arity | Operation |
+|---------|-------|-----------|
+| `Add` | 2 | `args[0] + args[1]` |
+| `Sub` | 2 | `args[0] - args[1]` |
+| `Mul` | 2 | `args[0] * args[1]` |
+| `ProtectedDiv` | 2 | `args[0] / args[1]` (returns 1.0 when `|args[1]| < 1e-6`) |
+| `Const(f32)` | 0 | Ephemeral random constant (ERC) — value sampled from `[-1, 1]` during init |
+| `Var(usize)` | 0 | Variable placeholder — injected by `eval_with_vars` |
+
+**Variable injection with `eval_with_vars`:**
+
+`Node<MathNode32>::eval_with_vars(&[f32]) -> f32` is the native f32 evaluation method for variable injection, analogous to the f64 version for `MathNode`. `Var(i)` nodes return `vars[i]`, falling back to `0.0_f32` when `i` is out of bounds. All other nodes are evaluated using f32 arithmetic internally.
+
+```rust
+use genetic_algorithms::gp::{MathNode32, Node};
+
+// Tree represents "x0 + x1"
+let tree: Node<MathNode32> = Node::Function {
+    value: MathNode32::Add,
+    children: vec![
+        Box::new(Node::Terminal(MathNode32::Var(0))),
+        Box::new(Node::Terminal(MathNode32::Var(1))),
+    ],
+};
+let result = tree.eval_with_vars(&[3.0_f32, 5.0_f32]);
+assert!((result - 8.0_f32).abs() < 1e-4);
+```
+
+**Fitness sanitization:**
+
+f32 evaluation can produce `inf` or `NaN` (e.g., from overflow in multiplication or division by near-zero values). The GP engine expects finite `f64` fitness values for selection and survivor logic. Use `sanitize_f32_fitness` (from the `gp` module) in your fitness function before returning `f64`:
+
+```rust
+use genetic_algorithms::gp::{MathNode32, Node, sanitize_f32_fitness};
+
+let fitness_fn = |tree: &Node<MathNode32>| -> f64 {
+    let mse: f32 = /* compute MSE using tree.eval_with_vars(...) */ 0.0_f32;
+    sanitize_f32_fitness(mse as f64, false) // false = minimization
+};
+```
+
+- **Minimization** (`is_maximization = false`): returns `f64::MAX` for non-finite input
+- **Maximization** (`is_maximization = true`): returns `f64::MIN` for non-finite input
+- Finite values pass through unchanged
+
+**Precision note:** f32 GP uses ~1e-4 relative tolerance (`F32_TOL`) for convergence checks. `ProtectedDiv` threshold is `1e-6` (vs `1e-10` for f64 `MathNode`).
+
+**Serde support:**
+
+`MathNode32` derives `Serialize`/`Deserialize` behind the `serde` feature flag with proper bounds for checkpoint round-trip. See [Serialization (serde feature)](gp.md#serialization-serde-feature) for usage with `serde_stacker`.
+
+### `RealGene`
+
+Trait for real-valued gene arithmetic used by DE, Scatter Search, CMA-ES, PSO and EDA engines.
+
+**Trait signature:**
+
+```rust
+pub trait RealGene: GeneT {
+    fn real_value(&self) -> f64;
+    fn with_real_value(&self, value: f64) -> Self;
+    fn bounds(&self) -> Option<(f64, f64)> { None }
+}
+```
+
+**Behaviour table:**
+
+| impl | `real_value()` | `with_real_value(NaN)` | `with_real_value(5.0)` on (0,1) | `bounds()` |
+|------|----------------|------------------------|----------------------------------|------------|
+| `Range<f64>` | exact widening | **returns NaN** (no clamp) | **returns 5.0** (no clamp) | first entry |
+| `MultiRangeGenotype<f64>` | exact widening | **returns NaN** (no clamp) | **returns 5.0** (no clamp) | `(lo, hi)` |
+| `Range<f32>` | exact widening | **keeps previous value** (D-01) | **clamps to 1.0** (envelope) | first entry |
+| `MultiRangeGenotype<f32>` | exact widening | **keeps previous value** (D-01) | **clamps to hi** | `(lo, hi)` |
+
+**Key differences (f32 vs f64):**
+- **D-01**: f32 `with_real_value` rejects non-finite inputs (NaN/±inf) and keeps the previous value. f64 impls do not clamp and allow NaN to pass through.
+- **D-02**: f32 `with_real_value` clamps finite out-of-range values in f64 before narrowing. f64 impls do not clamp.
+- **D-05 / A2**: `Range<f32>::bounds()` returns the first entry (mirroring f64), but `with_real_value` clamps to the envelope `(min lo, max hi)` across all entries. PSO/EDA use `bounds()` (range 0), while DE/CMA-ES/Scatter rely on the envelope clamp.
+
+**f32 usage example (CMA-ES on shifted sphere):**
+
+```rust
+use genetic_algorithms::cma::{CmaConfiguration, CmaEngine};
+use genetic_algorithms::genotypes::Range as RangeGene;
+use genetic_algorithms::chromosomes::Range as RangeChromosome;
+
+const OPT: f64 = 0.1; // off the f32 grid
+
+fn shifted_sphere(dna: &[RangeGene<f32>]) -> f64 {
+    dna.iter()
+        .map(|g| { let d = g.value as f64 - OPT; d * d })
+        .sum()
+}
+
+let config = CmaConfiguration::default_for_dim(5)
+    .with_max_generations(600)
+    .with_sigma0(0.3);
+
+fn init(n: usize) -> Vec<RangeChromosome<f32>> {
+    use genetic_algorithms::genotypes::Range as RangeGene;
+    use std::borrow::Cow;
+    use genetic_algorithms::rng;
+    rng::set_seed(Some(42));
+    let mut r = rng::make_rng();
+    (0..n).map(|_| {
+        let dna: Vec<RangeGene<f32>> = (0..5)
+            .map(|j| {
+                let v = r.random::<f32>() * 10.0 - 5.0;
+                RangeGene::new(j as i32, vec![(-5.0f32, 5.0f32)], v)
+            }).collect();
+        let mut c = RangeChromosome::<f32>::new();
+        c.set_dna(Cow::Owned(dna));
+        c
+    }).collect()
+}
+
+let mut engine = CmaEngine::new(config, init, shifted_sphere);
+let result = engine.run().unwrap();
+// Every gene of result.best is within F32_TOL (1e-4) of OPT
+```
+
+**Precision floor (measured 5-D, 3 seeds):**
+
+| Engine | Tolerance | Floor at 0.1 | Floor at 1000.1 |
+|--------|-----------|--------------|-----------------|
+| CMA-ES | 1e-4 | ~1e-17 | ~3e-9 |
+| PSO    | 1e-4 | ~6e-17 | ~3e-9 |
+| DE     | 1e-4 | ~1e-16 | ~3e-9 |
+| Scatter| 1e-4 | ~1e-12 | ~1e-8 |
+| EDA    | 1e-2 | ~5e-14 | ~7e-5 |
+
+Fitness floor formula: `dim * (ulp(x*) / 2)^2` where `ulp` is the f32 unit in the last place.
+Tests use `F32_TOL = 1e-4` relative gene error. An f64 shadow state is a deferred follow-up.
+
+**Checkpoint note:** f32 genes serialise shortest-roundtrip and reload bit-exactly. A null gene value fails to load with `GaError::CheckpointError`. Out-of-range numbers such as 1e39 deserialise to f32 infinity — checkpoint files are trusted input (T-85-10). Library-produced f32 populations never contain non-finite genes (D-01).
+
+**Limitations:**
+- Non-finite or inverted bounds are not validated; inverted bounds skip the clamp.
+- `Mutation::Value` on bounds `(f32::MIN, f32::MAX)`, and `Value`/`Uniform` on infinite bounds, panic in rand's range sampling, as they do for `f64`.
 
 ### `ConfigurationT`
 

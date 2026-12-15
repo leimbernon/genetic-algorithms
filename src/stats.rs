@@ -5,6 +5,10 @@
 //! statistics are used internally for convergence-based stopping criteria and
 //! are also passed to user callbacks during `run_with_callback`.
 //!
+//! The [`LocalSearchStats`] struct captures memetic local search metrics
+//! (applied, improved, improvements, best_delta, evaluations, elapsed) when
+//! local search is configured.
+//!
 //! # Key items
 //!
 //! | Item | Description |
@@ -12,15 +16,84 @@
 //! | [`GenerationStats`] | Per-generation snapshot of fitness metrics and diversity |
 //! | [`GenerationStats::best_fitness`] | Best fitness value in the generation |
 //! | [`GenerationStats::avg_fitness`] | Average fitness value population-wide |
+//! | [`LocalSearchStats`] | Per-generation local search metrics |
+//! | [`LocalSearchStats::applied`] | Number of candidates that received local search |
+//! | [`LocalSearchStats::improved`] | Number of candidates whose fitness improved |
+//! | [`LocalSearchStats::improvements`] | Total individual improvements across candidates |
+//! | [`LocalSearchStats::best_delta`] | Best fitness delta (positive = improvement) |
+//! | [`LocalSearchStats::evaluations`] | Fitness evaluations consumed by local search |
+//! | [`LocalSearchStats::delta_evaluations`] | Delta-evaluation hook calls (not counted in `evaluations`) |
+//! | [`LocalSearchStats::elapsed`] | Wall-clock time spent in local search (ms) |
 //!
 //! # When to use
 //! Accessible from observer hooks and callbacks during the GA run. Use
 //! [`GenerationStats`] to monitor convergence or to implement custom
-//! stopping criteria.
+//! stopping criteria. Use [`LocalSearchStats`] via
+//! `GenerationStats.local_search` to monitor memetic algorithm behavior.
+
+/// Statistics collected during a single generation's local search step.
+///
+/// Present as `GenerationStats.local_search: Option<LocalSearchStats>`.
+/// `None` when local search is disabled; `Some(zeroed)` when configured but
+/// skipped for this generation (e.g., `EveryNGenerations` off-cycle).
+///
+/// # Examples
+///
+/// ```rust
+/// use genetic_algorithms::stats::LocalSearchStats;
+///
+/// let stats = LocalSearchStats {
+///     applied: 10,
+///     improved: 3,
+///     improvements: 7,
+///     best_delta: 0.42,
+///     evaluations: 250,
+///     delta_evaluations: 0,
+///     elapsed: 15.3,
+/// };
+/// assert_eq!(stats.applied, 10);
+/// ```
+#[derive(Debug, Clone, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct LocalSearchStats {
+    /// Number of offspring candidates that received local search this generation.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub applied: u64,
+    /// Number of candidates whose fitness improved after local search.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub improved: u64,
+    /// Total number of individual improvements across all candidates.
+    /// A single candidate may improve multiple times (e.g., hill climbing steps).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub improvements: u64,
+    /// Best fitness delta observed this generation.
+    ///
+    /// Always positive for improvement (regardless of minimisation/maximisation)
+    /// and always finite. Measured **before** Baldwinian restore (Locked Decision 6).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub best_delta: f64,
+    /// Total fitness function evaluations consumed by local search this generation.
+    /// Includes all calls made by the operator through the provided fitness function.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub evaluations: u64,
+    /// Number of delta-evaluation hook calls that returned a value this generation.
+    ///
+    /// Not included in [`LocalSearchStats::evaluations`], which counts full
+    /// fitness calls only.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub delta_evaluations: u64,
+    /// Wall-clock time spent in local search this generation, in milliseconds.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub elapsed: f64,
+}
 
 /// Per-generation statistics for tracking GA convergence and behavior.
 ///
 /// Collected at the end of each generation and optionally passed to callbacks.
+///
+/// This struct is marked `#[non_exhaustive]` to allow adding fields in minor
+/// versions without breaking downstream code that uses `..Default::default()`.
+/// Construct instances via `GenerationStats::default()` or `GenerationStats::from_fitness_values()`.
 ///
 /// # Examples
 ///
@@ -33,8 +106,9 @@
 /// assert_eq!(stats.worst_fitness, 1.0);
 /// assert!((stats.avg_fitness - 2.0).abs() < 1e-10);
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[non_exhaustive]
 pub struct GenerationStats {
     /// Generation number (0-based).
     pub generation: usize,
@@ -84,6 +158,14 @@ pub struct GenerationStats {
     /// evaluation fraction.
     #[cfg_attr(feature = "serde", serde(default))]
     pub true_fitness_calls: Option<u64>,
+    /// Local search statistics for this generation.
+    ///
+    /// `None` when local search is disabled entirely.
+    /// `Some(zeroed)` when local search is configured but skipped for this generation
+    /// (e.g., `EveryNGenerations` off-cycle). `Some(populated)` when local search
+    /// was applied to at least one candidate.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub local_search: Option<LocalSearchStats>,
 }
 
 impl GenerationStats {
@@ -110,6 +192,7 @@ impl GenerationStats {
                 cache_hits: None,
                 cache_misses: None,
                 true_fitness_calls: None,
+                local_search: None,
             };
         }
 
@@ -153,6 +236,7 @@ impl GenerationStats {
             cache_hits: None,
             cache_misses: None,
             true_fitness_calls: None,
+            local_search: None,
         }
     }
 }

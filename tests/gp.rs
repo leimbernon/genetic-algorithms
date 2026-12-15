@@ -6,8 +6,9 @@
 
 use genetic_algorithms::error::GaError;
 use genetic_algorithms::gp::{
-    ramped_half_and_half, BoolNode, GpChromosome, GpConfiguration, GpCrossover, GpGa, GpMutation,
-    GpNode, MathNode, Node, TreeChromosome,
+    primitives_f32::sanitize_f32_fitness, ramped_half_and_half, BoolNode, GpChromosome,
+    GpConfiguration, GpCrossover, GpGa, GpMutation, GpNode, MathNode, MathNode32, Node,
+    TreeChromosome,
 };
 use rand::rngs::SmallRng;
 use rand::SeedableRng;
@@ -213,6 +214,91 @@ fn test_bool_node_gp_node_impl() {
     assert_eq!(BoolNode::Gt.evaluate(&[1.0, 2.0]), 0.0);
     assert_eq!(BoolNode::Lt.evaluate(&[1.0, 2.0]), 1.0);
     assert_eq!(BoolNode::Lt.evaluate(&[2.0, 1.0]), 0.0);
+}
+
+// ---------------------------------------------------------------------------
+// MathNode32 tests (f32 GP)
+// ---------------------------------------------------------------------------
+
+const F32_TOL: f32 = 1e-4;
+
+#[test]
+fn test_math_node32_gp_node_impl() {
+    let mut rng = SmallRng::seed_from_u64(42);
+
+    // Function nodes
+    assert_eq!(MathNode32::Add.arity(), 2);
+    assert!(!MathNode32::Add.is_terminal());
+    assert_eq!(MathNode32::Sub.arity(), 2);
+    assert!(!MathNode32::Sub.is_terminal());
+    assert_eq!(MathNode32::Mul.arity(), 2);
+    assert!(!MathNode32::Mul.is_terminal());
+    assert_eq!(MathNode32::ProtectedDiv.arity(), 2);
+    assert!(!MathNode32::ProtectedDiv.is_terminal());
+
+    // Terminal nodes
+    assert_eq!(MathNode32::Const(7.0).arity(), 0);
+    assert!(MathNode32::Const(7.0).is_terminal());
+    assert_eq!(MathNode32::Var(0).arity(), 0);
+    assert!(MathNode32::Var(0).is_terminal());
+
+    // all_functions returns exactly 4 variants
+    let fns = MathNode32::all_functions();
+    assert_eq!(fns.len(), 4);
+
+    // sample_random_terminal produces a terminal
+    let t = MathNode32::sample_random_terminal(&mut rng);
+    assert!(
+        t.is_terminal(),
+        "sample_random_terminal must return a terminal"
+    );
+
+    // ProtectedDiv returns 1.0 on near-zero denominator (1e-6 threshold for f32)
+    assert_eq!(MathNode32::ProtectedDiv.evaluate(&[5.0, 0.0]), 1.0);
+    assert!((MathNode32::ProtectedDiv.evaluate(&[6.0, 2.0]) - 3.0).abs() < 1e-10);
+
+    // evaluate math
+    assert_eq!(MathNode32::Add.evaluate(&[1.0, 2.0]), 3.0);
+    assert_eq!(MathNode32::Sub.evaluate(&[5.0, 3.0]), 2.0);
+    assert_eq!(MathNode32::Mul.evaluate(&[3.0, 4.0]), 12.0);
+    assert_eq!(MathNode32::Const(7.0).evaluate(&[]), 7.0);
+}
+
+#[test]
+fn test_math_node32_eval_with_vars() {
+    // Build tree: (Add (Var 0) (Var 1))
+    let tree: Node<MathNode32> = Node::Function {
+        value: MathNode32::Add,
+        children: vec![
+            Box::new(Node::Terminal(MathNode32::Var(0))),
+            Box::new(Node::Terminal(MathNode32::Var(1))),
+        ],
+    };
+
+    // In-bounds: eval_with_vars(&[3.0, 5.0]) ≈ 8.0
+    let result = tree.eval_with_vars(&[3.0_f32, 5.0_f32]);
+    assert!((result - 8.0_f32).abs() < F32_TOL);
+
+    // Out-of-bounds: eval_with_vars(&[3.0]) ≈ 3.0 (x1 falls back to 0.0)
+    let result = tree.eval_with_vars(&[3.0_f32]);
+    assert!((result - 3.0_f32).abs() < F32_TOL);
+
+    // Nested: (Add (Mul (Var 0) (Var 1)) (Const 2.0)) with vars=[3.0, 4.0] ≈ 14.0
+    let nested: Node<MathNode32> = Node::Function {
+        value: MathNode32::Add,
+        children: vec![
+            Box::new(Node::Function {
+                value: MathNode32::Mul,
+                children: vec![
+                    Box::new(Node::Terminal(MathNode32::Var(0))),
+                    Box::new(Node::Terminal(MathNode32::Var(1))),
+                ],
+            }),
+            Box::new(Node::Terminal(MathNode32::Const(2.0_f32))),
+        ],
+    };
+    let result = nested.eval_with_vars(&[3.0_f32, 4.0_f32]);
+    assert!((result - 14.0_f32).abs() < F32_TOL);
 }
 
 // ---------------------------------------------------------------------------
@@ -463,6 +549,58 @@ fn test_gpga_run_symbolic_regression() {
 }
 
 #[test]
+fn test_gpga_run_math_node32() {
+    // Integration test for GpGa<MathNode32> running 5 generations with finite fitness
+    let config = GpConfiguration::new()
+        .with_population_size(20)
+        .with_max_generations(5)
+        .with_init_max_depth(3)
+        .with_max_depth(6)
+        .with_max_node_count(50);
+
+    let mut engine = GpGa::<MathNode32>::with_ramped_half_and_half(config, |tree| {
+        // Fitness: eval_with_vars(&[2.0_f32]), target = 6.0 (2²+2), MSE sanitized
+        let pred = tree.eval_with_vars(&[2.0_f32]);
+        let mse = (pred - 6.0_f32).powi(2);
+        sanitize_f32_fitness(mse as f64, false)
+    });
+
+    let result = engine.run();
+    assert!(
+        result.is_ok(),
+        "GpGa<MathNode32>::run() returned Err: {:?}",
+        result.err()
+    );
+
+    let result = result.unwrap();
+    assert!(
+        result.best_fitness.is_finite(),
+        "best_fitness should be finite"
+    );
+    assert_eq!(result.generations, 5, "should complete 5 generations");
+    assert_eq!(
+        result.population.len(),
+        20,
+        "final population should have pop_size individuals"
+    );
+}
+
+#[test]
+fn test_math_node32_protected_div_threshold() {
+    // Test ProtectedDiv 1e-6_f32 threshold at boundary
+    // Below threshold (1e-7): returns 1.0
+    assert_eq!(MathNode32::ProtectedDiv.evaluate(&[1.0, 1e-7]), 1.0);
+    // At threshold (1e-6): NOT less than, so normal division (1/1e-6 = 1e6)
+    let result = MathNode32::ProtectedDiv.evaluate(&[1.0, 1e-6]);
+    assert!((result - 1000000.0).abs() < 1e-3);
+    // Above threshold (1e-5): normal division, 1/1e-5 = 1e5
+    let result = MathNode32::ProtectedDiv.evaluate(&[1.0, 1e-5]);
+    assert!((result - 100000.0).abs() < 1e-3);
+    // Extreme case: prevents inf (1e20 / 1e-20 = 1e40 would overflow f64, but threshold catches it)
+    assert_eq!(MathNode32::ProtectedDiv.evaluate(&[1e20, 1e-20]), 1.0);
+}
+
+#[test]
 fn test_generation_stats_avg_node_count() {
     // Verify that GpGa populates avg_node_count in every GenerationStats.
     use genetic_algorithms::observer::GaObserver;
@@ -572,4 +710,66 @@ fn test_serde_deep_tree() {
     };
 
     assert_eq!(restored.depth(), 64, "round-trip must preserve tree depth");
+}
+
+/// Serde round-trip test for MathNode32 (behind serde feature)
+#[cfg(feature = "serde")]
+#[test]
+fn test_math_node32_serde_round_trip() {
+    // Build tree: (Add (Mul (Var 0) (Const 2.0)) (Var 1))
+    let tree = Node::Function {
+        value: MathNode32::Add,
+        children: vec![
+            Box::new(Node::Function {
+                value: MathNode32::Mul,
+                children: vec![
+                    Box::new(Node::Terminal(MathNode32::Var(0))),
+                    Box::new(Node::Terminal(MathNode32::Const(2.0_f32))),
+                ],
+            }),
+            Box::new(Node::Terminal(MathNode32::Var(1))),
+        ],
+    };
+
+    let chr = GpChromosome::<MathNode32>::with_root(Box::new(tree));
+    let original_depth = chr.depth();
+    let original_node_count = chr.node_count();
+    let original_string = chr.to_string();
+
+    // Serialize: wrap the serde_json Serializer with serde_stacker::Serializer
+    let mut out = Vec::<u8>::new();
+    {
+        let mut json_ser = serde_json::Serializer::new(&mut out);
+        let stacker_ser = serde_stacker::Serializer::new(&mut json_ser);
+        use serde::Serialize as _;
+        chr.serialize(stacker_ser)
+            .expect("serialize must not overflow");
+    }
+    let json = String::from_utf8(out).expect("output must be valid UTF-8");
+
+    // Deserialize: disable serde_json's built-in recursion limit, then wrap with
+    // serde_stacker::Deserializer so the Rust call stack grows dynamically.
+    let restored: GpChromosome<MathNode32> = {
+        let mut json_de = serde_json::Deserializer::from_str(&json);
+        json_de.disable_recursion_limit();
+        let stacker_de = serde_stacker::Deserializer::new(&mut json_de);
+        use serde::Deserialize as _;
+        GpChromosome::<MathNode32>::deserialize(stacker_de).expect("deserialize must not overflow")
+    };
+
+    assert_eq!(
+        restored.depth(),
+        original_depth,
+        "round-trip must preserve tree depth"
+    );
+    assert_eq!(
+        restored.node_count(),
+        original_node_count,
+        "round-trip must preserve node count"
+    );
+    assert_eq!(
+        restored.to_string(),
+        original_string,
+        "round-trip must preserve tree structure"
+    );
 }

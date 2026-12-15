@@ -24,7 +24,7 @@ Public exports: `PsoEngine`, `PsoConfiguration`, `PsoInertia`, `PsoTopology`.
 ## When to Use
 
 - **Problem type:** Continuous real-valued optimization where gradients are unavailable
-- **Variable type:** `RangeChromosome<f64>` with `RealGene`-bounded genes
+- **Variable type:** `RangeChromosome<f64>` or `RangeChromosome<f32>` (also `MultiRangeChromosome<f64 | f32>`) with `RealGene`-bounded genes; see the [RealGene section in traits.md](traits.md#realgene) for f32 precision notes
 - **Key strength:** Few hyperparameters, fast convergence on smooth/unimodal landscapes; scales to higher dimensions than CMA-ES (no covariance matrix)
 - **Key weakness:** Prone to premature convergence on multimodal problems with Global topology; no correlation modeling
 

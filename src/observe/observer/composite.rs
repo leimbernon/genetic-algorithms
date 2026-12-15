@@ -30,7 +30,7 @@
 use crate::cma::restart::RestartEvent;
 use crate::ga::TerminationCause;
 use crate::observer::{AllObserver, ExtensionEvent, GaObserver, IslandGaObserver, Nsga2Observer};
-use crate::stats::GenerationStats;
+use crate::stats::{GenerationStats, LocalSearchStats};
 use crate::traits::ChromosomeT;
 use std::sync::Arc;
 use std::time::Duration;
@@ -188,6 +188,12 @@ impl<U: ChromosomeT> GaObserver<U> for CompositeObserver<U> {
     fn on_restart(&self, event: &RestartEvent) {
         for obs in &self.observers {
             obs.on_restart(event);
+        }
+    }
+
+    fn on_local_search(&self, stats: &LocalSearchStats) {
+        for obs in &self.observers {
+            obs.on_local_search(stats);
         }
     }
 

@@ -2,6 +2,7 @@ use crate::configuration::{LimitConfiguration, ProblemSolving};
 use crate::error::GaError;
 use crate::extension::configuration::ExtensionConfiguration;
 use crate::operations::mutation::ValueMutable;
+use crate::operations::LocalSearchContext;
 use crate::operations::Mutation;
 use crate::traits::{ChromosomeT, LinearChromosome};
 
@@ -279,4 +280,152 @@ pub trait LocalSearchOperator {
     ) -> Result<usize, GaError>
     where
         U: LinearChromosome + Send + Sync + 'static + Clone;
+}
+
+/// Object-safe local search operator for memetic algorithms.
+///
+/// Implement this trait to plug your own refinement step into a memetic run.
+/// Unlike [`LocalSearchOperator`], the method is not generic, so the operator
+/// can be stored and called as `&dyn ChromosomeLocalSearch<U>` or
+/// `Arc<dyn ChromosomeLocalSearch<U>>`. It also works without a `Ga`, which
+/// lets you unit-test an operator on its own.
+///
+/// # Contract
+///
+/// * `individual` is edited in place. When the operator changes it, it must
+///   store the matching fitness with `set_fitness`.
+/// * `fitness_fn` evaluates a DNA slice. Use [`LocalSearchContext::is_better`]
+///   to compare two values, so the operator follows the problem direction.
+/// * `fitness_fn` returns penalised fitness when constraint functions and a
+///   penalty strategy are configured, so store its value as it is and never add
+///   a penalty yourself. It bypasses the fitness cache, so every call costs a
+///   full evaluation: do not call it repeatedly for the same DNA.
+///   [`ConstraintHandling::FeasibilityRules`](crate::constraints::ConstraintHandling::FeasibilityRules)
+///   is not taken into account: it has no influence on local search.
+/// * All randomness must come from `ctx.rng`. That keeps seeded runs
+///   reproducible, because every call receives its own stream.
+/// * The return value is the number of improvements made. It is informative:
+///   the engine does not trust it.
+/// * The stored fitness must match the DNA when the operator returns `Ok`.
+///   Debug builds check this with one extra evaluation of `fitness_fn` and fail
+///   a `debug_assert!`; release builds do not re-evaluate. A non-deterministic
+///   fitness function trips the check as soon as the operator changes a gene.
+///   An individual whose DNA and fitness the operator leaves exactly as they
+///   were is exempt from this check, because some chromosomes compute their own
+///   fitness and ignore `fitness_fn`.
+/// * A worse or non-finite result is reverted: the offspring keeps the DNA and
+///   fitness it had before the call, "worse" follows the configured
+///   `ProblemSolving`, and an equal fitness is kept. An operator may accept
+///   worse moves internally but should return its best.
+/// * The DNA length must stay valid for the configured chromosome length.
+/// * Under `run_lexicase` the engine does not recompute per-case scores, so an
+///   operator must update them itself, and `fitness_fn` must return the same
+///   scalar the chromosome computes.
+/// * A panic inside an operator reaches the caller of the run, like a panic in
+///   a fitness function.
+///
+/// # Examples
+///
+/// A swap operator for permutations, called through a trait object:
+///
+/// ```rust
+/// use genetic_algorithms::chromosomes::UniqueChromosome;
+/// use genetic_algorithms::configuration::ProblemSolving;
+/// use genetic_algorithms::error::GaError;
+/// use genetic_algorithms::genotypes::UniqueGenotype;
+/// use genetic_algorithms::operations::LocalSearchContext;
+/// use genetic_algorithms::rng;
+/// use genetic_algorithms::traits::{ChromosomeLocalSearch, ChromosomeT, LinearChromosome};
+/// use rand::Rng;
+/// use std::sync::Arc;
+///
+/// type Perm = UniqueChromosome<i32>;
+///
+/// struct SwapSearch;
+///
+/// impl ChromosomeLocalSearch<Perm> for SwapSearch {
+///     fn improve(
+///         &self,
+///         individual: &mut Perm,
+///         fitness_fn: &(dyn Fn(&[UniqueGenotype<i32>]) -> f64 + Sync),
+///         ctx: &mut LocalSearchContext<'_>,
+///     ) -> Result<usize, GaError> {
+///         let n = individual.dna().len();
+///         let mut best = fitness_fn(individual.dna());
+///         let mut improvements = 0;
+///         for _ in 0..200 {
+///             let a = ctx.rng.random_range(0..n);
+///             let b = ctx.rng.random_range(0..n);
+///             individual.dna_mut().swap(a, b);
+///             let candidate = fitness_fn(individual.dna());
+///             if ctx.is_better(candidate, best) {
+///                 best = candidate;
+///                 improvements += 1;
+///             } else {
+///                 individual.dna_mut().swap(a, b); // undo
+///             }
+///         }
+///         individual.set_fitness(best);
+///         Ok(improvements)
+///     }
+/// }
+///
+/// // Number of positions whose value differs from the index; 0 is the identity.
+/// let fitness_fn = |dna: &[UniqueGenotype<i32>]| {
+///     dna.iter()
+///         .enumerate()
+///         .filter(|(i, g)| g.value != *i as i32)
+///         .count() as f64
+/// };
+///
+/// let values: Vec<i32> = (0..8).rev().collect();
+/// let mut individual = Perm {
+///     dna: values
+///         .iter()
+///         .enumerate()
+///         .map(|(i, v)| UniqueGenotype::new(i as i32, *v))
+///         .collect(),
+///     alphabet: Arc::from((0..8).collect::<Vec<i32>>()),
+///     ..Default::default()
+/// };
+/// let start = fitness_fn(individual.dna());
+///
+/// let operator: &dyn ChromosomeLocalSearch<Perm> = &SwapSearch;
+/// let mut rng = rng::make_rng();
+/// let mut ctx = LocalSearchContext::new(&mut rng, 0, None, ProblemSolving::Minimization);
+/// let improvements = operator.improve(&mut individual, &fitness_fn, &mut ctx).unwrap();
+///
+/// assert!(improvements > 0);
+/// assert!(individual.fitness() < start);
+/// assert_eq!(individual.fitness(), fitness_fn(individual.dna()));
+/// let mut sorted: Vec<i32> = individual.dna().iter().map(|g| g.value).collect();
+/// sorted.sort();
+/// assert_eq!(sorted, (0..8).collect::<Vec<i32>>());
+/// ```
+pub trait ChromosomeLocalSearch<U: LinearChromosome>: Send + Sync {
+    /// Refines `individual` in place and returns the number of improvements.
+    ///
+    /// # Arguments
+    /// * `individual` - The chromosome to refine.
+    /// * `fitness_fn` - Raw fitness function over a DNA slice.
+    /// * `ctx` - RNG stream, generation, deadline and problem direction.
+    fn improve(
+        &self,
+        individual: &mut U,
+        fitness_fn: &(dyn Fn(&[U::Gene]) -> f64 + Sync),
+        ctx: &mut LocalSearchContext<'_>,
+    ) -> Result<usize, GaError>;
+
+    /// Returns `true` when the operator only reorders genes and therefore needs
+    /// a permutation encoding.
+    ///
+    /// The default is `false`: a custom operator is not type-checked. An
+    /// operator that returns `true` is rejected by `Ga::build()` on a
+    /// chromosome whose `OperatorCompat::is_permutation_encoding()` is `false`
+    /// (a check made when the operator is registered with
+    /// `with_local_search_operator`). The
+    /// built-in permutation operators return `true`.
+    fn requires_permutation(&self) -> bool {
+        false
+    }
 }

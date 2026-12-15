@@ -763,3 +763,105 @@ When the `logging` feature is disabled, every internal `crate::log_info!`, `crat
 own `GaObserver<U>` implementor if you need event hooks without the `log` crate.
 
 See `.planning/intel/feature-flags.md` and `.planning/intel/logger-history.md` for the full rationale.
+
+---
+
+## GenerationStats struct literal migration (Phase 88 / GitHub #295)
+
+**What changed:** `GenerationStats` now includes a `local_search: Option<LocalSearchStats>` field.
+The struct derives `Default`, so all optional fields (including `local_search`) default to `None`.
+
+**Who is affected:** Downstream code that constructs `GenerationStats` directly using struct literal syntax.
+
+### Before (v3.0.0)
+
+```rust
+use genetic_algorithms::stats::GenerationStats;
+
+let stats = GenerationStats {
+    generation: 5,
+    best_fitness: 1.5,
+    worst_fitness: 3.2,
+    avg_fitness: 2.1,
+    fitness_std_dev: 0.8,
+    population_size: 100,
+    diversity: 0.8,
+    dynamic_mutation_probability: Some(0.1),
+    avg_node_count: 10.0,
+    cache_hits: Some(50),
+    cache_misses: Some(10),
+    true_fitness_calls: Some(90),
+    // local_search field did not exist
+};
+```
+
+### After (v3.1.0+)
+
+```rust
+use genetic_algorithms::stats::{GenerationStats, LocalSearchStats};
+
+let stats = GenerationStats {
+    generation: 5,
+    best_fitness: 1.5,
+    worst_fitness: 3.2,
+    avg_fitness: 2.1,
+    fitness_std_dev: 0.8,
+    population_size: 100,
+    diversity: 0.8,
+    dynamic_mutation_probability: Some(0.1),
+    avg_node_count: 10.0,
+    cache_hits: Some(50),
+    cache_misses: Some(10),
+    true_fitness_calls: Some(90),
+    local_search: None,  // Required field — defaults to None via Default
+};
+
+// Or with local search data:
+let stats = GenerationStats {
+    // ... other fields ...
+    local_search: Some(LocalSearchStats {
+        applied: 10,
+        improved: 3,
+        improvements: 7,
+        best_delta: 0.42,
+        evaluations: 250,
+        delta_evaluations: 0,
+        elapsed: 15.3,
+    }),
+};
+```
+
+`LocalSearchStats::delta_evaluations` counts delta-evaluation hook calls and is not part of `evaluations`; it is new in 3.1.0 (unreleased) and `#[serde(default)]`, so stats JSON written without it still deserialises.
+
+**No change needed** if you use `GenerationStats::from_fitness_values()` — it automatically sets `local_search: None`.
+
+### Compiler error
+
+```
+error[E0063]: missing field `local_search` in initializer of `GenerationStats`
+  --> src/main.rs:12:5
+   |
+12 |     GenerationStats {
+   |     ^^^^^^^^^^^^^^^ missing `local_search`
+```
+
+---
+
+## on_local_search observer hook (Phase 88 / GitHub #295)
+
+**What changed:** The `GaObserver` trait has a new `on_local_search(&LocalSearchStats)` method with a default no-op implementation. Existing custom observers compile without changes.
+
+**Optional:** To receive local search events, implement the hook in your custom observer:
+
+```rust
+impl<U: ChromosomeT> GaObserver<U> for MyObserver {
+    // ... existing hooks ...
+    
+    fn on_local_search(&self, stats: &LocalSearchStats) {
+        println!("Local search: applied={}, improved={}, best_delta={}",
+            stats.applied, stats.improved, stats.best_delta);
+    }
+}
+```
+
+The hook fires **only when at least one candidate was processed** (`applied > 0`), and fires **before** `on_generation_end`.

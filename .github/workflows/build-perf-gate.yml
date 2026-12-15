@@ -37,7 +37,7 @@ jobs:
           python3 - <<'PYEOF'
           import json, sys
 
-          baseline = json.load(open(".planning/baselines/v3.0.0-baseline.json"))
+          baseline = json.load(open(".planning/baselines/v3.1.0-baseline.json"))
           current  = json.load(open("target/build-perf/results.json"))
 
           TIMING_FIELDS = ["dev_build_s", "wasm_check_s", "test_suite_s"]
@@ -91,7 +91,7 @@ jobs:
         run: |
           python3 -c "
           import json
-          b = json.load(open('.planning/baselines/v3.0.0-baseline.json'))
+          b = json.load(open('.planning/baselines/v3.1.0-baseline.json'))
           c = json.load(open('target/build-perf/results.json'))
           print('=== Build-perf metric comparison (baseline -> current) ===')
           for k in b:

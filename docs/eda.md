@@ -22,7 +22,7 @@ The final learned model is returned in `EdaResult::learned_model` as an `EdaMode
 
 - **Problem type (Bernoulli):** Binary combinatorial problems with epistasis or deception — trap functions, feature selection, deceptive benchmark landscapes.
 - **Problem type (Gaussian):** Continuous real-valued optimization where variable distributions can be captured by independent univariate Gaussians.
-- **Variable type:** Binary genes for `EdaEngine`; `RealGene`-bounded genes for `EdaRealEngine`.
+- **Variable type:** Binary genes for `EdaEngine`; `RealGene`-bounded genes for `EdaRealEngine` — `RangeGenotype<f64>`, `RangeGenotype<f32>`, `MultiRangeGenotype<f64>`, `MultiRangeGenotype<f32>`.
 - **Key strength:** Model-building avoids crossover disruption of building-block structure. The Bernoulli model learns per-position marginals, which is sufficient for separable or mildly-deceptive problems. EDA naturally handles deceptive binary landscapes that confound crossover-based GAs.
 - **Key weakness:** UMDA is a **univariate** model — it captures only marginal distributions and does **not** model inter-variable dependencies (linkage). For problems with strong epistasis requiring dependency capture, multivariate EDAs (BOA, MIMIC) would be needed. Also, EDA typically requires larger populations than standard GAs to accurately estimate the probabilistic model.
 
@@ -65,7 +65,7 @@ println!("Best fitness: {:.1}", result.best_fitness);
 println!("Generations: {}", result.generations);
 ```
 
-### Continuous Chromosomes → Gaussian Univariate Model
+### Continuous Chromosomes → Gaussian Univariate Model (f64 or f32)
 
 ```rust,ignore
 use genetic_algorithms::chromosomes::Range as RangeChromosome;
@@ -84,6 +84,30 @@ let mut engine = EdaRealEngine::<RangeChromosome<f64>>::new(
     config,
     |n| init_population(n),   // fn(usize) -> Vec<RangeChromosome<f64>>
     sphere_fitness,            // fn(&[RangeGenotype<f64>]) -> f64
+);
+
+let result = engine.run().expect("EDA run failed");
+println!("Best fitness: {:.6}", result.best_fitness);
+```
+
+### f32 variant (same ergonomics, f32 genes)
+
+```rust,ignore
+use genetic_algorithms::chromosomes::Range as RangeChromosome;
+use genetic_algorithms::configuration::ProblemSolving;
+use genetic_algorithms::eda::{EdaConfiguration, EdaRealEngine};
+
+let config = EdaConfiguration::default()
+    .with_population_size(100)
+    .with_max_generations(300)
+    .with_selection_ratio(0.5)
+    .with_problem_solving(ProblemSolving::Minimization);
+
+// EdaRealEngine<RangeChromosome<f32>> uses f32 genes — precision floor documented in RealGene
+let mut engine = EdaRealEngine::<RangeChromosome<f32>>::new(
+    config,
+    |n| init_population_f32(n), // fn(usize) -> Vec<RangeChromosome<f32>>
+    sphere_fitness_f32,          // fn(&[RangeGenotype<f32>]) -> f64
 );
 
 let result = engine.run().expect("EDA run failed");

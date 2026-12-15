@@ -69,6 +69,10 @@ use crate::operations::{Crossover, Mutation};
 ///     fn valid_mutations() -> Option<&'static [Mutation]> {
 ///         Some(&[Mutation::Swap, Mutation::Inversion, Mutation::Scramble])
 ///     }
+///     // Opt in to reorder-only local search (PermutationHillClimbing, ...):
+///     fn is_permutation_encoding() -> bool {
+///         true
+///     }
 /// }
 /// ```
 pub trait OperatorCompat {
@@ -88,5 +92,18 @@ pub trait OperatorCompat {
     ///   mutation configured in `Ga::build()` returns `GaError::ConfigurationError`.
     fn valid_mutations() -> Option<&'static [Mutation]> {
         None
+    }
+
+    /// Returns `true` when every chromosome of this type is a single permutation
+    /// of its alphabet, so reorder-only local search is valid.
+    ///
+    /// Reorder-only operators (`LocalSearch::PermutationHillClimbing`,
+    /// `LocalSearch::SimulatedAnnealing`, or any operator whose
+    /// `requires_permutation()` is `true`) are rejected by `Ga::build()` when
+    /// this is `false`. The default is `false`. `UniqueChromosome` returns
+    /// `true`; `MultiUniqueChromosome` stays `false` because moves would cross
+    /// group boundaries. User-defined permutation types may opt in.
+    fn is_permutation_encoding() -> bool {
+        false
     }
 }

@@ -73,14 +73,17 @@ use genetic_algorithms::island::configuration::IslandConfiguration;
 use genetic_algorithms::island::IslandGa;
 use genetic_algorithms::nsga2::configuration::Nsga2Configuration;
 use genetic_algorithms::nsga2::Nsga2Ga;
-#[cfg(feature = "logging")]
-use genetic_algorithms::observer::LogObserver;
-use genetic_algorithms::observer::{GaObserver, IslandGaObserver, Nsga2Observer};
+use genetic_algorithms::observer::{IslandGaObserver, Nsga2Observer};
 use genetic_algorithms::operations::{Crossover, Mutation, Selection, Survivor};
 use genetic_algorithms::stats::GenerationStats;
 use genetic_algorithms::traits::{
-    ChromosomeT, ConfigurationT, CrossoverConfig, MutationConfig, SelectionConfig, StoppingConfig,
+    ConfigurationT, CrossoverConfig, MutationConfig, SelectionConfig, StoppingConfig,
 };
+
+#[cfg(feature = "logging")]
+use genetic_algorithms::observer::{GaObserver, LogObserver};
+#[cfg(feature = "logging")]
+use genetic_algorithms::traits::ChromosomeT;
 
 // ============================================================================
 // SUB-01: IslandGaObserver hooks fire on IslandGa

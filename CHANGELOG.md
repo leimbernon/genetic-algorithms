@@ -5,6 +5,91 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.1.0] - Unreleased
+
+### Added — Permutation local search (GitHub #296, #153, Phase 89)
+- `PermutationHillClimbing` and `SimulatedAnnealing` local search operators for permutation chromosomes (`UniqueChromosome`), with `PermutationHillClimbingConfig`, `SimulatedAnnealingConfig`, `HillClimbingAcceptance` and `PermutationNeighbourhood` (`Swap`, `Insertion`, `TwoOpt`, `Mixed`)
+- `LocalSearch::PermutationHillClimbing(cfg)` and `LocalSearch::SimulatedAnnealing(cfg)` enum variants
+- `MoveDelta` trait and `PermutationMove` (`Swap`, `Insert`, `Reverse`) with `with_delta(...)` on both operators, so a user can price a move in O(1) (for example a 2-opt tour-length delta); the hook is bypassed under constraint penalties and the final solution is always re-evaluated once
+- `ChromosomeLocalSearch::requires_permutation()` and `OperatorCompat::is_permutation_encoding()`: `Ga::build()` rejects permutation operators on non-permutation chromosomes
+- `LocalSearchStats.delta_evaluations` (serde default, counted separately from `evaluations`), `LocalSearchContext::penalties_active()` and `count_delta_evaluations()`
+- `SimulatedAnnealingConfig` default `target_acceptance` is `0.3`, chosen with a recorded TSP sweep
+- `examples/tsp_local_search.rs` (closes #153): plain GA vs memetic hill climbing vs memetic simulated annealing with a 2-opt delta hook, with full and delta evaluation counts; added to the examples smoke workflow
+- `benches/local_search.rs` divan benchmark and a rewritten `docs/memetic.md`
+
+### Fixed — Local search statistics (Phase 89)
+- `LocalSearchStats.improved` counts strict improvements only (a candidate left unchanged or equal is no longer counted)
+- The local-search step no longer reads the clock on `wasm32` (`elapsed` is `0.0` there), so it compiles and runs for `wasm32-unknown-unknown`
+
+### Added — Pluggable local search (GitHub #294)
+- `ChromosomeLocalSearch<U>` object-safe trait for custom local search operators
+- `LocalSearchContext` with deterministic per-call RNG (`make_rng_stream`), generation, optional deadline, `ProblemSolving`, and `is_better`/`expired` helpers
+- `Ga::with_local_search_operator(Arc<dyn ChromosomeLocalSearch<U>>)` — custom operator takes precedence over built-in `LocalSearch` enum
+- Concrete adapters for `LocalSearch` enum, `HillClimbingConfig`, and `LegacyLocalSearch<T>` — no blanket impl (coherence safe)
+- Deterministic per-call RNG via `rng::make_rng_stream(seed, generation, index)` — cross-thread reproducibility at step level
+- `HillClimbingConfig` now supports `Range<f32>` chromosomes (computed in f64, clamped, then narrowed via `narrow_keep_finite`); `Range<f64>` unchanged
+- `HillClimbingConfig` follows `ProblemSolving` direction (`is_better`) and honours `LocalSearchConfiguration.hill_climbing`; legacy `LocalSearchOperator` impl preserved byte-for-byte
+- N-Queens example (`examples/memetic_nqueens.rs`) with min-conflicts swap operator on `UniqueChromosome<i32>`
+
+### Fixed — Local search and constraint penalties (GitHub #294)
+- `HillClimbing` inside `Ga` follows `Maximization` and `LocalSearchConfiguration.hill_climbing` (was ignored, only minimised)
+- Constraint penalties are **subtracted** when maximising (D-02) — results change for Maximization with a penalty strategy
+- Local search compares and stores **penalised fitness** when penalty strategy configured; engine does not re-penalise operator's result (D-01)
+- `FeasibilityRules` does not affect local search (D-03)
+- A registered operator and the builder's local-search configuration survive checkpoint resume
+
+### Changed — Local search (GitHub #294)
+- Operator errors stop the run with `GaError` (was silently ignored)
+- `build()` rejects `HillClimbing` on unsupported chromosome types (now only `Range<f64>` and `Range<f32>`) and local search without a fitness function
+- A result worse than the input is reverted (engine restores DNA and fitness)
+- Seeded results of memetic runs differ from 3.0.0 because local search now uses its own RNG stream (`ctx.rng`)
+
+### Added — Local search statistics & observer (GitHub #295, Phase 88)
+- `LocalSearchStats` struct with `applied`, `improved`, `improvements`, `best_delta`, `evaluations`, `elapsed` fields
+- `GenerationStats.local_search: Option<LocalSearchStats>` — `None` when local search is disabled; `Some(zeroed)` when configured but skipped (e.g., `EveryNGenerations` off-cycle); `Some(populated)` when local search was applied
+- `GaObserver::on_local_search(&LocalSearchStats)` hook with default no-op implementation — existing observers compile unchanged
+- `CompositeObserver` fans out `on_local_search` in registration order
+- `LogObserver::on_local_search` emits structured `log::debug` with all 6 fields (target `ga_events`, method `run`)
+- `TracingObserver::on_local_search` emits `tracing::debug` event inside generation span with all 6 fields
+- `MetricsObserver::on_local_search` emits dedicated `ga.local_search.*` metrics namespace (counters for `applied`, `improved`, `improvements`, `evaluations`; gauge for `best_delta`; histogram for `elapsed_ms`)
+- Evaluation counting now includes all fitness calls made by custom operators through the provided fitness function wrapper
+- `best_delta` is always positive for improvement (regardless of minimization/maximization) and always finite
+- Zero overhead when local search is disabled — `local_search_step` is not called; `GenerationStats.local_search` remains `None`
+- v3.0.0 checkpoint compatibility: `#[serde(default)]` on `local_search` field, `LocalSearchStats` derives `Default`
+- `GenerationStats` derives `Default` — all optional fields default to `None`/`0`
+
+### Changed — GenerationStats struct literal migration
+- `GenerationStats` construction now requires `local_search` field (defaults to `None` via `Default`)
+- Downstream code constructing `GenerationStats` directly must add `local_search: None` or `local_search: Some(...)`
+- This is a source-compatible change for `from_fitness_values` users; only direct struct literals need update
+- 4 in-repo struct literals updated: `from_fitness_values`, test helpers, and serialization tests
+
+### Added — f32 RealGene support (GitHub #293, part 1)
+- `RealGene` trait implemented for `Range<f32>` and `MultiRangeGenotype<f32>` — all five RealGene engines (DE, Scatter Search, CMA-ES, PSO, EDA) now accept f32 genes with the same ergonomics as f64
+- Operator × gene-type coverage test (`tests/operations/test_f32_coverage.rs`) — compile-time exhaustive match ensures every real-valued mutation/crossover variant is classified and tested on f32 (and f64 baseline); fails to compile if a new variant is added without f32 support
+
+### Fixed — f32 operator non-finite guard
+- All 9 mutation narrowing sites (Gaussian, Cauchy, LevyFlight, Polynomial, Uniform, NonUniform, Differential, SelfAdaptiveGaussian) and 9 crossover narrowing sites (SBX, Arithmetic, BlendAlpha, UNDX, SPX, PCX) now guard against non-finite f32 results and f32 overflow
+- New `narrow_keep_finite` helper in `src/operations/narrowing.rs` keeps the previous gene value when the narrowed f32 is NaN, ±inf, or overflowed; f64/i32/i64 paths are untouched (D-02)
+- f64 `to_bits` fingerprints and 4 golden tests remain byte-identical after every operator-file edit (F32-05 phase gate)
+
+### Added — Documentation
+- `src/traits/real_gene.rs` module doc: f32 genes section, precision floor table, limitations, runnable f32 doctest
+- `docs/traits.md`: new `RealGene` section with behaviour table, f32 example, precision floor, checkpoint trust note
+- `docs/engines.md`, `docs/pso.md`, `docs/cma.md`, `docs/eda.md`: variable type lines updated to include f32 genes and link to RealGene docs
+- Stale pre-Phase-56 `DeGene` reference in `docs/engines.md` replaced with `RealGene`
+
+### Added — f32 Genetic Programming support (GitHub #293, part 2)
+- `MathNode32` primitive set for f32 Genetic Programming (GPF-01)
+- `Node<MathNode32>::eval_with_vars(&[f32]) -> f32` for native f32 variable injection (GPF-02)
+- `sanitize_f32_fitness` helper to replace non-finite fitness from f32 evaluation with worst finite value per optimization direction (GPF-03)
+- `gp_symbolic_regression_f32` example demonstrating f32 symbolic regression (GPF-04)
+- Serde support for `MathNode32` behind `serde` feature flag (D-05)
+
+### Changed
+- `ProtectedDiv` threshold for f32 is `1e-6` (vs `1e-10` for f64) to match f32 precision
+- f32 GP convergence uses `F32_TOL = 1e-4` relative tolerance (Phase 85 convention)
+
 ## [3.0.0] - 2026-06-24
 
 v3.0.0 is a major release focused on **advanced representations, alternative metaheuristics, and architecture simplification**. It introduces five new optimization engines (CMA-ES, PSO, EDA, HillClimb, Permutate), three new genotypes for permutation and per-gene-bounded problems, tree chromosomes for Genetic Programming, variable-length chromosomes, lexicase selection, batch & surrogate-assisted fitness evaluation, and removes the long-deprecated `Reporter<U>` API. See [`MIGRATION.md`](./MIGRATION.md) for migration recipes for every breaking change.

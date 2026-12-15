@@ -90,3 +90,92 @@ fn make_rng_with_seed_is_deterministic() {
     // Clean up
     rng::set_seed(None);
 }
+
+/// First 8 `u64` draws of a keyed stream.
+fn stream_draws(seed: Option<u64>, generation: u64, index: u64) -> [u64; 8] {
+    let mut r = rng::make_rng_stream(seed, generation, index);
+    std::array::from_fn(|_| r.random::<u64>())
+}
+
+#[test]
+fn make_rng_stream_same_arguments_same_draws() {
+    assert_eq!(
+        stream_draws(Some(42), 5, 9),
+        stream_draws(Some(42), 5, 9),
+        "same triple must give the same stream"
+    );
+}
+
+#[test]
+fn make_rng_stream_each_argument_changes_the_stream() {
+    let base = stream_draws(Some(42), 5, 9);
+    assert_ne!(base, stream_draws(Some(43), 5, 9), "seed");
+    assert_ne!(base, stream_draws(Some(42), 6, 9), "generation");
+    assert_ne!(base, stream_draws(Some(42), 5, 10), "index");
+    assert_ne!(
+        stream_draws(Some(42), 1, 0),
+        stream_draws(Some(42), 0, 1),
+        "(generation, index) must not be interchangeable"
+    );
+}
+
+#[test]
+fn make_rng_stream_accepts_full_u64_range() {
+    // Seed 0 and u64::MAX against their neighbours.
+    assert_ne!(stream_draws(Some(0), 0, 0), stream_draws(Some(1), 0, 0));
+    assert_ne!(
+        stream_draws(Some(u64::MAX), 0, 0),
+        stream_draws(Some(u64::MAX - 1), 0, 0)
+    );
+    assert_ne!(
+        stream_draws(Some(u64::MAX), 0, 0),
+        stream_draws(Some(0), 0, 0),
+        "wrap-around neighbours"
+    );
+
+    // Generation 0 and u64::MAX.
+    assert_ne!(stream_draws(Some(7), 0, 0), stream_draws(Some(7), 1, 0));
+    assert_ne!(
+        stream_draws(Some(7), u64::MAX, 0),
+        stream_draws(Some(7), u64::MAX - 1, 0)
+    );
+    assert_ne!(
+        stream_draws(Some(7), u64::MAX, 0),
+        stream_draws(Some(7), 0, 0)
+    );
+
+    // Index 0 and u64::MAX.
+    assert_ne!(stream_draws(Some(7), 0, 0), stream_draws(Some(7), 0, 1));
+    assert_ne!(
+        stream_draws(Some(7), 0, u64::MAX),
+        stream_draws(Some(7), 0, u64::MAX - 1)
+    );
+    assert_ne!(
+        stream_draws(Some(7), 0, u64::MAX),
+        stream_draws(Some(7), 0, 0)
+    );
+}
+
+#[test]
+fn make_rng_stream_grid_has_no_collisions() {
+    let mut seen = std::collections::HashSet::new();
+    for generation in 0..64u64 {
+        for index in 0..64u64 {
+            let first = rng::make_rng_stream(Some(42), generation, index).random::<u64>();
+            assert!(
+                seen.insert(first),
+                "collision at generation {generation}, index {index}"
+            );
+        }
+    }
+    assert_eq!(seen.len(), 64 * 64);
+}
+
+#[test]
+fn make_rng_stream_without_seed_is_not_reproducible() {
+    assert_ne!(
+        stream_draws(None, 0, 0),
+        stream_draws(None, 0, 0),
+        "two entropy-seeded streams should differ"
+    );
+}

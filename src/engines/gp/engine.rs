@@ -17,6 +17,13 @@
 //! 4. Return [`GpResult<N>`] with best individual, best fitness, and the final
 //!    population
 //!
+//! # Built-in Primitive Sets
+//!
+//! The engine works with any `N: GpNode`. Built-in primitive sets include:
+//! - `MathNode` — arithmetic functions with f64 precision (Add, Sub, Mul, ProtectedDiv, Const(f64), Var(usize))
+//! - `MathNode32` — arithmetic functions with f32 precision (Add, Sub, Mul, ProtectedDiv, Const(f32), Var(usize))
+//! - `BoolNode` — Boolean logic functions (And, Or, Not, Gt, Lt)
+//!
 //! # WASM compatibility
 //!
 //! Fitness evaluation uses `par_iter_mut()` on non-WASM targets and `iter_mut()`
@@ -78,7 +85,7 @@ pub struct GpResult<N: GpNode + Default> {
 /// Parameterized on `N: GpNode` — the user's primitive-set enum. The engine
 /// works exclusively with `GpChromosome<N>` internally.
 ///
-/// # Example
+/// # Example (f64 MathNode)
 ///
 /// ```rust,no_run
 /// // no_run: GP engine example — illustrative API usage
@@ -91,6 +98,24 @@ pub struct GpResult<N: GpNode + Default> {
 /// let mut engine: GpGa<MathNode> = GpGa::with_ramped_half_and_half(config, |tree| {
 ///     // Walk `tree` and return a fitness value
 ///     0.0
+/// });
+/// let result = engine.run().unwrap();
+/// ```
+///
+/// # Example (f32 MathNode32)
+///
+/// ```rust,no_run
+/// // no_run: GP engine example with f32 MathNode32
+/// use genetic_algorithms::gp::{GpConfiguration, GpGa, MathNode32, Node, sanitize_f32_fitness};
+///
+/// let config = GpConfiguration::new()
+///     .with_population_size(50)
+///     .with_max_generations(20);
+///
+/// let mut engine: GpGa<MathNode32> = GpGa::with_ramped_half_and_half(config, |tree| {
+///     // Use eval_with_vars for variable injection, sanitize_f32_fitness for NaN/inf handling
+///     let pred: f32 = Node::<MathNode32>::eval_with_vars(tree, &[1.0_f32]);
+///     sanitize_f32_fitness((pred - 2.0_f32).powi(2) as f64, false)
 /// });
 /// let result = engine.run().unwrap();
 /// ```
@@ -133,6 +158,9 @@ where
     ///
     /// * `config` — algorithm parameters.
     /// * `fitness_fn` — maps an expression tree to a scalar fitness value.
+    ///
+    /// The type parameter `N` can be `MathNode`, `MathNode32`, `BoolNode`, or any
+    /// user-defined type implementing [`GpNode`].
     pub fn with_ramped_half_and_half(
         config: GpConfiguration,
         fitness_fn: impl Fn(&Node<N>) -> f64 + Send + Sync + 'static,

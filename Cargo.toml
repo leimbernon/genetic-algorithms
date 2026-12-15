@@ -2,13 +2,12 @@
 name = "genetic_algorithms"
 description = "Library for solving genetic algorithm problems"
 authors = ["Luis Eduardo Imbernón <imbernon@gmail.com>"]
-version = "3.0.0"
+version = "3.1.0"
 edition = "2021"
 rust-version = "1.81.0"
 readme = "README.md"
 license = "Apache-2.0"
 repository = "https://github.com/leimbernon/rust_genetic_algorithms.git"
-homepage = "https://github.com/leimbernon/rust_genetic_algorithms.git"
 documentation = "https://docs.rs/genetic_algorithms/latest/genetic_algorithms"
 keywords = ["genetics", "algorithm", "ai", "artificial", "intelligence"]
 categories = ["emulators","development-tools", "science", "simulation"]
@@ -140,6 +139,10 @@ harness = false
 name = "batch_fitness"
 harness = false
 
+[[bench]]
+name = "local_search"
+harness = false
+
 [[example]]
 name = "sms_emoa_zdt1"
 required-features = ["benchmarks", "logging"]
@@ -181,6 +184,10 @@ required-features = ["logging"]
 
 [[example]]
 name = "job_scheduling"
+required-features = ["logging"]
+
+[[example]]
+name = "tsp_local_search"
 required-features = ["logging"]
 
 [[example]]

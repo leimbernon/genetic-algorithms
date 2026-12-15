@@ -18,7 +18,7 @@ Public exports: `CmaEngine`, `CmaConfiguration`, `CmaResult`, `RestartStrategy`.
 ## When to Use
 
 - **Problem type:** Continuous real-valued optimization (sphere, Rosenbrock, Rastrigin, etc.)
-- **Variable type:** `RangeChromosome<f64>` with `RealGene`-bounded genes
+- **Variable type:** `RangeChromosome<f64>` or `RangeChromosome<f32>` (also `MultiRangeChromosome<f64 | f32>`) with `RealGene`-bounded genes; see the [RealGene section in traits.md](traits.md#realgene) for f32 precision notes
 - **Key strength:** Self-adapts the covariance matrix to handle non-separable and correlated fitness landscapes; most internal parameters auto-tune (Hansen's formulas)
 - **Key weakness:** Covariance matrix is O(n²) memory and O(n²) per update — practical upper bound is roughly 40 dimensions; prefer PSO for higher dimensions
 

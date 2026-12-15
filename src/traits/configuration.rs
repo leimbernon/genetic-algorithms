@@ -246,7 +246,7 @@ pub trait ExtensionConfig {
 ///
 /// ```rust,no_run
 /// use genetic_algorithms::ga::Ga;
-/// use genetic_algorithms::chromosomes::Binary;
+/// use genetic_algorithms::chromosomes::Range as RangeChromosome;
 /// use genetic_algorithms::operations::local_search::{LocalSearch, LocalSearchApplicationStrategy, LocalSearchMode};
 /// use genetic_algorithms::configuration::LocalSearchConfiguration;
 /// use genetic_algorithms::traits::{ConfigurationT, LocalSearchConfig};
@@ -257,7 +257,7 @@ pub trait ExtensionConfig {
 ///     mode: LocalSearchMode::Lamarckian,
 ///     ..Default::default()
 /// };
-/// let ga: Ga<Binary> = Ga::new().with_local_search_configuration(ls_config);
+/// let ga: Ga<RangeChromosome<f64>> = Ga::new().with_local_search_configuration(ls_config);
 /// ```
 pub trait LocalSearchConfig {
     /// Configures the local search operator and application strategy.

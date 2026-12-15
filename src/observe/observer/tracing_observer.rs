@@ -48,7 +48,7 @@
 
 use crate::ga::TerminationCause;
 use crate::observer::{ExtensionEvent, GaObserver, IslandGaObserver, Nsga2Observer};
-use crate::stats::GenerationStats;
+use crate::stats::{GenerationStats, LocalSearchStats};
 use crate::traits::ChromosomeT;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -242,6 +242,25 @@ impl<U: ChromosomeT> GaObserver<U> for TracingObserver {
             extension_type = event.extension_type,
             threshold = event.threshold,
             "extension_triggered"
+        );
+    }
+
+    /// Emits a DEBUG event with local search statistics inside the current generation span.
+    fn on_local_search(&self, stats: &LocalSearchStats) {
+        let guard = self.gen_span.lock().ok();
+        let _entered = guard
+            .as_deref()
+            .and_then(|opt| opt.as_ref())
+            .map(|span| span.enter());
+        tracing::debug!(
+            applied = stats.applied,
+            improved = stats.improved,
+            improvements = stats.improvements,
+            best_delta = stats.best_delta,
+            evaluations = stats.evaluations,
+            delta_evaluations = stats.delta_evaluations,
+            elapsed_ms = stats.elapsed,
+            "local_search_complete"
         );
     }
 

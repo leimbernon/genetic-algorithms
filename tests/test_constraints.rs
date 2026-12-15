@@ -226,3 +226,370 @@ fn test_constraint_handling_feasibility_rules() {
         result.err()
     );
 }
+
+// ---------------------------------------------------------------------------
+// Penalty direction and local search (Phase 87, plan 05)
+// ---------------------------------------------------------------------------
+
+mod penalty_direction {
+    use super::*;
+    use genetic_algorithms::constraints::ConstraintHandling;
+    use genetic_algorithms::operations::LocalSearchContext;
+    use genetic_algorithms::traits::{ChromosomeLocalSearch, ChromosomeT};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    type Chrom = RangeChromosome<f64>;
+    type Gene = RangeGene<f64>;
+    type ExpectedFn = Box<dyn Fn(&[Gene]) -> f64 + Send + Sync>;
+
+    const BOTH: [ProblemSolving; 2] = [ProblemSolving::Minimization, ProblemSolving::Maximization];
+
+    fn sphere(dna: &[Gene]) -> f64 {
+        dna.iter().map(|g| g.value * g.value).sum()
+    }
+
+    fn zero(_dna: &[Gene]) -> f64 {
+        0.0
+    }
+
+    /// How far each gene's magnitude exceeds 1.
+    fn excess(dna: &[Gene]) -> f64 {
+        dna.iter().map(|g| (g.value.abs() - 1.0).max(0.0)).sum()
+    }
+
+    fn builder(
+        problem_solving: ProblemSolving,
+        generations: usize,
+        fitness: fn(&[Gene]) -> f64,
+    ) -> Ga<Chrom> {
+        Ga::new()
+            .with_population_size(30)
+            .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(5))
+            .with_max_generations(generations)
+            .with_problem_solving(problem_solving)
+            .with_selection_method(Selection::Tournament)
+            .with_crossover_method(Crossover::Uniform)
+            .with_mutation_method(Mutation::Gaussian(
+                genetic_algorithms::operations::GaussianParams { sigma: None },
+            ))
+            .with_survivor_method(Survivor::Fitness)
+            .with_alleles(vec![RangeGene::new(0, vec![(-10.0_f64, 10.0)], 0.0)])
+            .with_initialization_fn(range_random_initialization::<f64>)
+            .with_fitness_fn(fitness)
+            .with_constraint_fns(vec![excess])
+    }
+
+    /// Raw fitness plus (minimising) or minus (maximising) `coefficient * violation`.
+    fn expected(
+        raw: f64,
+        violation: f64,
+        coefficient: f64,
+        problem_solving: ProblemSolving,
+    ) -> f64 {
+        if violation <= 0.0 {
+            return raw;
+        }
+        match problem_solving {
+            ProblemSolving::Maximization => raw - coefficient * violation,
+            _ => raw + coefficient * violation,
+        }
+    }
+
+    /// Checks (and optionally moves) every candidate it receives.
+    struct Probe {
+        /// Compare `fitness_fn(dna)` with the fitness stored on entry.
+        compare_stored: bool,
+        /// Compare `fitness_fn(dna)` with this function of the DNA.
+        expected: Option<ExpectedFn>,
+        /// Halve every gene and store the fitness the function returned.
+        moves: bool,
+        calls: AtomicUsize,
+        moved: AtomicBool,
+    }
+
+    impl Probe {
+        fn new(compare_stored: bool, expected: Option<ExpectedFn>, moves: bool) -> Arc<Self> {
+            Arc::new(Self {
+                compare_stored,
+                expected,
+                moves,
+                calls: AtomicUsize::new(0),
+                moved: AtomicBool::new(false),
+            })
+        }
+
+        fn calls(&self) -> usize {
+            self.calls.load(Ordering::SeqCst)
+        }
+    }
+
+    impl ChromosomeLocalSearch<Chrom> for Probe {
+        fn improve(
+            &self,
+            individual: &mut Chrom,
+            fitness_fn: &(dyn Fn(&[Gene]) -> f64 + Sync),
+            _ctx: &mut LocalSearchContext<'_>,
+        ) -> Result<usize, GaError> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            let seen = fitness_fn(individual.dna());
+            if self.compare_stored && seen.to_bits() != individual.fitness().to_bits() {
+                return Err(GaError::LocalSearchError(format!(
+                    "fitness_fn gave {seen}, stored fitness is {}",
+                    individual.fitness()
+                )));
+            }
+            if let Some(expected) = &self.expected {
+                let want = expected(individual.dna());
+                if seen.to_bits() != want.to_bits() {
+                    return Err(GaError::LocalSearchError(format!(
+                        "fitness_fn gave {seen}, expected {want}"
+                    )));
+                }
+            }
+            if !self.moves {
+                return Ok(0);
+            }
+            for gene in individual.dna_mut() {
+                gene.value *= 0.5;
+            }
+            self.moved.store(true, Ordering::SeqCst);
+            individual.set_fitness(fitness_fn(individual.dna()));
+            Ok(1)
+        }
+    }
+
+    #[test]
+    fn direction_initial_population_penalty() {
+        let strategies = [
+            (PenaltyStrategy::Static { coefficient: 3.0 }, 3.0),
+            (
+                PenaltyStrategy::Adaptive {
+                    initial_coefficient: 4.0,
+                    window_size: 10,
+                },
+                4.0,
+            ),
+        ];
+        for problem_solving in BOTH {
+            for (strategy, coefficient) in &strategies {
+                let mut ga = builder(problem_solving, 0, sphere)
+                    .with_penalty_strategy(strategy.clone())
+                    .build()
+                    .expect("build");
+                let population = ga.run().expect("run");
+
+                let mut infeasible = 0;
+                for c in &population.chromosomes {
+                    let violation = excess(c.dna());
+                    infeasible += usize::from(violation > 0.0);
+                    assert_eq!(
+                        c.fitness(),
+                        expected(sphere(c.dna()), violation, *coefficient, problem_solving),
+                        "{problem_solving:?}/{strategy:?}"
+                    );
+                }
+                assert!(infeasible > 0, "the test needs infeasible individuals");
+            }
+        }
+    }
+
+    #[test]
+    fn direction_offspring_penalty() {
+        for problem_solving in BOTH {
+            let mut ga = builder(problem_solving, 5, sphere)
+                .with_penalty_strategy(PenaltyStrategy::Static { coefficient: 2.5 })
+                .build()
+                .expect("build");
+            let population = ga.run().expect("run");
+
+            for c in &population.chromosomes {
+                assert_eq!(
+                    c.fitness(),
+                    expected(sphere(c.dna()), excess(c.dna()), 2.5, problem_solving),
+                    "{problem_solving:?}"
+                );
+            }
+        }
+    }
+
+    fn strategies_for_probe() -> [PenaltyStrategy; 3] {
+        [
+            PenaltyStrategy::Static { coefficient: 2.0 },
+            PenaltyStrategy::Dynamic {
+                c: 1.0,
+                alpha: 1.0,
+                beta: 1.0,
+            },
+            PenaltyStrategy::Adaptive {
+                initial_coefficient: 5.0,
+                window_size: 10,
+            },
+        ]
+    }
+
+    #[test]
+    fn ls_penalty_operator_sees_penalised_fitness() {
+        for problem_solving in BOTH {
+            for strategy in strategies_for_probe() {
+                for moves in [false, true] {
+                    let probe = Probe::new(true, None, moves);
+                    let mut ga = builder(problem_solving, 6, sphere)
+                        .with_penalty_strategy(strategy.clone())
+                        .with_local_search_operator(probe.clone())
+                        .build()
+                        .expect("build");
+
+                    ga.run().unwrap_or_else(|e| {
+                        panic!("{problem_solving:?}/{strategy:?}/moves={moves}: {e}")
+                    });
+                    assert!(probe.calls() > 0, "the operator never ran");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn ls_penalty_is_applied_once() {
+        for problem_solving in BOTH {
+            let probe = Probe::new(true, None, true);
+            let mut ga = builder(problem_solving, 5, sphere)
+                .with_penalty_strategy(PenaltyStrategy::Static { coefficient: 2.5 })
+                .with_local_search_operator(probe.clone())
+                .build()
+                .expect("build");
+            let population = ga.run().expect("run");
+
+            assert!(
+                probe.moved.load(Ordering::SeqCst),
+                "the operator never moved"
+            );
+            for c in &population.chromosomes {
+                assert_eq!(
+                    c.fitness(),
+                    expected(sphere(c.dna()), excess(c.dna()), 2.5, problem_solving),
+                    "{problem_solving:?}: penalty not applied exactly once"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ls_penalty_infeasible_stays_worse() {
+        let strategies = [
+            PenaltyStrategy::Static { coefficient: 10.0 },
+            PenaltyStrategy::Adaptive {
+                initial_coefficient: 10.0,
+                window_size: 10,
+            },
+        ];
+        for problem_solving in BOTH {
+            for strategy in &strategies {
+                let probe = Probe::new(true, None, true);
+                let mut ga = builder(problem_solving, 2, zero)
+                    .with_penalty_strategy(strategy.clone())
+                    .with_local_search_operator(probe.clone())
+                    .build()
+                    .expect("build");
+                let population = ga.run().expect("run");
+
+                let mut infeasible = 0;
+                for c in &population.chromosomes {
+                    if excess(c.dna()) > 0.0 {
+                        infeasible += 1;
+                        let worse = match problem_solving {
+                            ProblemSolving::Maximization => c.fitness() < 0.0,
+                            _ => c.fitness() > 0.0,
+                        };
+                        assert!(
+                            worse,
+                            "{problem_solving:?}/{strategy:?}: infeasible fitness {}",
+                            c.fitness()
+                        );
+                    } else {
+                        assert_eq!(c.fitness(), 0.0);
+                    }
+                }
+                assert!(infeasible > 0, "the test needs infeasible survivors");
+            }
+        }
+    }
+
+    #[test]
+    fn ls_penalty_ignores_feasibility_rules() {
+        // Feasibility rules and no penalty strategy: the operator sees raw fitness.
+        let probe = Probe::new(false, Some(Box::new(sphere)), false);
+        let mut ga = builder(ProblemSolving::Minimization, 4, sphere)
+            .with_constraint_handling(ConstraintHandling::FeasibilityRules)
+            .with_local_search_operator(probe.clone())
+            .build()
+            .expect("build");
+        ga.run().expect("the operator saw a penalised fitness");
+        assert!(probe.calls() > 0);
+
+        // Feasibility rules and a Static penalty: the operator sees the penalised value.
+        let penalised = |dna: &[Gene]| sphere(dna) + 3.0 * excess(dna);
+        let probe = Probe::new(false, Some(Box::new(penalised)), false);
+        let mut ga = builder(ProblemSolving::Minimization, 4, sphere)
+            .with_constraint_handling(ConstraintHandling::FeasibilityRules)
+            .with_penalty_strategy(PenaltyStrategy::Static { coefficient: 3.0 })
+            .with_local_search_operator(probe.clone())
+            .build()
+            .expect("build");
+        ga.run().expect("the operator saw an unpenalised fitness");
+        assert!(probe.calls() > 0);
+    }
+
+    /// Evaluates a sentinel DNA 10 times per call.
+    struct Evaluator {
+        calls: AtomicUsize,
+    }
+
+    const SENTINEL: f64 = 12345.678;
+
+    impl ChromosomeLocalSearch<Chrom> for Evaluator {
+        fn improve(
+            &self,
+            individual: &mut Chrom,
+            fitness_fn: &(dyn Fn(&[Gene]) -> f64 + Sync),
+            _ctx: &mut LocalSearchContext<'_>,
+        ) -> Result<usize, GaError> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            let mut dna = individual.dna().to_vec();
+            dna[0].value = SENTINEL;
+            for _ in 0..10 {
+                fitness_fn(&dna);
+            }
+            Ok(0)
+        }
+    }
+
+    #[test]
+    fn ls_raw_fitness_bypasses_cache() {
+        static SENTINEL_EVALUATIONS: AtomicUsize = AtomicUsize::new(0);
+        fn counting(dna: &[Gene]) -> f64 {
+            if dna[0].value == SENTINEL {
+                SENTINEL_EVALUATIONS.fetch_add(1, Ordering::SeqCst);
+            }
+            sphere(dna)
+        }
+
+        let operator = Arc::new(Evaluator {
+            calls: AtomicUsize::new(0),
+        });
+        let mut ga = builder(ProblemSolving::Minimization, 3, counting)
+            .with_fitness_cache_size(1000)
+            .with_local_search_operator(operator.clone())
+            .build()
+            .expect("build");
+        ga.run().expect("run");
+
+        let calls = operator.calls.load(Ordering::SeqCst);
+        assert!(calls > 0);
+        assert_eq!(
+            SENTINEL_EVALUATIONS.load(Ordering::SeqCst),
+            10 * calls,
+            "a cached fitness function would be evaluated far less often"
+        );
+    }
+}

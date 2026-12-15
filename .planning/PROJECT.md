@@ -8,11 +8,21 @@ A modular, concurrent Genetic Algorithms library for Rust. Provides composable o
 
 Users can solve complex optimization problems with composable, performant genetic algorithms — without fighting the library.
 
-## Current Milestone: v3.0.0 — Shipped 2026-06-23
+## Current Milestone: v3.1.0 f32 Support & Pluggable Local Search
+
+**Goal:** Make the library usable with f32 genes (including GP) and make memetic GA practical through user-defined and permutation local search that is observable.
+
+**Target features:**
+- f32 genes across real-valued operators and engines; GpGa with f32 terminals (#293)
+- Object-safe user-defined local search operators for `Ga` with deterministic per-call context (#294)
+- Local search statistics in `GenerationStats` and the observer system (#295)
+- Built-in permutation local search for `UniqueChromosome`: hill climbing + simulated annealing, with TSP example (#296, #153)
+
+## Last Milestone: v3.0.0 — Shipped 2026-06-23
 
 **Delivered:** Architecture audit (ChromosomeT split, LinearChromosome supertrait, Reporter removal), 3 new genotype types (Unique, MultiRange, MultiUnique), Strategy trait + HillClimbEngine + PermutateEngine, Lexicase selection, Multi-parent crossover (UNDX/SPX/PCX), Self-adaptive mutation, Variable-length chromosomes, Tree chromosome + GP engine, 3 new engines (CMA-ES, PSO, EDA), Restart strategies (IPOP/BIPOP), Batch fitness, Surrogate-assisted evaluation, Fitness cache, Build performance optimization (criterion→divan, parallel feature, ga.rs split), Prelude module, Per-engine convergence tests, 42K+ LOC Rust.
 
-## Last Milestone: v2.4.0 — Observer Integration, New Operators, Advanced Multi-Objective & Framework Extensions (Shipped 2026-05-18)
+## Previous Milestone: v2.4.0 — Observer Integration, New Operators, Advanced Multi-Objective & Framework Extensions (Shipped 2026-05-18)
 
 **Shipped:** GaObserver hooks wired into all 4 alt-metaheuristic engines; 7 new operators (Clearing selection, Deterministic Crowding, Edge Recombination, DE crossover/mutation, Cauchy/Lévy Flight/Uniform mutation); NSGA-III, MOEA/D, SPEA2, SMS-EMOA, IBEA multi-objective engines; multi-objective quality indicators (Hypervolume, GD, IGD, Spread); constraint handling, Hall of Fame, warm start, AOS, memetic algorithm framework; standard benchmark suites (ZDT, DTLZ, single-objective); full documentation refactor; WASM (wasm32-unknown-unknown) support.
 
@@ -103,18 +113,22 @@ Eliminated unnecessary heap allocations, reduced algorithmic complexity, and imp
 - ✓ Surrogate-assisted evaluation — v3.0.0 Phase 62
 - ✓ Prelude module for ergonomic imports — v3.0.0 Phase 81
 - ✓ Per-engine convergence integration tests — v3.0.0 Phase 82
+- ✓ `PermutationHillClimbing` and `SimulatedAnnealing` local search for `UniqueChromosome` (optional `MoveDelta` hook, build-time permutation guard) + TSP memetic example — v3.1.0 Phase 89 (#296, #153)
 
 ### Active
 
 <!-- Current scope. Building toward these. -->
 
-(none — v3.0.0 shipped; next milestone not yet planned)
+- [ ] f32 genes: `Range<f32>` / `MultiRange<f32>` work with all real-valued operators and engines (fitness stays f64) — #293
+- [ ] GpGa works with f32 node values/constants, with example — #293
+- [ ] `ChromosomeLocalSearch<U>` object-safe trait + `LocalSearchContext` + `Ga::with_local_search_operator` — #294
+- [ ] `LocalSearchStats` on `GenerationStats` + `on_local_search` observer hook (tracing/metrics) — #295
 
 ### Future
 
 <!-- Validated direction, not yet scheduled. -->
 
-(none currently — v3.0.0 closes all known planned feature gaps)
+- GPU-accelerated fitness via optional `gpu` feature / wgpu (#276–#278) — moved out of v3.1.0
 
 ### Out of Scope
 
@@ -123,6 +137,7 @@ Eliminated unnecessary heap allocations, reduced algorithmic complexity, and imp
 - GUI/interactive visualization — library generates static PNG/SVG charts; interactive dashboards are users' concern
 - Specific telemetry backends (Prometheus, Jaeger) — facade pattern lets users pick
 - Per-gene hooks in observer — too granular, unacceptable overhead in hot loops
+- Generic fitness type (f32 fitness) — breaking change to `ChromosomeT`; only for a future major version
 - DE-vs-GA head-to-head benchmark — deferred from v2.4.0; not a user-facing feature
 
 ## Context
@@ -139,7 +154,7 @@ Eliminated unnecessary heap allocations, reduced algorithmic complexity, and imp
 
 ## Constraints
 
-- **Breaking changes allowed**: v3.0.0 is a major version — intentional API breaks are in scope
+- **No breaking changes**: v3.1.0 is a minor release — additive APIs only (new traits, builder methods, enum variants, default observer hooks)
 - **Zero overhead**: `Option::None` branch when no observer — no allocations, no measurements
 - **Feature flags**: `observer-tracing` and `observer-metrics` off by default
 - **Rust edition**: 2021, MSRV 1.81.0
@@ -150,6 +165,7 @@ Eliminated unnecessary heap allocations, reduced algorithmic complexity, and imp
 
 | Decision | Rationale | Outcome |
 |----------|-----------|---------|
+| Permutation local search ships with an optional `MoveDelta` hook, always followed by one full re-evaluation; SA default `target_acceptance` 0.3 | Delta hooks make TSP-scale local search affordable; final full eval keeps a wrong hook from corrupting fitness; 0.3 won a 5-seed sweep | ✓ Phase 89 (default may need a larger sweep) |
 | fitness_std_dev as diversity metric | Simple, allocation-free, one pass over fitness values | ✓ Good — wired cleanly into extension and dynamic mutation |
 | Stats computed once per generation, then passed to subsystems | Eliminates duplicate computation; diversity is authoritative | ✓ Good — removed compute_cardinality call from ga.rs |
 | `Reporter<U>` as `Option<Box<dyn Reporter<U> + Send>>` | Simpler than Arc for single-owner; Box is fine for non-shared | ✓ Good — zero overhead confirmed via if-let guard |
@@ -199,4 +215,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-06-24 after v3.0.0 milestone — Advanced Representations, Alternative Strategies & Architecture Simplification. 51 phases, 121 plans, 42K+ LOC Rust, 15 engines, 29 examples.*
+*Last updated: 2026-12-14 after Phase 89*

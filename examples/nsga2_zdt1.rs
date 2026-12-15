@@ -125,13 +125,26 @@ impl genetic_algorithms::traits::RealValuedMutation for Zdt1Chromosome {}
 fn main() {
     let _ = env_logger::try_init();
     // Parse optional --seed <N> argument for reproducible runs (used by build_perf.sh golden capture).
+    // When --seed is provided, rayon is fixed to 1 thread so the counter-based RNG in
+    // rng::make_rng() is called in a deterministic order.
     let args: Vec<String> = std::env::args().collect();
-    if let Some(pos) = args.iter().position(|a| a == "--seed") {
-        if let Some(val) = args.get(pos + 1) {
-            if let Ok(s) = val.parse::<u64>() {
-                rng::set_seed(Some(s));
-            }
+    let seed_opt: Option<u64> = args
+        .iter()
+        .position(|a| a == "--seed")
+        .and_then(|pos| args.get(pos + 1))
+        .and_then(|v| v.parse::<u64>().ok());
+
+    if let Some(s) = seed_opt {
+        #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
+        {
+            // Fix rayon to single thread for reproducible RNG counter ordering.
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(1)
+                .build_global()
+                .ok(); // ignore error if pool already initialized
         }
+        // Pre-set seed for initialization function (runs before nsga2.run()).
+        rng::set_seed(Some(s));
     }
 
     const POP_SIZE: usize = 100;

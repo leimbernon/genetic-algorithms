@@ -58,7 +58,7 @@
 //! | `constraint_handling` | `Option<ConstraintHandling>` | No | `None` | Constraint handling strategy |
 //! | `hall_of_fame_size` | `Option<usize>` | No | `None` | Archive size for best solutions |
 //! | `aos_strategy` | `AosStrategy` | No | `ProbabilityMatching` | Adaptive operator selection |
-//! | `local_search` | `Option<Arc<dyn LocalSearchOperator<U>>>` | No | `None` | Memetic local search operator |
+//! | `local_search` | `Option<LocalSearchConfiguration>` | No | `None` | Memetic local search config; set via `with_local_search`, `with_local_search_configuration`, or `with_local_search_operator(Arc<dyn ChromosomeLocalSearch<U>>)` |
 //! | `adaptive_ga` | `bool` | No | `false` | Dynamic crossover/mutation tuning |
 //! | `niching` | `Option<NichingConfiguration>` | No | `None` | Fitness sharing / diversity preservation |
 //! | `extension` | `Option<ExtensionConfiguration>` | No | `None` | Diversity re-introduction strategy |
@@ -139,6 +139,7 @@ pub(crate) mod cache;
 pub(crate) mod extension;
 pub(crate) mod generation;
 pub(crate) mod lifecycle;
+pub(crate) mod memetic;
 pub(crate) mod observer;
 pub(crate) mod stats;
 pub(crate) mod stopping;
@@ -161,8 +162,8 @@ use crate::{
     },
     population::Population,
     traits::{
-        ConfigurationT, CrossoverConfig, ElitismConfig, ExtensionConfig, GeneT, LinearChromosome,
-        LocalSearchConfig, LocalSearchOperator, MutationConfig, NichingConfig, OperatorCompat,
+        ChromosomeLocalSearch, ConfigurationT, CrossoverConfig, ElitismConfig, ExtensionConfig,
+        GeneT, LinearChromosome, LocalSearchConfig, MutationConfig, NichingConfig, OperatorCompat,
         SelectionConfig, StoppingConfig, Strategy, SurvivorConfig, VectorFitness,
     },
 };
@@ -314,6 +315,9 @@ where
     pub initialization_fn: Option<Arc<InitializationFn<U::Gene>>>,
     /// Fitness function applied to chromosomes.
     pub fitness_fn: Option<Arc<FitnessFn<U::Gene>>>,
+    /// The user's fitness function as it was before `build()` wrapped it with the
+    /// fitness cache. `None` without a cache; local search then uses `fitness_fn`.
+    raw_fitness_fn: Option<Arc<FitnessFn<U::Gene>>>,
 
     /// Per-generation statistics collected during the run.
     stats: Vec<GenerationStats>,
@@ -416,6 +420,10 @@ where
     /// When `Some(Mutex<AosState>)`, each offspring couple uses AOS to select the mutation operator.
     /// Default: None (standard single-operator dispatch).
     aos_mutation: Option<Mutex<AosState>>,
+
+    /// Optional user-provided local search operator (Phase 87). When set, it wins
+    /// over `LocalSearchConfiguration.method`. Default: None.
+    local_search_operator: Option<Arc<dyn ChromosomeLocalSearch<U>>>,
 }
 
 impl<U> Ga<U>
@@ -442,6 +450,7 @@ where
             termination_cause: TerminationCause::NotTerminated,
             initialization_fn: None,
             fitness_fn: None,
+            raw_fitness_fn: None,
             stats: Vec::new(),
             dynamic_mutation_probability: 1.0,
             fitness_cache_size: None,
@@ -460,6 +469,7 @@ where
             checkpoint_path: None,
             aos_crossover: None,
             aos_mutation: None,
+            local_search_operator: None,
         }
     }
 }
@@ -836,6 +846,15 @@ where
         // Check operator compatibility for this chromosome type (OperatorCompat trait)
         crate::validators::generic_validator::operator_compat_check::<U>(&self.configuration)?;
 
+        // Check the local search configuration: fitness function present, built-in method
+        // supported for this chromosome type (custom operators are type-checked only when
+        // they declare requires_permutation)
+        crate::validators::generic_validator::local_search_check::<U>(
+            &self.configuration,
+            self.local_search_operator.as_deref(),
+            self.fitness_fn.is_some(),
+        )?;
+
         // Validate num_parents >= 3 for multi-parent crossover operators
         match self.configuration.crossover_configuration.method {
             crate::operations::Crossover::Undx { num_parents }
@@ -871,6 +890,7 @@ where
         // Wrap fitness function with LRU cache if configured
         if let Some(cache_size) = self.fitness_cache_size {
             if let Some(fitness_fn) = self.fitness_fn.take() {
+                self.raw_fitness_fn = Some(Arc::clone(&fitness_fn));
                 let (wrapped, cache_handle) =
                     crate::fitness::cache::wrap_with_cache(fitness_fn, cache_size);
                 self.fitness_fn = Some(wrapped);
@@ -978,6 +998,7 @@ where
         F: Fn(&[U::Gene]) -> f64 + Send + Sync + 'static,
     {
         self.fitness_fn = Some(Arc::new(fitness_fn));
+        self.raw_fitness_fn = None;
         self
     }
 
@@ -1100,7 +1121,10 @@ where
     /// Sets the penalty strategy for constraint handling.
     ///
     /// Use with `with_constraint_fns()`. The strategy determines how
-    /// constraint violations are added to raw fitness.
+    /// constraint violations change the raw fitness: the penalty is added when
+    /// minimising (and for `FixedFitness`) and subtracted when maximising, so a
+    /// violation always makes fitness worse. Local search receives the same
+    /// penalised fitness.
     ///
     /// Default: `PenaltyStrategy::None` (no penalty applied).
     pub fn with_penalty_strategy(mut self, strategy: PenaltyStrategy) -> Self {
@@ -1113,6 +1137,9 @@ where
     /// Use with `with_constraint_fns()`. When set, the comparison behavior
     /// in selection, survivor, and elite operations is modified according
     /// to the chosen method (e.g., Deb's feasibility rules).
+    ///
+    /// Feasibility rules do not influence local search: the fitness function an
+    /// operator receives is penalised only by the penalty strategy.
     pub fn with_constraint_handling(mut self, handling: ConstraintHandling) -> Self {
         self.constraint_handling = Some(handling);
         self
@@ -1187,6 +1214,11 @@ where
     /// crossover, mutation, survivor) override any in the checkpoint
     /// (hybrid config per D-04).
     ///
+    /// A local search configuration set on the builder (including an operator
+    /// registered with `with_local_search_operator`) also overrides the
+    /// checkpoint's. A builder without local search keeps whatever the
+    /// checkpoint holds.
+    ///
     /// The user must still provide `fitness_fn` and `initialization_fn`
     /// in the builder chain (these are not serializable).
     ///
@@ -1236,6 +1268,42 @@ where
             .local_search_configuration
             .get_or_insert_with(LocalSearchConfiguration::default)
             .method = method;
+        self
+    }
+
+    /// Registers your own local search operator for memetic refinement.
+    ///
+    /// The operator runs on offspring after crossover, mutation, fitness
+    /// evaluation, repair and constraints, and before the population merge. It
+    /// is called according to the configured application strategy and mode
+    /// (default: every offspring, Lamarckian). It needs no other local search
+    /// call: if no `LocalSearchConfiguration` exists yet, a default one is
+    /// created.
+    ///
+    /// An operator registered here wins over `LocalSearchConfiguration.method`,
+    /// whichever builder call comes first. Calling
+    /// `with_local_search_configuration` later changes the strategy and mode but
+    /// keeps the operator. Registering twice keeps the last operator.
+    ///
+    /// # Reproducibility
+    ///
+    /// Each call receives its own RNG stream, keyed by `rng_seed`, the absolute
+    /// generation and the offspring index, so the local search step gives the
+    /// same result for any thread count. A whole run is reproducible only on one
+    /// thread: crossover and mutation draw from an RNG whose order depends on
+    /// thread scheduling.
+    ///
+    /// A missing fitness function makes the run fail with
+    /// [`GaError::ConfigurationError`]. An error returned by the operator stops
+    /// the run and leaves that generation's offspring unrefined.
+    pub fn with_local_search_operator(
+        mut self,
+        operator: Arc<dyn ChromosomeLocalSearch<U>>,
+    ) -> Self {
+        self.configuration
+            .local_search_configuration
+            .get_or_insert_with(LocalSearchConfiguration::default);
+        self.local_search_operator = Some(operator);
         self
     }
 
@@ -1316,6 +1384,9 @@ where
                 let builder_survivor = self.configuration.survivor;
                 let builder_problem_solving =
                     self.configuration.limit_configuration.problem_solving;
+                // The checkpoint's local search configuration must not switch off one the
+                // builder set, e.g. with an operator registered by with_local_search_operator.
+                let builder_local_search = self.configuration.local_search_configuration.take();
 
                 // 2. Override configuration from checkpoint (but keep builder's max_generations)
                 let builder_max_generations =
@@ -1330,6 +1401,9 @@ where
                 self.configuration.mutation_configuration.method = builder_mutation;
                 self.configuration.survivor = builder_survivor;
                 self.configuration.limit_configuration.problem_solving = builder_problem_solving;
+                if builder_local_search.is_some() {
+                    self.configuration.local_search_configuration = builder_local_search;
+                }
 
                 // 4. Restore builder's max_generations (user controls this, D-05)
                 self.configuration.limit_configuration.max_generations = builder_max_generations;
@@ -1423,6 +1497,12 @@ where
         // Compound stopping criteria tracking
         #[cfg(not(target_arch = "wasm32"))]
         let start_time = Instant::now();
+        // Local search stops starting calls once the time limit has passed
+        #[cfg(not(target_arch = "wasm32"))]
+        let search_deadline =
+            memetic::search_deadline(start_time, self.configuration.max_duration_secs);
+        #[cfg(target_arch = "wasm32")]
+        let search_deadline: Option<Instant> = None;
         #[cfg(target_arch = "wasm32")]
         if self.configuration.max_duration_secs.is_some() {
             crate::log_warn!(target: "ga_events", "max_duration_secs is not supported on wasm32 — time limit will be ignored");
@@ -1597,146 +1677,26 @@ where
                 for c in offspring_buf.iter_mut() {
                     let dna = c.dna();
                     let total_viol: f64 = constraint_fns.iter().map(|f| f(dna)).sum();
-                    if total_viol > 0.0 {
-                        match self.penalty_strategy {
-                            PenaltyStrategy::None => {}
-                            PenaltyStrategy::Static { coefficient } => {
-                                c.set_fitness(c.fitness() + coefficient * total_viol);
-                            }
-                            PenaltyStrategy::Dynamic { c: dc, alpha, beta } => {
-                                let penalized = crate::constraints::apply_dynamic_penalty(
-                                    c.fitness(),
-                                    total_viol,
-                                    age,
-                                    dc,
-                                    alpha,
-                                    beta,
-                                );
-                                c.set_fitness(penalized);
-                            }
-                            PenaltyStrategy::Adaptive {
-                                initial_coefficient,
-                                ..
-                            } => {
-                                // Bootstrap: use initial_coefficient if the generation-boundary
-                                // update has not yet run (penalty_coefficient is still 0.0).
-                                let coeff = if self.penalty_coefficient == 0.0 {
-                                    initial_coefficient
-                                } else {
-                                    self.penalty_coefficient
-                                };
-                                c.set_fitness(c.fitness() + coeff * total_viol);
-                            }
-                        }
-                    }
+                    let penalized = crate::constraints::penalize(
+                        c.fitness(),
+                        total_viol,
+                        &self.penalty_strategy,
+                        age,
+                        self.penalty_coefficient,
+                        self.configuration.limit_configuration.problem_solving,
+                    );
+                    c.set_fitness(penalized);
                 }
             }
 
             //3a- Apply local search refinement to selected offspring before merge (Phase 45)
-            if let Some(ref ls_config) = self.configuration.local_search_configuration {
-                let strategy = ls_config.application_strategy;
-                let mode = ls_config.mode;
-
-                // Step 1: Should we apply local search this generation?
-                let should_apply = match strategy {
-                    LocalSearchApplicationStrategy::EveryNGenerations { interval } => {
-                        interval == 0 || (i + 1) % interval == 0
-                    }
-                    _ => true,
-                };
-
-                if should_apply && !offspring_buf.is_empty() {
-                    // Step 2: Select candidates from offspring
-                    let candidates: Vec<usize> = match strategy {
-                        LocalSearchApplicationStrategy::AllOffspring => {
-                            (0..offspring_buf.len()).collect()
-                        }
-                        LocalSearchApplicationStrategy::BestN { n } => {
-                            let mut indices: Vec<usize> = (0..offspring_buf.len()).collect();
-                            let ps = self.configuration.limit_configuration.problem_solving;
-                            let k = n.min(indices.len());
-                            if k > 0 {
-                                indices.select_nth_unstable_by(k.saturating_sub(1), |&a, &b| {
-                                    let (fa, fb) =
-                                        (offspring_buf[a].fitness(), offspring_buf[b].fitness());
-                                    match ps {
-                                        ProblemSolving::Minimization
-                                        | ProblemSolving::FixedFitness => {
-                                            fa.partial_cmp(&fb).unwrap_or(std::cmp::Ordering::Equal)
-                                        }
-                                        ProblemSolving::Maximization => {
-                                            fb.partial_cmp(&fa).unwrap_or(std::cmp::Ordering::Equal)
-                                        }
-                                    }
-                                });
-                            }
-                            indices.truncate(k);
-                            indices
-                        }
-                        LocalSearchApplicationStrategy::Probabilistic { probability } => {
-                            let mut rng = crate::rng::make_rng();
-                            (0..offspring_buf.len())
-                                .filter(|_| rng.random::<f64>() < probability)
-                                .collect()
-                        }
-                        LocalSearchApplicationStrategy::EveryNGenerations { .. } => {
-                            (0..offspring_buf.len()).collect()
-                        }
-                    };
-
-                    let is_baldwinian = matches!(mode, LocalSearchMode::Baldwinian);
-
-                    // Save original DNA for Baldwinian restore if needed
-                    let original_dnas: Vec<Vec<U::Gene>> = if is_baldwinian {
-                        candidates
-                            .iter()
-                            .map(|&idx| offspring_buf[idx].dna().to_vec())
-                            .collect()
-                    } else {
-                        Vec::new()
-                    };
-
-                    let ff = Arc::clone(
-                        self.fitness_fn
-                            .as_ref()
-                            .expect("Fitness function required when local search is configured"),
-                    );
-                    let search_method = ls_config.method;
-
-                    #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
-                    {
-                        // Extract candidates, process in parallel, reinsert
-                        let mut selected: Vec<U> = candidates
-                            .iter()
-                            .map(|&idx| offspring_buf[idx].clone())
-                            .collect();
-                        selected.par_iter_mut().for_each(|individual| {
-                            let _ = search_method.improve(individual, ff.as_ref());
-                        });
-                        for (&idx, improved) in candidates.iter().zip(selected) {
-                            offspring_buf[idx] = improved;
-                        }
-                    }
-                    #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
-                    {
-                        candidates.iter().for_each(|&idx| {
-                            let _ = search_method.improve(&mut offspring_buf[idx], ff.as_ref());
-                        });
-                    }
-
-                    // Baldwinian restore: restore original DNA, keep improved fitness
-                    if is_baldwinian {
-                        for (orig_pos, &idx) in candidates.iter().enumerate() {
-                            if let Some(orig_dna) = original_dnas.get(orig_pos) {
-                                let improved_fitness = offspring_buf[idx].fitness();
-                                offspring_buf[idx]
-                                    .set_dna(std::borrow::Cow::Owned(orig_dna.clone()));
-                                offspring_buf[idx].set_fitness(improved_fitness);
-                            }
-                        }
-                    }
-                }
-            }
+            // Only call local_search_step when LS is configured; otherwise skip entirely
+            // for zero overhead (local_search_step early-returns zeroed stats but we avoid the call).
+            let local_search_stats = if self.configuration.local_search_configuration.is_some() {
+                Some(self.local_search_step(&mut offspring_buf, i, age, search_deadline)?)
+            } else {
+                None
+            };
 
             //3- Insert the children in the population
             self.population.add_chromosomes(&mut offspring_buf);
@@ -1913,6 +1873,14 @@ where
             let mut gen_stats =
                 stats::collect_generation_stats(i, &fitness_values, is_maximization);
 
+            // Attach local search statistics — only when LS is configured.
+            // When LS is disabled, local_search stays None (zero overhead path).
+            // When LS is configured but skipped (e.g., EveryNGenerations off-cycle),
+            // local_search_stats is Some(zeroed), which correctly produces Some(zeroed).
+            if let Some(ls) = local_search_stats {
+                gen_stats.local_search = Some(ls);
+            }
+
             // Update dynamic mutation probability based on population diversity
             adaptive::update_dynamic_mutation(
                 &self.configuration.mutation_configuration,
@@ -2053,6 +2021,15 @@ where
             // Notify with the pushed stats entry that includes dynamic_mutation_probability
             // Snapshot into local to avoid nested borrow of self (notify takes &self)
             let notify_stats = self.stats.last().unwrap().clone();
+
+            // Fire on_local_search hook only when applied > 0 (D-01).
+            // This fires before on_generation_end per the lifecycle order.
+            if let Some(ref ls) = notify_stats.local_search {
+                if ls.applied > 0 {
+                    self.notify(|obs| obs.on_local_search(ls));
+                }
+            }
+
             self.notify(|obs| obs.on_generation_end(&notify_stats));
 
             // Save checkpoint to disk if configured (requires serde feature)
@@ -2330,90 +2307,69 @@ where
 
     /// Applies the configured penalty strategy to all chromosomes.
     fn apply_penalty_to_chromosomes(&mut self, violations: &[f64], generation: usize) {
-        match self.penalty_strategy {
-            PenaltyStrategy::None => {}
-            PenaltyStrategy::Static { coefficient } => {
-                for (c, &v) in self
-                    .population
-                    .chromosomes
-                    .iter_mut()
-                    .zip(violations.iter())
-                {
-                    if v > 0.0 {
-                        c.set_fitness(c.fitness() + coefficient * v);
-                    }
+        // The coefficient used for this call is the one in force before the window update.
+        let mut coeff = self.penalty_coefficient;
+        if let PenaltyStrategy::Adaptive {
+            initial_coefficient,
+            window_size,
+        } = self.penalty_strategy
+        {
+            // Bootstrap: on first call self.penalty_coefficient is 0.0 (never assigned).
+            // Assign initial_coefficient so that multiplicative window updates are
+            // non-trivial and the adaptive mechanism actually functions.
+            if self.penalty_coefficient == 0.0 {
+                self.penalty_coefficient = initial_coefficient;
+            }
+            coeff = self.penalty_coefficient;
+            // Track feasibility of best individual for adaptive adjustment
+            if generation > 0 && generation % window_size == 0 {
+                let best_violation = violations
+                    .iter()
+                    .zip(self.population.chromosomes.iter())
+                    .find(|(_, c)| {
+                        c.fitness()
+                            == self
+                                .population
+                                .chromosomes
+                                .iter()
+                                .map(|x| x.fitness())
+                                .fold(f64::NEG_INFINITY, |a, b| a.max(b))
+                    })
+                    .map(|(v, _)| *v)
+                    .unwrap_or(0.0);
+                self.adaptive_penalty_counter = if best_violation <= 0.0 {
+                    self.adaptive_penalty_counter + 1
+                } else {
+                    self.adaptive_penalty_counter - 1
+                };
+                if self.adaptive_penalty_counter > 0 {
+                    // Best has been feasible — increase penalty pressure
+                    let new_coeff = self.penalty_coefficient * 1.1;
+                    self.penalty_coefficient = new_coeff;
+                } else if self.adaptive_penalty_counter < 0 {
+                    // Best has been infeasible — decrease penalty pressure
+                    let new_coeff = (self.penalty_coefficient / 1.1).max(0.001);
+                    self.penalty_coefficient = new_coeff;
                 }
             }
-            PenaltyStrategy::Dynamic { c, alpha, beta } => {
-                for (chr, &v) in self
-                    .population
-                    .chromosomes
-                    .iter_mut()
-                    .zip(violations.iter())
-                {
-                    if v > 0.0 {
-                        let raw = chr.fitness();
-                        let penalized = crate::constraints::apply_dynamic_penalty(
-                            raw, v, generation, c, alpha, beta,
-                        );
-                        chr.set_fitness(penalized);
-                    }
-                }
-            }
-            PenaltyStrategy::Adaptive {
-                initial_coefficient,
-                window_size,
-            } => {
-                // Bootstrap: on first call self.penalty_coefficient is 0.0 (never assigned).
-                // Assign initial_coefficient so that multiplicative window updates are
-                // non-trivial and the adaptive mechanism actually functions.
-                if self.penalty_coefficient == 0.0 {
-                    self.penalty_coefficient = initial_coefficient;
-                }
-                let coeff = self.penalty_coefficient;
-                // Track feasibility of best individual for adaptive adjustment
-                if generation > 0 && generation % window_size == 0 {
-                    let best_violation = violations
-                        .iter()
-                        .zip(self.population.chromosomes.iter())
-                        .find(|(_, c)| {
-                            c.fitness()
-                                == self
-                                    .population
-                                    .chromosomes
-                                    .iter()
-                                    .map(|x| x.fitness())
-                                    .fold(f64::NEG_INFINITY, |a, b| a.max(b))
-                        })
-                        .map(|(v, _)| *v)
-                        .unwrap_or(0.0);
-                    self.adaptive_penalty_counter = if best_violation <= 0.0 {
-                        self.adaptive_penalty_counter + 1
-                    } else {
-                        self.adaptive_penalty_counter - 1
-                    };
-                    if self.adaptive_penalty_counter > 0 {
-                        // Best has been feasible — increase penalty pressure
-                        let new_coeff = self.penalty_coefficient * 1.1;
-                        self.penalty_coefficient = new_coeff;
-                    } else if self.adaptive_penalty_counter < 0 {
-                        // Best has been infeasible — decrease penalty pressure
-                        let new_coeff = (self.penalty_coefficient / 1.1).max(0.001);
-                        self.penalty_coefficient = new_coeff;
-                    }
-                }
+        }
 
-                for (c, &v) in self
-                    .population
-                    .chromosomes
-                    .iter_mut()
-                    .zip(violations.iter())
-                {
-                    if v > 0.0 {
-                        c.set_fitness(c.fitness() + coeff * v);
-                    }
-                }
-            }
+        let problem_solving = self.configuration.limit_configuration.problem_solving;
+        for (c, &v) in self
+            .population
+            .chromosomes
+            .iter_mut()
+            .zip(violations.iter())
+        {
+            let penalized = crate::constraints::penalize(
+                c.fitness(),
+                v,
+                &self.penalty_strategy,
+                generation,
+                coeff,
+                problem_solving,
+            );
+            c.set_fitness(penalized);
         }
     }
 }
@@ -2560,6 +2516,9 @@ where
                 let builder_survivor = self.configuration.survivor;
                 let builder_problem_solving =
                     self.configuration.limit_configuration.problem_solving;
+                // The checkpoint's local search configuration must not switch off one the
+                // builder set, e.g. with an operator registered by with_local_search_operator.
+                let builder_local_search = self.configuration.local_search_configuration.take();
 
                 // 2. Override configuration from checkpoint (but keep builder's max_generations)
                 let builder_max_generations =
@@ -2574,6 +2533,9 @@ where
                 self.configuration.mutation_configuration.method = builder_mutation;
                 self.configuration.survivor = builder_survivor;
                 self.configuration.limit_configuration.problem_solving = builder_problem_solving;
+                if builder_local_search.is_some() {
+                    self.configuration.local_search_configuration = builder_local_search;
+                }
 
                 // 4. Restore builder's max_generations (user controls this, D-05)
                 self.configuration.limit_configuration.max_generations = builder_max_generations;
@@ -2667,6 +2629,12 @@ where
         // Compound stopping criteria tracking
         #[cfg(not(target_arch = "wasm32"))]
         let start_time = Instant::now();
+        // Local search stops starting calls once the time limit has passed
+        #[cfg(not(target_arch = "wasm32"))]
+        let search_deadline =
+            memetic::search_deadline(start_time, self.configuration.max_duration_secs);
+        #[cfg(target_arch = "wasm32")]
+        let search_deadline: Option<Instant> = None;
         #[cfg(target_arch = "wasm32")]
         if self.configuration.max_duration_secs.is_some() {
             crate::log_warn!(target: "ga_events", "max_duration_secs is not supported on wasm32 — time limit will be ignored");
@@ -2836,146 +2804,26 @@ where
                 for c in offspring_buf.iter_mut() {
                     let dna = c.dna();
                     let total_viol: f64 = constraint_fns.iter().map(|f| f(dna)).sum();
-                    if total_viol > 0.0 {
-                        match self.penalty_strategy {
-                            PenaltyStrategy::None => {}
-                            PenaltyStrategy::Static { coefficient } => {
-                                c.set_fitness(c.fitness() + coefficient * total_viol);
-                            }
-                            PenaltyStrategy::Dynamic { c: dc, alpha, beta } => {
-                                let penalized = crate::constraints::apply_dynamic_penalty(
-                                    c.fitness(),
-                                    total_viol,
-                                    age,
-                                    dc,
-                                    alpha,
-                                    beta,
-                                );
-                                c.set_fitness(penalized);
-                            }
-                            PenaltyStrategy::Adaptive {
-                                initial_coefficient,
-                                ..
-                            } => {
-                                // Bootstrap: use initial_coefficient if the generation-boundary
-                                // update has not yet run (penalty_coefficient is still 0.0).
-                                let coeff = if self.penalty_coefficient == 0.0 {
-                                    initial_coefficient
-                                } else {
-                                    self.penalty_coefficient
-                                };
-                                c.set_fitness(c.fitness() + coeff * total_viol);
-                            }
-                        }
-                    }
+                    let penalized = crate::constraints::penalize(
+                        c.fitness(),
+                        total_viol,
+                        &self.penalty_strategy,
+                        age,
+                        self.penalty_coefficient,
+                        self.configuration.limit_configuration.problem_solving,
+                    );
+                    c.set_fitness(penalized);
                 }
             }
 
             //3a- Apply local search refinement to selected offspring before merge (Phase 45)
-            if let Some(ref ls_config) = self.configuration.local_search_configuration {
-                let strategy = ls_config.application_strategy;
-                let mode = ls_config.mode;
-
-                // Step 1: Should we apply local search this generation?
-                let should_apply = match strategy {
-                    LocalSearchApplicationStrategy::EveryNGenerations { interval } => {
-                        interval == 0 || (i + 1) % interval == 0
-                    }
-                    _ => true,
-                };
-
-                if should_apply && !offspring_buf.is_empty() {
-                    // Step 2: Select candidates from offspring
-                    let candidates: Vec<usize> = match strategy {
-                        LocalSearchApplicationStrategy::AllOffspring => {
-                            (0..offspring_buf.len()).collect()
-                        }
-                        LocalSearchApplicationStrategy::BestN { n } => {
-                            let mut indices: Vec<usize> = (0..offspring_buf.len()).collect();
-                            let ps = self.configuration.limit_configuration.problem_solving;
-                            let k = n.min(indices.len());
-                            if k > 0 {
-                                indices.select_nth_unstable_by(k.saturating_sub(1), |&a, &b| {
-                                    let (fa, fb) =
-                                        (offspring_buf[a].fitness(), offspring_buf[b].fitness());
-                                    match ps {
-                                        ProblemSolving::Minimization
-                                        | ProblemSolving::FixedFitness => {
-                                            fa.partial_cmp(&fb).unwrap_or(std::cmp::Ordering::Equal)
-                                        }
-                                        ProblemSolving::Maximization => {
-                                            fb.partial_cmp(&fa).unwrap_or(std::cmp::Ordering::Equal)
-                                        }
-                                    }
-                                });
-                            }
-                            indices.truncate(k);
-                            indices
-                        }
-                        LocalSearchApplicationStrategy::Probabilistic { probability } => {
-                            let mut rng = crate::rng::make_rng();
-                            (0..offspring_buf.len())
-                                .filter(|_| rng.random::<f64>() < probability)
-                                .collect()
-                        }
-                        LocalSearchApplicationStrategy::EveryNGenerations { .. } => {
-                            (0..offspring_buf.len()).collect()
-                        }
-                    };
-
-                    let is_baldwinian = matches!(mode, LocalSearchMode::Baldwinian);
-
-                    // Save original DNA for Baldwinian restore if needed
-                    let original_dnas: Vec<Vec<U::Gene>> = if is_baldwinian {
-                        candidates
-                            .iter()
-                            .map(|&idx| offspring_buf[idx].dna().to_vec())
-                            .collect()
-                    } else {
-                        Vec::new()
-                    };
-
-                    let ff = Arc::clone(
-                        self.fitness_fn
-                            .as_ref()
-                            .expect("Fitness function required when local search is configured"),
-                    );
-                    let search_method = ls_config.method;
-
-                    #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
-                    {
-                        // Extract candidates, process in parallel, reinsert
-                        let mut selected: Vec<U> = candidates
-                            .iter()
-                            .map(|&idx| offspring_buf[idx].clone())
-                            .collect();
-                        selected.par_iter_mut().for_each(|individual| {
-                            let _ = search_method.improve(individual, ff.as_ref());
-                        });
-                        for (&idx, improved) in candidates.iter().zip(selected) {
-                            offspring_buf[idx] = improved;
-                        }
-                    }
-                    #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
-                    {
-                        candidates.iter().for_each(|&idx| {
-                            let _ = search_method.improve(&mut offspring_buf[idx], ff.as_ref());
-                        });
-                    }
-
-                    // Baldwinian restore: restore original DNA, keep improved fitness
-                    if is_baldwinian {
-                        for (orig_pos, &idx) in candidates.iter().enumerate() {
-                            if let Some(orig_dna) = original_dnas.get(orig_pos) {
-                                let improved_fitness = offspring_buf[idx].fitness();
-                                offspring_buf[idx]
-                                    .set_dna(std::borrow::Cow::Owned(orig_dna.clone()));
-                                offspring_buf[idx].set_fitness(improved_fitness);
-                            }
-                        }
-                    }
-                }
-            }
+            // Only call local_search_step when LS is configured; otherwise skip entirely
+            // for zero overhead (local_search_step early-returns zeroed stats but we avoid the call).
+            let local_search_stats = if self.configuration.local_search_configuration.is_some() {
+                Some(self.local_search_step(&mut offspring_buf, i, age, search_deadline)?)
+            } else {
+                None
+            };
 
             //3- Insert the children in the population
             self.population.add_chromosomes(&mut offspring_buf);
@@ -3152,6 +3000,14 @@ where
             let mut gen_stats =
                 stats::collect_generation_stats(i, &fitness_values, is_maximization);
 
+            // Attach local search statistics — only when LS is configured.
+            // When LS is disabled, local_search stays None (zero overhead path).
+            // When LS is configured but skipped (e.g., EveryNGenerations off-cycle),
+            // local_search_stats is Some(zeroed), which correctly produces Some(zeroed).
+            if let Some(ls) = local_search_stats {
+                gen_stats.local_search = Some(ls);
+            }
+
             // Update dynamic mutation probability based on population diversity
             adaptive::update_dynamic_mutation(
                 &self.configuration.mutation_configuration,
@@ -3292,6 +3148,15 @@ where
             // Notify with the pushed stats entry that includes dynamic_mutation_probability
             // Snapshot into local to avoid nested borrow of self (notify takes &self)
             let notify_stats = self.stats.last().unwrap().clone();
+
+            // Fire on_local_search hook only when applied > 0 (D-01).
+            // This fires before on_generation_end per the lifecycle order.
+            if let Some(ref ls) = notify_stats.local_search {
+                if ls.applied > 0 {
+                    self.notify(|obs| obs.on_local_search(ls));
+                }
+            }
+
             self.notify(|obs| obs.on_generation_end(&notify_stats));
 
             // Save checkpoint to disk if configured (requires serde feature)

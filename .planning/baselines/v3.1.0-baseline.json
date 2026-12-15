@@ -1,0 +1,8 @@
+{
+  "dev_build_s": 13.0,
+  "wasm_check_s": 26.591,
+  "test_suite_s": 305.201,
+  "dep_count": 71,
+  "public_api_hash": "unavailable",
+  "captured_at": "2026-12-15"
+}

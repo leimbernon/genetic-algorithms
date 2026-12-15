@@ -35,7 +35,9 @@ jobs:
         # libfontconfig1-dev + pkg-config are required by the `visualization`
         # feature (plotters → yeslogic-fontconfig-sys) which is pulled in by
         # `--all-features` below.
-        run: sudo apt-get install -y mold libfontconfig1-dev pkg-config
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mold libfontconfig1-dev pkg-config
 
       - name: Install cargo-llvm-cov
         run: cargo install cargo-llvm-cov --locked

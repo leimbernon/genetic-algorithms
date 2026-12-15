@@ -12,12 +12,12 @@
 //!
 //! [`validate`]: crate::validators::generic_validator::validate
 
+use crate::chromosomes::ChromosomeLength;
 use crate::configuration::{GaConfiguration, ProblemSolving};
 use crate::error::GaError;
 use crate::operations;
 use crate::population::Population;
-use crate::traits::{GeneT, LinearChromosome, OperatorCompat};
-use crate::chromosomes::ChromosomeLength;
+use crate::traits::{ChromosomeLocalSearch, GeneT, LinearChromosome, OperatorCompat};
 use std::collections::HashSet;
 
 /// Validate a GA configuration and/or population before running.
@@ -218,6 +218,78 @@ where
         }
     }
     Ok(())
+}
+
+/// Checks the local search configuration against the chromosome type `U`.
+///
+/// Local search needs a scalar fitness function: `with_batch_evaluator` alone
+/// cannot drive it, with a built-in or a custom operator. A custom operator is
+/// type-checked only when it declares `requires_permutation()`: then the
+/// chromosome must report `OperatorCompat::is_permutation_encoding()`; any other
+/// custom operator is accepted, because only its author knows what it supports.
+/// The custom operator wins over the enum, so the enum is not checked when one
+/// is registered. The built-in methods are checked one by one; the match has no
+/// wildcard arm, so a new `LocalSearch` variant forces a decision here.
+///
+/// Called from `Ga::build()` right after [`operator_compat_check`].
+pub fn local_search_check<U>(
+    configuration: &GaConfiguration,
+    custom_operator: Option<&dyn ChromosomeLocalSearch<U>>,
+    has_fitness_fn: bool,
+) -> Result<(), GaError>
+where
+    U: LinearChromosome + OperatorCompat + 'static,
+{
+    let Some(local_search) = configuration.local_search_configuration.as_ref() else {
+        return Ok(());
+    };
+    if !has_fitness_fn {
+        return Err(GaError::ConfigurationError(
+            "Local search needs a fitness function: call with_fitness_fn; it cannot run with with_batch_evaluator alone."
+                .to_string(),
+        ));
+    }
+    if let Some(operator) = custom_operator {
+        if operator.requires_permutation() && !U::is_permutation_encoding() {
+            return Err(GaError::ConfigurationError(format!(
+                "The operator registered with with_local_search_operator requires a permutation chromosome such as UniqueChromosome, not {}.",
+                std::any::type_name::<U>()
+            )));
+        }
+        return Ok(());
+    }
+    match local_search.method {
+        crate::operations::local_search::LocalSearch::HillClimbing => {
+            if !crate::operations::local_search::HillClimbingConfig::supports::<U>() {
+                return Err(GaError::ConfigurationError(format!(
+                    "LocalSearch::HillClimbing supports {} chromosomes only, not {}. Register your own operator with with_local_search_operator.",
+                    crate::operations::local_search::adapter::HILL_CLIMBING_TYPES,
+                    std::any::type_name::<U>()
+                )));
+            }
+        }
+        crate::operations::local_search::LocalSearch::PermutationHillClimbing(config) => {
+            permutation_variant_check::<U>("PermutationHillClimbing")?;
+            config.validate()?;
+        }
+        crate::operations::local_search::LocalSearch::SimulatedAnnealing(config) => {
+            permutation_variant_check::<U>("SimulatedAnnealing")?;
+            config.validate()?;
+        }
+    }
+    Ok(())
+}
+
+/// Rejects a permutation-only `LocalSearch` variant on a non-permutation chromosome.
+fn permutation_variant_check<U: OperatorCompat + 'static>(variant: &str) -> Result<(), GaError> {
+    if U::is_permutation_encoding() {
+        return Ok(());
+    }
+    Err(GaError::ConfigurationError(format!(
+        "LocalSearch::{} needs a permutation chromosome such as UniqueChromosome, not {}. MultiUniqueChromosome is not supported because moves would cross group boundaries. Register your own operator with with_local_search_operator.",
+        variant,
+        std::any::type_name::<U>()
+    )))
 }
 
 /// Validates `ChromosomeLength::Variable { min, max }` bounds.

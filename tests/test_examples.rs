@@ -56,3 +56,9 @@ fn gp_symbolic_regression() {
     cargo_build_example("gp_symbolic_regression");
     cargo_run_example("gp_symbolic_regression");
 }
+
+#[test]
+fn memetic_nqueens() {
+    cargo_build_example("memetic_nqueens");
+    cargo_run_example("memetic_nqueens");
+}
