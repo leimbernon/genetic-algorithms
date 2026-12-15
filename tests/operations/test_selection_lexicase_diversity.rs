@@ -18,8 +18,12 @@ fn test_lexicase_produces_more_specialists_than_tournament() {
         configuration::SelectionConfiguration,
         fitness::FitnessFnWrapper,
         operations::{selection, selection::factory_lexicase, Selection},
+        rng,
         traits::VectorFitness,
     };
+
+    // Use a fixed seed for deterministic test behavior
+    rng::set_seed(Some(42));
 
     const K: usize = 5; // number of cases
     const N_SPECIALISTS: usize = 50; // 5 groups × 10 specialists
