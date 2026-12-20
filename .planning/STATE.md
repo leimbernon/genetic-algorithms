@@ -2,20 +2,20 @@
 gsd_state_version: "1.0"
 milestone: v3.1.0
 milestone_name: f32 Support & Pluggable Local Search
-current_phase: 85
-current_phase_name: f32 for Real-Valued Operators & Engines
-status: verifying
+status: completed
 stopped_at: Phase 89 complete, ready to verify Phase 85
-last_updated: "2026-12-14T13:57:26.612Z"
-last_activity: 2026-12-14
-last_activity_desc: Phase 89 complete, transitioned to Phase 85
-state_head: 4ebace81fd98abdb74657dec161e6a50f69112fb
+last_updated: "2026-12-20T16:33:23.520Z"
+last_activity: 2026-12-20
+last_activity_desc: Milestone v3.1.0 completed and archived
+state_head: 88ac2967085bf5989f5ad5225022e21d1d466d21
 progress:
   total_phases: 5
   completed_phases: 4
   total_plans: 26
   completed_plans: 26
   percent: 80
+current_phase: 85
+current_phase_name: f32 for Real-Valued Operators & Engines
 ---
 
 # Project State
@@ -29,17 +29,15 @@ See: .planning/PROJECT.md (updated 2026-12-10)
 
 ## Current Position
 
-Milestone: v3.1.0 — f32 Support & Pluggable Local Search (Phases 85-89)
-Phase: 85 — f32 for Real-Valued Operators & Engines
-Plan: 5
-Status: Phase complete — ready for verification
-Last activity: 2026-12-14 — Phase 89 complete, transitioned to Phase 85
-
-Progress: [████████░░] 80%
-
-Tracks: f32 (85 → 86) and local search (87 → 88 → 89) are independent and may run in parallel; the local-search chain is strict.
+Phase: Milestone v3.1.0 complete
+Plan: —
+Status: Awaiting next milestone
+Last activity: 2026-12-20 — Milestone v3.1.0 completed and archived
 
 ## Accumulated Context
+
+Milestone: v3.1.0 — f32 Support & Pluggable Local Search (Phases 85-89)
+Tracks: f32 (85 → 86) and local search (87 → 88 → 89) are independent and may run in parallel; the local-search chain is strict.
 
 ### Decisions
 
@@ -199,5 +197,5 @@ Next: /gsd-plan-phase 86
 
 ## Operator Next Steps
 
-- Run `/gsd-plan-phase 85` (f32 track) and/or `/gsd-plan-phase 87` (local-search track) — the two tracks are independent
-- First commit on `milestone/v3.1.0` must bump `Cargo.toml` to `3.1.0`
+
+- Start the next milestone with /gsd-new-milestone
