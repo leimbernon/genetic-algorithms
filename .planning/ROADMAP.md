@@ -11,6 +11,7 @@
 - ✅ **v2.4.0 — Observer Integration & New Operators + Advanced Multi-Objective** — Phases 30-46 (shipped 2026-05-18)
 - ✅ **v3.0.0 — Advanced Representations, Alternative Strategies & Architecture Simplification** — Phases 47-84 (shipped 2026-06-23)
 - ✅ **v3.1.0 — f32 Support & Pluggable Local Search** — Phases 85-89 (shipped 2026-12-15)
+- 🚧 **v3.2.0 — Run Control, Reproducibility & Constraint Fixes** — Phases 90-94 (in progress)
 
 ## Phases
 
@@ -174,3 +175,197 @@ Full archive: `.planning/milestones/v3.0.0-ROADMAP.md`
 Full archive: `.planning/milestones/v3.1.0-ROADMAP.md`
 
 </details>
+
+### 🚧 v3.2.0 — Run Control, Reproducibility & Constraint Fixes (Phases 90-94) — IN PROGRESS
+
+**Milestone Goal:** Let `IslandGa`, `Nsga2Ga` and island NSGA-II run under a hard wall-clock budget and an external cancel signal, make seeded runs reproducible with any thread count and free of cross-run interference, fix constraint handling after generation 0, and raise the MSRV to 1.95. Additive-only minor release — `run()` signatures unchanged.
+
+**Phase numbering:** sequential (`phase_id_convention` default — `.planning/config.json` is absent), continuing from v3.1.0 which ended at Phase 89.
+
+- [ ] **Phase 90: MSRV Raise to 1.95** — `rust-version = "1.95"`; CI job pinned to 1.95; new stable warnings fixed; README/CHANGELOG call out the change (#299)
+- [ ] **Phase 91: Constraint Handling After Generation 0** — `FeasibilityRules` applied to offspring every generation in both run loops; direction-aware `worst_feasible`; Adaptive penalty actually adapts (#297)
+- [ ] **Phase 92: Wall-Clock Limit & Cooperative Stop for Island and NSGA-II** — `max_duration_secs`, `run_with_callback` (`ControlFlow`), `generations_evolved()` / `termination_cause()` on `IslandGa`, `Nsga2Ga`, island NSGA-II; observer points preserved (#300, part 1 of 3)
+- [ ] **Phase 93: Per-Run RNG Context for Ga** — Engine-owned RNG keyed by generation/individual; same seed → same result at any `with_threads`; no cross-run interference; `rng::set_seed` kept as shim; fingerprints re-pinned (#300, part 2 of 3)
+- [ ] **Phase 94: Per-Run RNG for Island and NSGA-II Engines** — Per-island and migration streams; `Nsga2Ga` and island NSGA-II on the per-run context; thread-count independent seeded runs (#300, part 3 of 3)
+
+**Execution tracks and file sharing**
+
+- **Phase 90 goes first and alone.** Compiler/clippy fixes for the new toolchain can touch many `src/` files, and every later phase builds on 1.95. Merge it before the other phases branch.
+- **After 90, Phases 91 and 92 may run in parallel.** 91 edits `src/engines/ga/mod.rs` and `src/constraints.rs`; 92 edits `src/engines/island/` and `src/engines/nsga2/`. They share no source files.
+- **Phase 93 follows Phase 91** because both edit the two Ga run loops in `src/engines/ga/mod.rs` (standard and lexicase). 93 shares no files with Phase 92, so 92 and 93 may run in parallel.
+- **Phase 94 closes the milestone and follows both 92 and 93.** It needs 93's RNG context, and it edits the same island / NSGA-II run loops as Phase 92 (`island/mod.rs`, `island/nsga2.rs`, `nsga2/mod.rs`).
+- Strict chains: 90 → 91 → 93 → 94 and 90 → 92 → 94. Numeric order (90 → 94) is always valid.
+
+| Phase | Primary files |
+|-------|---------------|
+| 90 | `Cargo.toml`, `.github/workflows/` (new MSRV job), `README.md`, `CHANGELOG.md`, lint fixes across `src/` |
+| 91 | `src/engines/ga/mod.rs` (constraint helpers, both run loops), `src/constraints.rs`, `tests/test_constraints.rs` |
+| 92 | `src/engines/island/mod.rs`, `src/engines/island/nsga2.rs`, `src/engines/nsga2/mod.rs` (+ its configuration), observer wiring |
+| 93 | `src/rng.rs`, `src/engines/ga/{mod,generation,lifecycle}.rs`, `src/operations/selection/*`, `tests/test_f64_fingerprint.rs`, `tests/golden/` |
+| 94 | `src/engines/island/{mod,migration,nsga2}.rs`, `src/engines/nsga2/mod.rs` |
+
+## v3.2.0 Milestone Notes
+
+**Branch and versioning**
+- Work lands on `milestone/v3.2.0`; `feat/<issue>` / `fix/<issue>` branches are cut from it and PRs target it, never `main` (CLAUDE.md).
+- The `Cargo.toml` `version = "3.2.0"` bump already exists (commit `88ac296`), so the "bump first" rule is satisfied; no phase work depends on it.
+- Additive-only minor release: new `Option` fields with `None` default, builder methods, accessors, no new `TerminationCause` variants, no new `run()` return types. Run `cargo semver-checks` before milestone close.
+
+**Standard phase gate (every phase)**
+`cargo test`, `cargo test --features serde`, `cargo clippy`, zero rustdoc warnings (`cargo doc --no-deps`), `cargo check --target wasm32-unknown-unknown`, plus `cargo test --test golden_tests` and the CI feature matrix. New test files under `tests/<dir>/` must be declared in their harness (`test_operations.rs` / `test_engines.rs`). Time checks stay gated with `#[cfg(not(target_arch = "wasm32"))]`; rayon call sites use the combined `wasm32 + parallel` gate. The "avoid MSRV-1.82 APIs" rule from v3.1.0 is lifted once Phase 90 merges. No new dependencies.
+
+**Locked decisions** (settled before roadmap creation; plans must not reopen them)
+
+| # | Decision | Req |
+|---|----------|-----|
+| 1 | Run outcome is exposed through `generations_evolved()` / `termination_cause()` accessors; `run()` signatures stay unchanged | RUN-06 |
+| 2 | Reuse existing `TerminationCause` variants; no new variants (they would break exhaustive matches) | RUN-06 |
+| 3 | `rng::set_seed` / `rng::make_rng` stay as a compatibility shim; unseeded behaviour is unchanged | RNG-06 |
+| 4 | Per-run RNG is owned by the engine, shared by `Ga` / `IslandGa` / `Nsga2Ga`, and builds on `rng::make_rng_stream(seed, generation, index)` | RNG-01, RNG-03, RNG-04 |
+| 5 | Wall-clock limit for `Nsga2Ga` and island NSGA-II is a new `Option` config field plus builder, default `None` | RUN-02, RUN-03 |
+| 6 | Scope fence: run control for NSGA-III / MOEA/D / SPEA2 / SMS-EMOA / IBEA (#301) and per-run RNG for DE, Scatter, Cellular, ALPS, CMA-ES, PSO, EDA and the other MO engines stay out of v3.2.0 | — |
+
+**Settle during phase planning** (not locked)
+- How the per-run context reaches the roughly 92 `make_rng()` call sites (selection, crossover, mutation, initializers, engines) without changing the operator trait signatures — Phase 93 research.
+- Stream-domain separation between the new per-individual streams and the v3.1.0 local-search streams, which already use `make_rng_stream(seed, generation, index)` — Phase 93 planning.
+- What the `run_with_callback` closure receives for `Nsga2Ga` and island NSGA-II (population / front / stats) — Phase 92 planning.
+- Whether `on_run_end` (or an equivalent run-end notification) fires today for the island / NSGA-II sub-trait observers — Phase 92 planning.
+
+**GitHub issue sync:** #299 → Phase 90, #297 → Phase 91. #300 spans Phases 92, 93 and 94 — close it only after Phase 94 is verified, not after Phase 92 or 93. #301 (run control for the other MO engines) stays open.
+
+**Requirement coverage:** 20/20 mapped, each to exactly one phase.
+
+| Category | Requirements | Phase |
+|----------|--------------|-------|
+| MSRV | MSRV-01 … MSRV-03 (3) | 90 |
+| CON | CON-01 … CON-04 (4) | 91 |
+| RUN | RUN-01 … RUN-07 (7) | 92 |
+| RNG | RNG-01, RNG-02, RNG-05, RNG-06 (4) | 93 |
+| RNG | RNG-03, RNG-04 (2) | 94 |
+
+## Phase Details
+
+### Phase 90: MSRV Raise to 1.95
+
+**Goal**: Users on Rust 1.95 or newer can build and test the crate against an honestly declared minimum version that CI enforces, on a clean lint baseline.
+**Depends on**: Nothing (first phase)
+**Requirements**: MSRV-01, MSRV-02, MSRV-03
+**GitHub issue**: #299
+**Success Criteria** (what must be TRUE):
+  1. `Cargo.toml` declares `rust-version = "1.95"`, and `cargo build` and `cargo test` succeed on a pinned 1.95 toolchain with default features, `--features serde` and the other combinations in the CI feature matrix; `cargo check --target wasm32-unknown-unknown` also passes.
+  2. A CI workflow runs `cargo check` and `cargo test` on toolchain 1.95 and is green on the milestone branch, so a future MSRV regression fails CI.
+  3. `cargo clippy` and `cargo doc --no-deps` on current stable report no warnings from newer compiler or clippy lints.
+  4. README (the requirements line) and CHANGELOG state the change from 1.81 to 1.95 as a clearly called-out entry.
+
+**Phase gate**: standard gate (see Milestone Notes).
+**Notes**:
+  - Land and merge first: lint fixes can touch many files across `src/`, so the other phases should branch after it.
+  - Stale references to update: `Cargo.toml` (`rust-version = "1.81.0"`), `README.md` (the "Rust `>= 1.81.0`" line), any MSRV mention in `docs/`, and the PROJECT.md constraint line (already says 1.95).
+  - The MSRV job is a separate workflow job pinned to 1.95 (not `stable`); confirm the dependency tree still resolves on it. No new dependencies.
+  - Closing this phase closes #299.
+
+**Plans**: TBD
+
+### Phase 91: Constraint Handling After Generation 0
+
+**Goal**: Constrained problems stay constrained for the whole run: feasible individuals outrank infeasible ones in every generation under both minimisation and maximisation, and the Adaptive penalty strategy adapts during the run.
+**Depends on**: Phase 90
+**Requirements**: CON-01, CON-02, CON-03, CON-04
+**GitHub issue**: #297
+**Success Criteria** (what must be TRUE):
+  1. With `ConstraintHandling::FeasibilityRules`, offspring are processed in every generation, not only generation 0: in any generation a feasible individual's fitness ranks better than every infeasible individual's, and a run on a problem with a feasible region ends with a feasible best — in both the standard and the lexicase run loop.
+  2. Under minimisation and maximisation alike, no infeasible individual is assigned a fitness better than any feasible individual's (`worst_feasible` is taken in the problem's direction); a maximisation test that fails on the current behaviour now passes.
+  3. With `PenaltyStrategy::Adaptive`, the penalty coefficient is updated every `window_size` generations during the run, so the penalised fitness of a persistently violating individual changes across window boundaries as feasibility of the best individual changes.
+  4. The constraint tests cover criteria 1-3 under both minimisation and maximisation and pass.
+
+**Phase gate**: standard gate (see Milestone Notes).
+**Notes**:
+  - Today `process_constraints_population` is only called with generation `0` (two call sites in `src/engines/ga/mod.rs`, one per run loop). Wire it into each generation after offspring fitness is computed and before survivor selection, in both loops.
+  - Guard against double adjustment: parents carried into the next generation already hold adjusted fitness. Apply the rules to offspring only, or restore raw fitness first, so penalties and violation offsets never compound.
+  - `apply_feasibility_rules` computes `worst_feasible` as the maximum feasible fitness, which is only the worst under minimisation. Make it direction-aware (CON-02).
+  - `apply_penalty_to_chromosomes` finds the "best individual" for the Adaptive window with a max-fitness fold that ignores `ProblemSolving`; verify it under minimisation as part of CON-03.
+  - Check the interplay with elitism, niching and the v3.1.0 local-search penalty helper (`constraints::penalize`).
+  - Edits the same file as Phase 93 — merge before Phase 93 starts. CHANGELOG "fixed" entry; seeded constrained runs change results.
+  - Closing this phase closes #297.
+
+**Plans**: TBD
+
+### Phase 92: Wall-Clock Limit & Cooperative Stop for Island and NSGA-II
+
+**Goal**: Users can bound `IslandGa`, `Nsga2Ga` and island NSGA-II by a wall-clock budget or an external cancel signal, and read back how many generations ran and why the run stopped, without any `run()` signature changing.
+**Depends on**: Phase 90
+**Requirements**: RUN-01, RUN-02, RUN-03, RUN-04, RUN-05, RUN-06, RUN-07
+**GitHub issue**: #300 (part 1 of 3 — do not close until Phase 94 is verified)
+**Success Criteria** (what must be TRUE):
+  1. With a 1 s wall-clock limit — `limit_configuration.max_duration_secs` for `IslandGa`, a new optional limit (default `None`, unchanged behaviour) for `Nsga2Ga` and island NSGA-II — each engine returns within about one generation of the limit instead of running to the generation limit; the check compiles away on `wasm32-unknown-unknown`.
+  2. On each of the three engines, `run_with_callback` with a callback returning `ControlFlow::Break(())` stops the run before the next generation (a generation-counting test sees no further generations), and a callback that always continues behaves exactly like `run()`.
+  3. After `run()` or `run_with_callback`, `generations_evolved()` returns the number of generations actually executed and `termination_cause()` returns the real cause — `TimeLimitReached`, `CallbackRequested`, `FitnessTargetReached` or `GenerationLimitReached` — on all three engines.
+  4. Existing observer notification points still fire (existing observer tests pass unchanged), and the run-end notification receives the real termination cause rather than a fixed value.
+
+**Phase gate**: standard gate (see Milestone Notes), plus a test with a short time limit on each engine that asserts a bounded overshoot.
+**Notes**:
+  - Mirror `Ga::run_with_callback` (`src/engines/ga/mod.rs:1333`) and its `ControlFlow<()>` semantics; `run()` delegates to it. Reuse `TerminationCause` as-is — no new variants (locked decisions 1-2).
+  - Check the limit and the callback once per generation, at a generation boundary. Gate `Instant::now()` / `.elapsed()` with `#[cfg(not(target_arch = "wasm32"))]`; the type annotation may stay un-gated.
+  - The `Nsga2Ga` limit is a new `Option` field plus builder, default `None`; match the type of the existing `limit_configuration.max_duration_secs`. Island NSGA-II shares the same field.
+  - Observer note: no `on_run_end` call site was found in `src/engines/island/` or `src/engines/nsga2/`. Planning must confirm what run-end notification the `IslandGaObserver` / `Nsga2Observer` sub-traits get today and wire the real cause (RUN-07) without removing or bypassing any existing hook (CLAUDE.md observability rule).
+  - Shares `island/mod.rs`, `island/nsga2.rs` and `nsga2/mod.rs` with Phase 94, so it lands first. May run in parallel with Phases 91 and 93.
+
+**Plans**: TBD
+
+### Phase 93: Per-Run RNG Context for Ga
+
+**Goal**: Users get the same seeded `Ga` result at any `with_threads` count, and seeded runs in one process no longer influence each other.
+**Depends on**: Phase 91
+**Requirements**: RNG-01, RNG-02, RNG-05, RNG-06
+**GitHub issue**: #300 (part 2 of 3 — do not close until Phase 94 is verified)
+**Success Criteria** (what must be TRUE):
+  1. A `Ga` run seeded with `with_rng_seed(s)` gives the same best fitness and the same best DNA with `with_threads(1)` and `with_threads(4)`; selection, crossover, mutation and survivor stages draw from streams keyed by generation and individual, not from the global counter.
+  2. Two seeded `Ga` runs executed at the same time on different OS threads of one process each give exactly the result they give when run alone.
+  3. `rng::set_seed` and `rng::make_rng` still compile and work for direct callers, and unseeded runs behave as before (entropy-seeded, no new overhead).
+  4. The numeric change in seeded output is deliberate and documented: the f64 `to_bits` fingerprints and the seeded golden outputs are re-pinned in a dedicated change, and CHANGELOG and MIGRATION describe it.
+
+**Phase gate**: standard gate (see Milestone Notes). Determinism tests run in an isolated test binary (the legacy global seed races other tests) and include a 1-vs-4-thread case and a concurrent-runs case.
+**Notes**:
+  - **Highest-risk phase of the milestone.** `make_rng()` has about 92 call sites (selection, crossover, mutation, initializers, engines) and the operator trait signatures cannot change (additive-only). The context must reach operators without signature changes — a scoped stream context that `make_rng()` consults and that is entered once per parallel work item, keyed by item index, is the likely shape. Decide in Phase 93 research.
+  - Selection operators run `into_par_iter` internally and call `make_rng()` per item; key those streams by couple index, not by call order, or the result will change with thread count. The `Ga` crossover/mutation `par_iter` loops (two run loops plus `generation.rs`, `lifecycle.rs`) need the same treatment.
+  - Build on `rng::make_rng_stream(seed, generation, index)`. Keep per-individual streams separated from the v3.1.0 local-search streams, which already use the same function.
+  - Re-pin `tests/test_f64_fingerprint.rs` (enforced on macos-aarch64) and the seeded cases in `tests/golden/` deliberately and once, in their own commit, with the CHANGELOG/MIGRATION entry (RNG-06). `SmallRng` output still differs between wasm32 and native; document it.
+  - Edits the Ga run loops, so it follows Phase 91. May run in parallel with Phase 92. Phase 94 reuses this phase's context.
+
+**Plans**: TBD
+
+### Phase 94: Per-Run RNG for Island and NSGA-II Engines
+
+**Goal**: Users get the same seeded result from `IslandGa`, `Nsga2Ga` and island NSGA-II at any thread count, with distinct deterministic streams per island and for migration.
+**Depends on**: Phase 92, Phase 93
+**Requirements**: RNG-03, RNG-04
+**GitHub issue**: #300 (part 3 of 3 — closes the issue once verified)
+**Success Criteria** (what must be TRUE):
+  1. A seeded `IslandGa` run returns the same best result with `with_threads(1)` and `with_threads(4)`; each island and the migration step draw from distinct deterministic streams, so islands with identical configuration still evolve differently and migrant choice is reproducible.
+  2. A seeded `Nsga2Ga` run returns the same Pareto front (same objective vectors) at 1 and 4 threads.
+  3. A seeded island NSGA-II run returns the same Pareto front at 1 and 4 threads.
+  4. Concurrent seeded runs of these three engines on different OS threads of one process each reproduce their stand-alone result, and unseeded runs are unchanged.
+
+**Phase gate**: standard gate (see Milestone Notes), with determinism tests in the isolated test binary from Phase 93.
+**Notes**:
+  - Call sites to move onto the per-run context: `src/engines/island/mod.rs` (two), `src/engines/island/nsga2.rs` (two), `src/engines/nsga2/mod.rs` (one) and `src/engines/island/migration.rs`, plus every operator reached from them.
+  - Islands run in parallel, so key island streams by island index and migration streams by migration round plus island pair, never by completion order.
+  - Extend the CHANGELOG / MIGRATION entry from Phase 93 to name these engines; re-pin any seeded golden outputs they affect.
+  - Follows Phase 92 (same run loops) and Phase 93 (the RNG context). Verifying this phase closes #300.
+
+**Plans**: TBD
+
+## Progress
+
+**Execution Order:**
+Phases execute in numeric order (90 → 91 → 92 → 93 → 94). After Phase 90, Phases 91 and 92 may run in parallel, and Phase 93 may run in parallel with Phase 92 once Phase 91 is done; Phase 94 follows both 92 and 93.
+
+| Phase | Plans Complete | Status | Completed |
+|-------|----------------|--------|-----------|
+| 90. MSRV Raise to 1.95 | 0/TBD | Not started | - |
+| 91. Constraint Handling After Generation 0 | 0/TBD | Not started | - |
+| 92. Wall-Clock Limit & Cooperative Stop for Island and NSGA-II | 0/TBD | Not started | - |
+| 93. Per-Run RNG Context for Ga | 0/TBD | Not started | - |
+| 94. Per-Run RNG for Island and NSGA-II Engines | 0/TBD | Not started | - |
+
+*Progress for shipped milestones is preserved in `.planning/milestones/` (v3.1.0: `v3.1.0-ROADMAP.md`; Phases 1-84: `v3.0.0-ROADMAP.md`).*

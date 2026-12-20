@@ -58,12 +58,34 @@ Minor release — additive APIs only. `run()` signatures unchanged. Every item c
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
+| MSRV-01 | Phase 90 | Pending |
+| MSRV-02 | Phase 90 | Pending |
+| MSRV-03 | Phase 90 | Pending |
+| CON-01 | Phase 91 | Pending |
+| CON-02 | Phase 91 | Pending |
+| CON-03 | Phase 91 | Pending |
+| CON-04 | Phase 91 | Pending |
+| RUN-01 | Phase 92 | Pending |
+| RUN-02 | Phase 92 | Pending |
+| RUN-03 | Phase 92 | Pending |
+| RUN-04 | Phase 92 | Pending |
+| RUN-05 | Phase 92 | Pending |
+| RUN-06 | Phase 92 | Pending |
+| RUN-07 | Phase 92 | Pending |
+| RNG-01 | Phase 93 | Pending |
+| RNG-02 | Phase 93 | Pending |
+| RNG-05 | Phase 93 | Pending |
+| RNG-06 | Phase 93 | Pending |
+| RNG-03 | Phase 94 | Pending |
+| RNG-04 | Phase 94 | Pending |
 
 **Coverage:**
-- v1 requirements: 19 total
-- Mapped to phases: 0
-- Unmapped: 19 ⚠️
+- v1 requirements: 20 total (RUN 7, RNG 6, CON 4, MSRV 3)
+- Mapped to phases: 20
+- Unmapped: 0 ✓
+
+Phase 93 owns the per-run RNG context and the compatibility shim (RNG-01, RNG-02, RNG-05, RNG-06); Phase 94 extends it to `IslandGa`, `Nsga2Ga` and island NSGA-II (RNG-03, RNG-04) and re-checks cross-run isolation on those engines. RNG-06's CHANGELOG/MIGRATION entry is written in Phase 93 and extended in Phase 94.
 
 ---
 *Requirements defined: 2026-12-20*
-*Last updated: 2026-12-20 after initial definition*
+*Last updated: 2026-12-20 after roadmap creation (traceability filled; total corrected from 19 to 20)*
