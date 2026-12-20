@@ -1,43 +1,36 @@
 ---
 gsd_state_version: "1.0"
-milestone: v3.1.0
-milestone_name: f32 Support & Pluggable Local Search
-status: completed
-stopped_at: Phase 89 complete, ready to verify Phase 85
-last_updated: "2026-12-20T16:33:23.520Z"
+milestone: v3.2.0
+milestone_name: Run Control, Reproducibility & Constraint Fixes
+status: planning
+last_updated: "2026-12-20T16:35:33.811Z"
 last_activity: 2026-12-20
-last_activity_desc: Milestone v3.1.0 completed and archived
-state_head: 88ac2967085bf5989f5ad5225022e21d1d466d21
 progress:
-  total_phases: 5
-  completed_phases: 4
-  total_plans: 26
-  completed_plans: 26
-  percent: 80
-current_phase: 85
-current_phase_name: f32 for Real-Valued Operators & Engines
+  total_phases: 0
+  completed_phases: 0
+  total_plans: 0
+  completed_plans: 0
+  percent: 0
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-10)
+See: .planning/PROJECT.md (updated 2026-12-20)
 
 **Core value:** Users can solve complex optimization problems with composable, performant genetic algorithms — without fighting the library
-**Current focus:** Phase 89 — Permutation Local Search & TSP Memetic Example
+**Current focus:** Defining v3.2.0 requirements
 
 ## Current Position
 
-Phase: Milestone v3.1.0 complete
+Phase: Not started (defining requirements)
 Plan: —
-Status: Awaiting next milestone
-Last activity: 2026-12-20 — Milestone v3.1.0 completed and archived
+Status: Defining requirements
+Last activity: 2026-12-20 — Milestone v3.2.0 started
+
 
 ## Accumulated Context
-
-Milestone: v3.1.0 — f32 Support & Pluggable Local Search (Phases 85-89)
-Tracks: f32 (85 → 86) and local search (87 → 88 → 89) are independent and may run in parallel; the local-search chain is strict.
 
 ### Decisions
 

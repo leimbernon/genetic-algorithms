@@ -8,17 +8,22 @@ A modular, concurrent Genetic Algorithms library for Rust. Provides composable o
 
 Users can solve complex optimization problems with composable, performant genetic algorithms — without fighting the library.
 
-## Current Milestone: v3.1.0 f32 Support & Pluggable Local Search
+## Current Milestone: v3.2.0 Run Control, Reproducibility & Constraint Fixes
 
-**Goal:** Make the library usable with f32 genes (including GP) and make memetic GA practical through user-defined and permutation local search that is observable.
+**Goal:** Let `IslandGa` and `Nsga2Ga` run under a hard wall-clock budget and an external cancel signal, make seeded runs reproducible with any thread count, fix constraint handling after generation 0, and raise the MSRV. Minor release — additive only.
 
 **Target features:**
-- f32 genes across real-valued operators and engines; GpGa with f32 terminals (#293)
-- Object-safe user-defined local search operators for `Ga` with deterministic per-call context (#294)
-- Local search statistics in `GenerationStats` and the observer system (#295)
-- Built-in permutation local search for `UniqueChromosome`: hill climbing + simulated annealing, with TSP example (#296, #153)
+- Wall-clock limit, `ControlFlow` stop callback and generations/termination accessors for `IslandGa`, `Nsga2Ga` and island NSGA-II (#300)
+- Per-run RNG context in `Ga`, `IslandGa` and `Nsga2Ga`: same seed → same result for any `with_threads`, no cross-run interference; `rng::set_seed` kept as shim (#300)
+- FeasibilityRules applied to offspring in both run loops, direction-aware `worst_feasible`, Adaptive penalty actually adapts (#297)
+- MSRV 1.81 → 1.95 with a CI job pinned to the MSRV (#299)
 
-## Last Milestone: v3.0.0 — Shipped 2026-06-23
+## Last Milestone: v3.1.0 — Shipped 2026-12-15
+
+**Delivered:** f32 genes across real-valued operators/engines and GpGa f32 terminals (#293); object-safe `ChromosomeLocalSearch<U>` + `LocalSearchContext` + `with_local_search_operator` (#294); `LocalSearchStats` + `on_local_search` hook (#295); `PermutationHillClimbing` / `SimulatedAnnealing` for `UniqueChromosome` + TSP memetic example (#296, #153).
+
+## Previous Milestone: v3.0.0 — Shipped 2026-06-23
+
 
 **Delivered:** Architecture audit (ChromosomeT split, LinearChromosome supertrait, Reporter removal), 3 new genotype types (Unique, MultiRange, MultiUnique), Strategy trait + HillClimbEngine + PermutateEngine, Lexicase selection, Multi-parent crossover (UNDX/SPX/PCX), Self-adaptive mutation, Variable-length chromosomes, Tree chromosome + GP engine, 3 new engines (CMA-ES, PSO, EDA), Restart strategies (IPOP/BIPOP), Batch fitness, Surrogate-assisted evaluation, Fitness cache, Build performance optimization (criterion→divan, parallel feature, ga.rs split), Prelude module, Per-engine convergence tests, 42K+ LOC Rust.
 
@@ -113,22 +118,29 @@ Eliminated unnecessary heap allocations, reduced algorithmic complexity, and imp
 - ✓ Surrogate-assisted evaluation — v3.0.0 Phase 62
 - ✓ Prelude module for ergonomic imports — v3.0.0 Phase 81
 - ✓ Per-engine convergence integration tests — v3.0.0 Phase 82
+- ✓ f32 genes across real-valued operators and engines; GpGa with f32 terminals — v3.1.0 Phases 85–86 (#293)
+- ✓ `ChromosomeLocalSearch<U>` + `LocalSearchContext` + `Ga::with_local_search_operator` — v3.1.0 Phase 87 (#294)
+- ✓ `LocalSearchStats` on `GenerationStats` + `on_local_search` observer hook — v3.1.0 Phase 88 (#295)
 - ✓ `PermutationHillClimbing` and `SimulatedAnnealing` local search for `UniqueChromosome` (optional `MoveDelta` hook, build-time permutation guard) + TSP memetic example — v3.1.0 Phase 89 (#296, #153)
 
 ### Active
 
 <!-- Current scope. Building toward these. -->
 
-- [ ] f32 genes: `Range<f32>` / `MultiRange<f32>` work with all real-valued operators and engines (fitness stays f64) — #293
-- [ ] GpGa works with f32 node values/constants, with example — #293
-- [ ] `ChromosomeLocalSearch<U>` object-safe trait + `LocalSearchContext` + `Ga::with_local_search_operator` — #294
-- [ ] `LocalSearchStats` on `GenerationStats` + `on_local_search` observer hook (tracing/metrics) — #295
+- [ ] `IslandGa`, `Nsga2Ga` and island NSGA-II honour `max_duration_secs` per generation — #300
+- [ ] `run_with_callback` with `ControlFlow<()>` stop on `IslandGa`, `Nsga2Ga` and island NSGA-II — #300
+- [ ] `generations_evolved()` / `termination_cause()` accessors on those engines (reusing `TerminationCause`) — #300
+- [ ] Per-run RNG context in `Ga`, `IslandGa`, `Nsga2Ga`: thread-count-independent, no cross-run interference — #300
+- [ ] FeasibilityRules on offspring in both run loops, direction-aware `worst_feasible`, Adaptive penalty updates during the run — #297
+- [ ] MSRV raised to 1.95, CI job on the MSRV, CHANGELOG/README updated — #299
 
 ### Future
 
 <!-- Validated direction, not yet scheduled. -->
 
 - GPU-accelerated fitness via optional `gpu` feature / wgpu (#276–#278) — moved out of v3.1.0
+- Wall-clock limit and cooperative stop for NSGA-III, MOEA/D, SPEA2, SMS-EMOA, IBEA (#301) — kept out of v3.2.0 to match #300's scope
+- Per-run RNG context for the remaining engines (DE, CMA-ES, PSO, EDA, other MO engines) — v3.2.0 covers Ga/Island/NSGA-II only
 
 ### Out of Scope
 
@@ -154,10 +166,10 @@ Eliminated unnecessary heap allocations, reduced algorithmic complexity, and imp
 
 ## Constraints
 
-- **No breaking changes**: v3.1.0 is a minor release — additive APIs only (new traits, builder methods, enum variants, default observer hooks)
+- **No breaking changes**: v3.2.0 is a minor release — additive APIs only (new traits, builder methods, enum variants, default observer hooks)
 - **Zero overhead**: `Option::None` branch when no observer — no allocations, no measurements
 - **Feature flags**: `observer-tracing` and `observer-metrics` off by default
-- **Rust edition**: 2021, MSRV 1.81.0
+- **Rust edition**: 2021, MSRV 1.95 from v3.2.0 (was 1.81.0) — the bump is called out clearly in CHANGELOG/README
 - **Thread safety**: All observers and chromosomes must be `Send + Sync` (used across rayon threads)
 - **WASM compatibility**: All new features must compile for `wasm32-unknown-unknown`; gate `Instant::now()` and `par_iter()` with `#[cfg]`
 
@@ -166,6 +178,8 @@ Eliminated unnecessary heap allocations, reduced algorithmic complexity, and imp
 | Decision | Rationale | Outcome |
 |----------|-----------|---------|
 | Permutation local search ships with an optional `MoveDelta` hook, always followed by one full re-evaluation; SA default `target_acceptance` 0.3 | Delta hooks make TSP-scale local search affordable; final full eval keeps a wrong hook from corrupting fitness; 0.3 won a 5-seed sweep | ✓ Phase 89 (default may need a larger sweep) |
+| v3.2.0: per-run RNG owned by the engine, shared by Ga/IslandGa/Nsga2Ga; `rng::set_seed` stays as shim | Global SEED/COUNTER makes seeded runs depend on rayon scheduling and on other runs in the process | — Pending |
+| v3.2.0: run outcome exposed via `generations_evolved()` / `termination_cause()` accessors, not new return types | Keeps `run()` signatures unchanged (no breaking change) | — Pending |
 | fitness_std_dev as diversity metric | Simple, allocation-free, one pass over fitness values | ✓ Good — wired cleanly into extension and dynamic mutation |
 | Stats computed once per generation, then passed to subsystems | Eliminates duplicate computation; diversity is authoritative | ✓ Good — removed compute_cardinality call from ga.rs |
 | `Reporter<U>` as `Option<Box<dyn Reporter<U> + Send>>` | Simpler than Arc for single-owner; Box is fine for non-shared | ✓ Good — zero overhead confirmed via if-let guard |
@@ -215,4 +229,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-14 after Phase 89*
+*Last updated: 2026-12-20 after starting milestone v3.2.0*
