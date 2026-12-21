@@ -343,7 +343,7 @@ fn calibrate<U: LinearChromosome>(
     let mut loss_sum = 0.0;
     let mut losses = 0usize;
     for sample in 0..config.calibration_samples {
-        if sample % 8 == 0 && ctx.expired() {
+        if sample.is_multiple_of(8) && ctx.expired() {
             return None;
         }
         let Some(mv) = propose(kinds, n, ctx) else {
@@ -421,7 +421,7 @@ fn anneal<U: LinearChromosome>(
     let mut new_bests = 0usize;
 
     for step in 0..config.max_iterations {
-        if step % 8 == 0 && ctx.expired() {
+        if step.is_multiple_of(8) && ctx.expired() {
             break;
         }
         if let Some(mv) = propose(kinds, n, ctx) {

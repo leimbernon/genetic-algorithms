@@ -886,7 +886,7 @@ mod additional_integration_tests {
                 .local_search
                 .as_ref()
                 .unwrap_or_else(|| panic!("Generation {} should have local_search = Some(...)", i));
-            let is_on_cycle = (i + 1) % 3 == 0;
+            let is_on_cycle = (i + 1).is_multiple_of(3);
             if is_on_cycle {
                 // On-cycle: applied > 0
                 assert!(
