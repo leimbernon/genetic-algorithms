@@ -264,7 +264,15 @@ Full archive: `.planning/milestones/v3.1.0-ROADMAP.md`
   - The MSRV job is a separate workflow job pinned to 1.95 (not `stable`); confirm the dependency tree still resolves on it. No new dependencies.
   - Closing this phase closes #299.
 
-**Plans**: TBD
+**Plans**: 3 plans
+
+Plans:
+**Wave 1**
+- [ ] 90-01-PLAN.md — Tracer: `rust-version = "1.95"` + new `.github/workflows/msrv.yml` (`dtolnay/rust-toolchain@1.95`, D-03 command set, toolchain guard), proven on a local 1.95 toolchain across the CI feature matrix (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 90-02-PLAN.md — Clean stable lint baseline: clippy fixes, serde_stacker → dev-dependencies, rust-clippy.yml on `dtolnay/rust-toolchain@stable` + checkout v4, full phase gate on stable and 1.95 (wave 2)
+- [ ] 90-03-PLAN.md — Announce: CHANGELOG `## [3.2.0] - Unreleased` MSRV block, README MSRV line + policy + Prerequisites, stale 1.81 references in CONTRIBUTING/docs (wave 2)
 
 ### Phase 91: Constraint Handling After Generation 0
 

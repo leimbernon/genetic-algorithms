@@ -2,13 +2,18 @@
 gsd_state_version: "1.0"
 milestone: v3.2.0
 milestone_name: Run Control, Reproducibility & Constraint Fixes
-status: planning
-last_updated: "2026-12-20T18:15:00.000Z"
-last_activity: 2026-12-20
+current_phase: 90
+current_phase_name: MSRV Raise to 1.95
+status: executing
+stopped_at: Phase 90 context gathered
+last_updated: "2026-12-21T12:37:34.822Z"
+last_activity: 2026-12-21
+last_activity_desc: Phase 90 execution started
+state_head: ecc889601f8ca099b17028122d4e8d33a4729e2b
 progress:
-  total_phases: 5
+  total_phases: 1
   completed_phases: 0
-  total_plans: 0
+  total_plans: 3
   completed_plans: 0
   percent: 0
 ---
@@ -20,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-20)
 
 **Core value:** Users can solve complex optimization problems with composable, performant genetic algorithms — without fighting the library
-**Current focus:** Phase 90 — MSRV Raise to 1.95 (#299)
+**Current focus:** Phase 90 — MSRV Raise to 1.95
 
 ## Current Position
 
-Phase: 90 of 94 (MSRV Raise to 1.95)
-Plan: — (not yet planned)
-Status: Ready to plan
-Last activity: 2026-12-20 — Roadmap created for v3.2.0 (Phases 90-94, 20/20 requirements mapped)
+Phase: 90 (MSRV Raise to 1.95) — EXECUTING
+Plan: 1 of 3
+Status: Executing Phase 90
+Last activity: 2026-12-21 — Phase 90 execution started
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -109,8 +114,8 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-20
-Stopped at: v3.2.0 roadmap created
-Resume file: None
+Last session: 2026-12-21T12:13:38.122Z
+Stopped at: Phase 90 context gathered
+Resume file: .planning/phases/90-msrv-raise-to-1-95/90-CONTEXT.md
 
 Next: `/gsd-plan-phase 90`
