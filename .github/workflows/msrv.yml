@@ -1,0 +1,51 @@
+name: MSRV
+
+on:
+  pull_request:
+    branches: [main, "milestone/**"]
+
+jobs:
+  msrv:
+    name: cargo check + test (MSRV toolchain)
+    runs-on: ubuntu-latest
+    env:
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: "true"
+      CARGO_TERM_COLOR: always
+      CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: Install MSRV toolchain with wasm32 target
+        uses: dtolnay/rust-toolchain@1.95
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Check toolchain matches Cargo.toml rust-version
+        run: |
+          declared=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          actual=$(rustc --version)
+          echo "$actual"
+          case "$actual" in
+            "rustc ${declared}."*|"rustc ${declared} "*) ;;
+            *)
+              echo "::error::Installed toolchain ($actual) does not match Cargo.toml rust-version ($declared)"
+              exit 1
+              ;;
+          esac
+
+      - name: Cache cargo registry and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: msrv
+
+      - name: cargo check (default features)
+        run: cargo check
+
+      - name: cargo test (default features)
+        run: cargo test
