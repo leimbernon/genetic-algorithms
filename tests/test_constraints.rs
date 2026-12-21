@@ -662,14 +662,14 @@ mod feasibility_rules {
         worst_feasible.zip(best_infeasible)
     }
 
-    /// Runs 10 generations with half the population infeasible and a better raw
+    /// Runs 10 generations with three quarters of the population infeasible and a better raw
     /// objective in the infeasible region, and checks every generation.
     pub(super) fn check_every_generation(
         problem_solving: ProblemSolving,
         fitness: fn(&[Gene]) -> f64,
     ) {
         let mut ga = builder(problem_solving, 10, fitness)
-            .with_initialization_fn(cycling(vec![0.5, 5.0]))
+            .with_initialization_fn(cycling(vec![0.5, 5.0, 5.0, 5.0]))
             .with_constraint_handling(ConstraintHandling::FeasibilityRules)
             .build()
             .expect("build");

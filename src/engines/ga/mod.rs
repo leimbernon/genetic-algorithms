@@ -136,6 +136,7 @@ pub(crate) mod adaptive;
 pub(crate) mod aos;
 pub(crate) mod batch;
 pub(crate) mod cache;
+pub(crate) mod constraint_handling;
 pub(crate) mod extension;
 pub(crate) mod generation;
 pub(crate) mod lifecycle;
@@ -386,11 +387,6 @@ where
     /// Current penalty coefficient (used by adaptive penalty).
     penalty_coefficient: f64,
 
-    /// Generation counter for adaptive penalty tracking.
-    /// Tracks how many generations the best individual has been feasible (positive)
-    /// or infeasible (negative) within the current window.
-    adaptive_penalty_counter: isize,
-
     /// Optional Hall of Fame / solution archive. When `None` (default), no
     /// archive is maintained and there is zero overhead.
     hall_of_fame: Option<HallOfFame<U>>,
@@ -463,7 +459,6 @@ where
             constraint_handling: None,
             repair_operator: None,
             penalty_coefficient: 0.0,
-            adaptive_penalty_counter: 0,
             hall_of_fame: None,
             seeds: None,
             checkpoint_path: None,
@@ -1469,16 +1464,8 @@ where
         let initial_population_size = self.population.size();
         let mut age = 0usize;
 
-        //Calculation of the fitness and the best chromosome
-        self.population.fitness_calculation(
-            self.configuration.number_of_threads,
-            self.configuration.limit_configuration.problem_solving,
-        );
-
-        // Apply constraint processing to initial population if configured
-        if self.constraint_fns.is_some() {
-            self.process_constraints_population(0)?;
-        }
+        //Calculation of the fitness and the best chromosome, and constraint scoring
+        self.score_initial_population(checkpoint_generation.is_some())?;
 
         // Starting counting the generations for the callback
         let mut generation_callback_count = 0usize;
@@ -1673,21 +1660,7 @@ where
             }
 
             // Apply constraint penalty to offspring if configured
-            if let Some(ref constraint_fns) = self.constraint_fns {
-                for c in offspring_buf.iter_mut() {
-                    let dna = c.dna();
-                    let total_viol: f64 = constraint_fns.iter().map(|f| f(dna)).sum();
-                    let penalized = crate::constraints::penalize(
-                        c.fitness(),
-                        total_viol,
-                        &self.penalty_strategy,
-                        age,
-                        self.penalty_coefficient,
-                        self.configuration.limit_configuration.problem_solving,
-                    );
-                    c.set_fitness(penalized);
-                }
-            }
+            self.penalise(&mut offspring_buf, age);
 
             //3a- Apply local search refinement to selected offspring before merge (Phase 45)
             // Only call local_search_step when LS is configured; otherwise skip entirely
@@ -1699,7 +1672,7 @@ where
             };
 
             //3- Insert the children in the population
-            self.population.add_chromosomes(&mut offspring_buf);
+            self.merge_offspring(&mut offspring_buf);
 
             //3b- Hall of Fame update: evaluate all population chromosomes for archive entry
             if let Some(ref mut hof) = self.hall_of_fame {
@@ -1826,48 +1799,7 @@ where
             }
 
             //5- Sets the best chromosome (scan fitness_values, no second chromosome traversal)
-            {
-                let ps = self.configuration.limit_configuration.problem_solving;
-                if !fitness_values.is_empty() {
-                    let best_idx =
-                        fitness_values
-                            .iter()
-                            .enumerate()
-                            .fold(0usize, |best, (i, &f)| {
-                                let best_f = fitness_values[best];
-                                let is_better = match ps {
-                                    ProblemSolving::Maximization | ProblemSolving::FixedFitness => {
-                                        f > best_f
-                                    }
-                                    ProblemSolving::Minimization => f < best_f,
-                                };
-                                if is_better {
-                                    i
-                                } else {
-                                    best
-                                }
-                            });
-
-                    if !self.population.best_chromosome_is_set {
-                        self.population.best_chromosome =
-                            self.population.chromosomes[best_idx].clone();
-                        self.population.best_chromosome_is_set = true;
-                    } else {
-                        let candidate = fitness_values[best_idx];
-                        let current = self.population.best_chromosome.fitness();
-                        let better = match ps {
-                            ProblemSolving::Maximization | ProblemSolving::FixedFitness => {
-                                candidate > current
-                            }
-                            ProblemSolving::Minimization => candidate < current,
-                        };
-                        if better {
-                            self.population.best_chromosome =
-                                self.population.chromosomes[best_idx].clone();
-                        }
-                    }
-                }
-            }
+            let _best_replaced = self.update_best(&fitness_values);
 
             // Collect per-generation statistics
             let mut gen_stats =
@@ -2205,173 +2137,6 @@ where
     pub fn hall_of_fame(&self) -> Option<&HallOfFame<U>> {
         self.hall_of_fame.as_ref()
     }
-
-    // ---------------------------------------------------------------------------
-    // Constraint handling helpers
-    // ---------------------------------------------------------------------------
-
-    /// Applies constraint violation penalty to the entire population.
-    ///
-    /// Called after initial fitness calculation and after offspring are added to
-    /// the population each generation. Modifies fitness values in-place according
-    /// to the configured penalty strategy or feasibility rules.
-    fn process_constraints_population(&mut self, generation: usize) -> Result<(), GaError> {
-        let constraint_fns = match self.constraint_fns {
-            Some(ref fns) => fns,
-            None => return Ok(()),
-        };
-
-        // Compute constraint violations for all chromosomes
-        let violations: Vec<f64> = self
-            .population
-            .chromosomes
-            .iter()
-            .map(|c| {
-                let dna = c.dna();
-                constraint_fns.iter().map(|f| f(dna)).sum()
-            })
-            .collect();
-
-        // Apply feasibility rules or penalty strategy
-        match self.constraint_handling {
-            Some(ConstraintHandling::FeasibilityRules) => {
-                self.apply_feasibility_rules(&violations);
-            }
-            None => {
-                self.apply_penalty_to_chromosomes(&violations, generation);
-            }
-        }
-
-        Ok(())
-    }
-
-    /// Applies feasibility rules to modify fitness values so that feasible
-    /// individuals always compare better than infeasible ones, and infeasible
-    /// individuals are ordered by total violation.
-    fn apply_feasibility_rules(&mut self, violations: &[f64]) {
-        let (feasible_count, worst_feasible) = {
-            let mut wf = f64::NEG_INFINITY;
-            let mut bf = f64::INFINITY;
-            let mut count = 0usize;
-            for (c, &v) in self.population.chromosomes.iter().zip(violations.iter()) {
-                if v <= 0.0 {
-                    count += 1;
-                    let f = c.fitness();
-                    if f > wf {
-                        wf = f;
-                    }
-                    if f < bf {
-                        bf = f;
-                    }
-                }
-            }
-            (count, wf)
-        };
-
-        let is_maximization = matches!(
-            self.configuration.limit_configuration.problem_solving,
-            ProblemSolving::Maximization
-        );
-
-        for (c, &v) in self
-            .population
-            .chromosomes
-            .iter_mut()
-            .zip(violations.iter())
-        {
-            if v > 0.0 {
-                // Infeasible — encode violation so that:
-                // - All feasible beat all infeasible
-                // - Within infeasible, lower violation is better
-                if feasible_count > 0 {
-                    if is_maximization {
-                        // For maximization: feasible values are higher, so infeasible
-                        // get fitness = worst_feasible - violation (lower = worse)
-                        c.set_fitness(worst_feasible - v);
-                    } else {
-                        // For minimization: feasible values are lower, so infeasible
-                        // get fitness = worst_feasible + violation (higher = worse)
-                        c.set_fitness(worst_feasible + v);
-                    }
-                } else {
-                    // No feasible solutions — sort by violation only
-                    if is_maximization {
-                        c.set_fitness(-v);
-                    } else {
-                        c.set_fitness(v);
-                    }
-                }
-            }
-        }
-    }
-
-    /// Applies the configured penalty strategy to all chromosomes.
-    fn apply_penalty_to_chromosomes(&mut self, violations: &[f64], generation: usize) {
-        // The coefficient used for this call is the one in force before the window update.
-        let mut coeff = self.penalty_coefficient;
-        if let PenaltyStrategy::Adaptive {
-            initial_coefficient,
-            window_size,
-        } = self.penalty_strategy
-        {
-            // Bootstrap: on first call self.penalty_coefficient is 0.0 (never assigned).
-            // Assign initial_coefficient so that multiplicative window updates are
-            // non-trivial and the adaptive mechanism actually functions.
-            if self.penalty_coefficient == 0.0 {
-                self.penalty_coefficient = initial_coefficient;
-            }
-            coeff = self.penalty_coefficient;
-            // Track feasibility of best individual for adaptive adjustment
-            if generation > 0 && generation.is_multiple_of(window_size) {
-                let best_violation = violations
-                    .iter()
-                    .zip(self.population.chromosomes.iter())
-                    .find(|(_, c)| {
-                        c.fitness()
-                            == self
-                                .population
-                                .chromosomes
-                                .iter()
-                                .map(|x| x.fitness())
-                                .fold(f64::NEG_INFINITY, |a, b| a.max(b))
-                    })
-                    .map(|(v, _)| *v)
-                    .unwrap_or(0.0);
-                self.adaptive_penalty_counter = if best_violation <= 0.0 {
-                    self.adaptive_penalty_counter + 1
-                } else {
-                    self.adaptive_penalty_counter - 1
-                };
-                if self.adaptive_penalty_counter > 0 {
-                    // Best has been feasible — increase penalty pressure
-                    let new_coeff = self.penalty_coefficient * 1.1;
-                    self.penalty_coefficient = new_coeff;
-                } else if self.adaptive_penalty_counter < 0 {
-                    // Best has been infeasible — decrease penalty pressure
-                    let new_coeff = (self.penalty_coefficient / 1.1).max(0.001);
-                    self.penalty_coefficient = new_coeff;
-                }
-            }
-        }
-
-        let problem_solving = self.configuration.limit_configuration.problem_solving;
-        for (c, &v) in self
-            .population
-            .chromosomes
-            .iter_mut()
-            .zip(violations.iter())
-        {
-            let penalized = crate::constraints::penalize(
-                c.fitness(),
-                v,
-                &self.penalty_strategy,
-                generation,
-                coeff,
-                problem_solving,
-            );
-            c.set_fitness(penalized);
-        }
-    }
 }
 
 impl<U> Strategy<U> for Ga<U>
@@ -2601,16 +2366,8 @@ where
         let initial_population_size = self.population.size();
         let mut age = 0usize;
 
-        //Calculation of the fitness and the best chromosome
-        self.population.fitness_calculation(
-            self.configuration.number_of_threads,
-            self.configuration.limit_configuration.problem_solving,
-        );
-
-        // Apply constraint processing to initial population if configured
-        if self.constraint_fns.is_some() {
-            self.process_constraints_population(0)?;
-        }
+        //Calculation of the fitness and the best chromosome, and constraint scoring
+        self.score_initial_population(checkpoint_generation.is_some())?;
 
         // Starting counting the generations for the callback
         let mut generation_callback_count = 0usize;
@@ -2800,21 +2557,7 @@ where
             }
 
             // Apply constraint penalty to offspring if configured
-            if let Some(ref constraint_fns) = self.constraint_fns {
-                for c in offspring_buf.iter_mut() {
-                    let dna = c.dna();
-                    let total_viol: f64 = constraint_fns.iter().map(|f| f(dna)).sum();
-                    let penalized = crate::constraints::penalize(
-                        c.fitness(),
-                        total_viol,
-                        &self.penalty_strategy,
-                        age,
-                        self.penalty_coefficient,
-                        self.configuration.limit_configuration.problem_solving,
-                    );
-                    c.set_fitness(penalized);
-                }
-            }
+            self.penalise(&mut offspring_buf, age);
 
             //3a- Apply local search refinement to selected offspring before merge (Phase 45)
             // Only call local_search_step when LS is configured; otherwise skip entirely
@@ -2826,7 +2569,7 @@ where
             };
 
             //3- Insert the children in the population
-            self.population.add_chromosomes(&mut offspring_buf);
+            self.merge_offspring(&mut offspring_buf);
 
             //3b- Hall of Fame update: evaluate all population chromosomes for archive entry
             if let Some(ref mut hof) = self.hall_of_fame {
@@ -2953,48 +2696,7 @@ where
             }
 
             //5- Sets the best chromosome (scan fitness_values, no second chromosome traversal)
-            {
-                let ps = self.configuration.limit_configuration.problem_solving;
-                if !fitness_values.is_empty() {
-                    let best_idx =
-                        fitness_values
-                            .iter()
-                            .enumerate()
-                            .fold(0usize, |best, (i, &f)| {
-                                let best_f = fitness_values[best];
-                                let is_better = match ps {
-                                    ProblemSolving::Maximization | ProblemSolving::FixedFitness => {
-                                        f > best_f
-                                    }
-                                    ProblemSolving::Minimization => f < best_f,
-                                };
-                                if is_better {
-                                    i
-                                } else {
-                                    best
-                                }
-                            });
-
-                    if !self.population.best_chromosome_is_set {
-                        self.population.best_chromosome =
-                            self.population.chromosomes[best_idx].clone();
-                        self.population.best_chromosome_is_set = true;
-                    } else {
-                        let candidate = fitness_values[best_idx];
-                        let current = self.population.best_chromosome.fitness();
-                        let better = match ps {
-                            ProblemSolving::Maximization | ProblemSolving::FixedFitness => {
-                                candidate > current
-                            }
-                            ProblemSolving::Minimization => candidate < current,
-                        };
-                        if better {
-                            self.population.best_chromosome =
-                                self.population.chromosomes[best_idx].clone();
-                        }
-                    }
-                }
-            }
+            let _best_replaced = self.update_best(&fitness_values);
 
             // Collect per-generation statistics
             let mut gen_stats =
