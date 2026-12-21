@@ -452,10 +452,12 @@ where
 
     /// Evaluates a loaded or reused population again, with the stored best appended last.
     ///
-    /// Chromosomes skip their fitness function when serialised, so the
-    /// engine's own function (or the batch evaluator) is installed, never the
-    /// default one, which returns 0.0. Does nothing to the fitness when neither
-    /// exists: the population then keeps whatever it holds.
+    /// Chromosomes skip their fitness function when serialised, so the engine's
+    /// own function (or the batch evaluator) is used when there is one. Without
+    /// either, `calculate_fitness` runs as it is, exactly as it does for
+    /// offspring: chromosomes that compute their own fitness go back to their raw
+    /// value. A built-in chromosome loaded from a checkpoint has no function of
+    /// its own then and gets 0.0, like its offspring.
     fn reevaluate_loaded_population(
         &mut self,
         had_best: bool,
@@ -476,10 +478,11 @@ where
                 }
                 return Err(e);
             }
-        } else if let Some(fitness_fn) = self.fitness_fn.as_ref().map(Arc::clone) {
+        } else {
             for c in self.population.chromosomes.iter_mut() {
-                let ff = Arc::clone(&fitness_fn);
-                c.set_fitness_fn(move |genes| ff(genes));
+                if let Some(ff) = self.fitness_fn.as_ref().map(Arc::clone) {
+                    c.set_fitness_fn(move |genes| ff(genes));
+                }
                 c.set_fitness(f64::NAN);
             }
             // Evaluates exactly the NaN fitness set above.

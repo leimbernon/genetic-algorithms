@@ -536,6 +536,99 @@ mod lexicase_feasibility_rules {
     }
 }
 
+/// Chromosomes that compute their own fitness, in an engine without `with_fitness_fn`.
+mod self_evaluating {
+    use super::build_ga;
+    use crate::structures::{Gene, MultiCaseChromosome};
+    use genetic_algorithms::{
+        configuration::ProblemSolving,
+        constraints::PenaltyStrategy,
+        ga::Ga,
+        operations::Selection,
+        population::Population,
+        traits::{ChromosomeT, ConfigurationT, LinearChromosome, StoppingConfig},
+    };
+
+    fn id_sum(dna: &[Gene]) -> f64 {
+        dna.iter().map(|g| f64::from(g.id)).sum()
+    }
+
+    /// Every DNA of these tests is infeasible.
+    fn above_6(dna: &[Gene]) -> f64 {
+        (id_sum(dna) - 6.0).max(0.0)
+    }
+
+    /// Everyone, the stored best included, carries exactly one Static penalty of 10.
+    fn assert_one_penalty(population: &Population<MultiCaseChromosome>, context: &str) {
+        for c in population
+            .chromosomes
+            .iter()
+            .chain(std::iter::once(&population.best_chromosome))
+        {
+            assert!(above_6(c.dna()) > 0.0);
+            assert_eq!(
+                c.fitness(),
+                id_sum(c.dna()) / c.dna().len() as f64 - 10.0 * above_6(c.dna()),
+                "{context}: not exactly one penalty"
+            );
+        }
+    }
+
+    fn penalised(selection: Selection, generations: usize) -> Ga<MultiCaseChromosome> {
+        let mut ga = build_ga(selection)
+            .with_max_generations(generations)
+            .with_problem_solving(ProblemSolving::Maximization)
+            .with_constraint_fns(vec![above_6])
+            .with_penalty_strategy(PenaltyStrategy::Static { coefficient: 10.0 });
+        ga.fitness_fn = None;
+        let individuals = (0..20)
+            .map(|i| {
+                let mut c = MultiCaseChromosome::new();
+                c.set_dna(vec![Gene { id: 3 + i % 4 }; 4].into());
+                c.calculate_fitness();
+                c
+            })
+            .collect();
+        ga.population = Population::new(individuals);
+        ga.build().expect("build")
+    }
+
+    #[test]
+    fn self_evaluating_second_run_penalises_once() {
+        // Runs of 0 generations show the starting prices themselves.
+        let (mut ga, mut lexicase) = (
+            penalised(Selection::Tournament, 2),
+            penalised(Selection::Lexicase, 2),
+        );
+        for generations in [2, 0, 0, 2] {
+            ga = ga.with_max_generations(generations);
+            assert_one_penalty(ga.run().expect("run"), "standard");
+            lexicase = lexicase.with_max_generations(generations);
+            assert_one_penalty(lexicase.run_lexicase().expect("run"), "lexicase");
+        }
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn self_evaluating_resume_penalises_once() {
+        use genetic_algorithms::checkpoint::{save_checkpoint, Checkpoint};
+
+        let mut first = penalised(Selection::Tournament, 2);
+        first.run().expect("run");
+        let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join("phase91_self_evaluating_resume.json");
+        let checkpoint = Checkpoint {
+            population: first.population.clone(),
+            configuration: first.configuration.clone(),
+            generation: 2,
+            stats: first.stats().to_vec(),
+        };
+        save_checkpoint(&checkpoint, &path).expect("save the checkpoint");
+        let mut ga = penalised(Selection::Tournament, 0).with_checkpoint(path);
+        assert_one_penalty(ga.run().expect("resume"), "resume");
+    }
+}
+
 /// The Adaptive penalty coefficient in the lexicase loop (Phase 91, plan 02, #297).
 mod lexicase_adaptive_penalty {
     use super::build_ga;

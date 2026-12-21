@@ -183,6 +183,8 @@ This makes it safe to:
 
 The same happens when `run()` is called again on the same `Ga`.
 
+Without `with_fitness_fn` and without a batch evaluator, the engine calls `calculate_fitness()` on each individual, which works for chromosome types that compute their own fitness. A built-in chromosome type needs `with_fitness_fn` on a resume, because a checkpoint cannot store the function: without it the loaded individuals evaluate to 0.0, like their offspring.
+
 - The Adaptive coefficient starts again at `initial_coefficient` on a resume. On a second `run()` it keeps the value reached in the first one. Its window starts anew in both cases.
 - The Dynamic penalty counts generations from the start of each run, so the loaded individuals are priced as in generation 1.
 - A gain learned by Baldwinian local search is lost for the loaded individuals, because their fitness is calculated again.
