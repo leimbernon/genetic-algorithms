@@ -742,4 +742,67 @@ mod feasibility_rules {
     fn feasible_outranks_infeasible_every_generation_min() {
         check_every_generation(ProblemSolving::Minimization, neg_sphere);
     }
+
+    fn constant_two(_dna: &[Gene]) -> f64 {
+        2.0
+    }
+
+    fn constant_tiny(_dna: &[Gene]) -> f64 {
+        1e-12
+    }
+
+    #[test]
+    fn rules_infeasible_cannot_reach_the_target() {
+        // Maximization: every individual is infeasible, and its rule fitness (-2.0)
+        // is above the target.
+        let mut ga = builder(ProblemSolving::Maximization, 5, sphere)
+            .with_constraint_fns(vec![constant_two])
+            .with_fitness_target(-10.0)
+            .with_constraint_handling(ConstraintHandling::FeasibilityRules)
+            .build()
+            .expect("build");
+        ga.run().expect("run");
+        assert_eq!(
+            ga.termination_cause,
+            TerminationCause::GenerationLimitReached,
+            "an infeasible individual stopped the Maximization run"
+        );
+
+        // Minimization: the rule fitness (1e-12) is within the 1e-9 stop band.
+        let mut ga = builder(ProblemSolving::Minimization, 5, sphere)
+            .with_constraint_fns(vec![constant_tiny])
+            .with_constraint_handling(ConstraintHandling::FeasibilityRules)
+            .build()
+            .expect("build");
+        ga.run().expect("run");
+        assert_eq!(
+            ga.termination_cause,
+            TerminationCause::GenerationLimitReached,
+            "an infeasible individual stopped the Minimization run"
+        );
+    }
+
+    #[test]
+    fn target_without_rules_still_stops_the_run() {
+        let mut ga = builder(ProblemSolving::Maximization, 5, sphere)
+            .with_constraint_fns(vec![constant_two])
+            .with_fitness_target(-10.0)
+            .build()
+            .expect("build");
+        ga.run().expect("run");
+        assert_eq!(ga.termination_cause, TerminationCause::FitnessTargetReached);
+    }
+
+    #[test]
+    fn rules_feasible_individual_reaches_the_target() {
+        // Feasible genes 0.5 score 1.25 >= 1.0; the infeasible ones rank below it.
+        let mut ga = builder(ProblemSolving::Maximization, 5, sphere)
+            .with_initialization_fn(cycling(vec![0.5, 5.0]))
+            .with_fitness_target(1.0)
+            .with_constraint_handling(ConstraintHandling::FeasibilityRules)
+            .build()
+            .expect("build");
+        ga.run().expect("run");
+        assert_eq!(ga.termination_cause, TerminationCause::FitnessTargetReached);
+    }
 }

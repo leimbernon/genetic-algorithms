@@ -24,6 +24,15 @@ where
             && self.constraint_handling == Some(ConstraintHandling::FeasibilityRules)
     }
 
+    /// True when the fitness of the stored best can stop being comparable from
+    /// one generation to the next: constraint functions are set and either the
+    /// feasibility rules are on or the penalty strategy is Adaptive.
+    pub(crate) fn best_is_repriced(&self) -> bool {
+        self.constraint_fns.is_some()
+            && (self.rules_active()
+                || matches!(self.penalty_strategy, PenaltyStrategy::Adaptive { .. }))
+    }
+
     /// Violation the feasibility rules see: `0.0` unless the rules are active.
     ///
     /// With the rules active it is the total violation clamped at `0.0` from

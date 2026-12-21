@@ -270,3 +270,140 @@ fn test_lexicase_local_search_sees_penalised_fitness() {
         .expect("the operator saw a different fitness than the stored one");
     assert!(operator.calls.load(Ordering::SeqCst) > 0);
 }
+
+/// Feasibility rules in the lexicase loop (Phase 91, plan 01, #297).
+mod lexicase_feasibility_rules {
+    use super::build_ga;
+    use crate::structures::{Gene, MultiCaseChromosome};
+    use genetic_algorithms::{
+        configuration::ProblemSolving,
+        constraints::ConstraintHandling,
+        ga::TerminationCause,
+        operations::Selection,
+        population::Population,
+        stats::GenerationStats,
+        traits::{ChromosomeT, ConfigurationT, LinearChromosome, SelectionConfig},
+    };
+    use std::ops::ControlFlow;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+
+    fn id_sum(dna: &[Gene]) -> f64 {
+        dna.iter().map(|g| f64::from(g.id)).sum()
+    }
+
+    /// Feasible when the ids add up to at most 14.
+    fn above_14(dna: &[Gene]) -> f64 {
+        (id_sum(dna) - 14.0).max(0.0)
+    }
+
+    /// Feasible when the ids add up to at least 20.
+    fn below_20(dna: &[Gene]) -> f64 {
+        (20.0 - id_sum(dna)).max(0.0)
+    }
+
+    /// Hands out the individuals in turn: one `feasible_id` chromosome for every
+    /// three `infeasible_id` ones.
+    fn init_with(
+        feasible_id: i32,
+        infeasible_id: i32,
+    ) -> impl Fn(usize, Option<&[Gene]>) -> Vec<Gene> + Send + Sync + 'static {
+        let next = AtomicUsize::new(0);
+        move |len, _alleles| {
+            let id = if next.fetch_add(1, Ordering::SeqCst) % 4 == 0 {
+                feasible_id
+            } else {
+                infeasible_id
+            };
+            vec![Gene { id }; len]
+        }
+    }
+
+    fn check_every_generation(
+        problem_solving: ProblemSolving,
+        constraint: fn(&[Gene]) -> f64,
+        feasible_id: i32,
+        infeasible_id: i32,
+    ) {
+        // Few couples: the parents are not all replaced, so both kinds survive a while.
+        let mut ga = build_ga(Selection::Lexicase)
+            .with_number_of_couples(2)
+            .with_problem_solving(problem_solving)
+            .with_initialization_fn(init_with(feasible_id, infeasible_id))
+            .with_constraint_fns(vec![constraint])
+            .with_constraint_handling(ConstraintHandling::FeasibilityRules)
+            .build()
+            .expect("build");
+
+        let mixed = AtomicUsize::new(0);
+        let failure: Mutex<Option<String>> = Mutex::new(None);
+        let callback = |generation: &usize,
+                        population: &Population<MultiCaseChromosome>,
+                        _stats: &GenerationStats,
+                        _cause: &TerminationCause| {
+            let mut worst_feasible: Option<f64> = None;
+            let mut best_infeasible: Option<f64> = None;
+            for c in &population.chromosomes {
+                let f = c.fitness();
+                if constraint(c.dna()) > 0.0 {
+                    best_infeasible = Some(match best_infeasible {
+                        Some(b) if ranks_below(problem_solving, f, b) => b,
+                        _ => f,
+                    });
+                } else {
+                    worst_feasible = Some(match worst_feasible {
+                        Some(w) if ranks_below(problem_solving, f, w) => f,
+                        Some(w) => w,
+                        None => f,
+                    });
+                }
+            }
+            if let (Some(w), Some(b)) = (worst_feasible, best_infeasible) {
+                mixed.fetch_add(1, Ordering::SeqCst);
+                if !ranks_below(problem_solving, b, w) {
+                    failure.lock().unwrap().get_or_insert(format!(
+                        "generation {generation}: worst feasible {w}, best infeasible {b}"
+                    ));
+                }
+            }
+            ControlFlow::Continue(())
+        };
+        let best = ga
+            .run_lexicase_with_callback(Some(callback), 1)
+            .expect("run")
+            .best_chromosome
+            .clone();
+
+        assert_eq!(
+            *failure.lock().unwrap(),
+            None,
+            "{problem_solving:?}: an infeasible individual outranks a feasible one"
+        );
+        assert!(
+            mixed.load(Ordering::SeqCst) >= 1,
+            "{problem_solving:?}: no generation held both kinds"
+        );
+        assert_eq!(
+            constraint(best.dna()),
+            0.0,
+            "{problem_solving:?}: the final best is infeasible"
+        );
+    }
+
+    fn ranks_below(problem_solving: ProblemSolving, worse: f64, better: f64) -> bool {
+        match problem_solving {
+            ProblemSolving::Maximization => worse < better,
+            _ => worse > better,
+        }
+    }
+
+    #[test]
+    fn lexicase_feasibility_every_generation_max() {
+        check_every_generation(ProblemSolving::Maximization, above_14, 1, 8);
+    }
+
+    #[test]
+    fn lexicase_feasibility_every_generation_min() {
+        check_every_generation(ProblemSolving::Minimization, below_20, 8, 1);
+    }
+}

@@ -1133,6 +1133,16 @@ where
     /// in selection, survivor, and elite operations is modified according
     /// to the chosen method (e.g., Deb's feasibility rules).
     ///
+    /// With `ConstraintHandling::FeasibilityRules` the rules are applied to the
+    /// whole population (parents and offspring) in every generation, before
+    /// elitism and survivor selection. Feasible individuals keep their fitness.
+    /// An infeasible individual gets a fitness computed from the worst feasible
+    /// one and its own violation, so the fitness reported for an infeasible
+    /// individual is not its objective value. A feasible individual always
+    /// replaces an infeasible best, and with the rules on only a feasible
+    /// individual can reach the fitness target. When a penalty strategy is also
+    /// set, the rules take precedence.
+    ///
     /// Feasibility rules do not influence local search: the fitness function an
     /// operator receives is penalised only by the penalty strategy.
     pub fn with_constraint_handling(mut self, handling: ConstraintHandling) -> Self {
@@ -1799,7 +1809,7 @@ where
             }
 
             //5- Sets the best chromosome (scan fitness_values, no second chromosome traversal)
-            let _best_replaced = self.update_best(&fitness_values);
+            let best_replaced = self.update_best(&fitness_values);
 
             // Collect per-generation statistics
             let mut gen_stats =
@@ -2017,6 +2027,7 @@ where
             if stopping::limit_reached(
                 self.configuration.limit_configuration,
                 &self.population.chromosomes,
+                |c| self.rule_violation(c) == 0.0,
             ) {
                 self.termination_cause = TerminationCause::FitnessTargetReached;
                 if let Some(func) = &callback {
@@ -2033,11 +2044,21 @@ where
             //7- Compound stopping criteria
             // Stagnation check
             let current_best = self.population.best_chromosome.fitness();
-            let improved = match self.configuration.limit_configuration.problem_solving {
-                ProblemSolving::Maximization => current_best > best_fitness_so_far,
-                ProblemSolving::Minimization => current_best < best_fitness_so_far,
-                _ => (current_best - best_fitness_so_far).abs() > f64::EPSILON,
+            // Rules or an Adaptive coefficient can re-price the stored best, so its
+            // number is not comparable across generations: use the replaced-best result.
+            let repriced = self.best_is_repriced();
+            let improved = if repriced {
+                best_replaced
+            } else {
+                match self.configuration.limit_configuration.problem_solving {
+                    ProblemSolving::Maximization => current_best > best_fitness_so_far,
+                    ProblemSolving::Minimization => current_best < best_fitness_so_far,
+                    _ => (current_best - best_fitness_so_far).abs() > f64::EPSILON,
+                }
             };
+            if repriced {
+                best_fitness_so_far = current_best;
+            }
             if improved {
                 best_fitness_so_far = current_best;
                 stagnation_count = 0;
@@ -2696,7 +2717,7 @@ where
             }
 
             //5- Sets the best chromosome (scan fitness_values, no second chromosome traversal)
-            let _best_replaced = self.update_best(&fitness_values);
+            let best_replaced = self.update_best(&fitness_values);
 
             // Collect per-generation statistics
             let mut gen_stats =
@@ -2914,6 +2935,7 @@ where
             if stopping::limit_reached(
                 self.configuration.limit_configuration,
                 &self.population.chromosomes,
+                |c| self.rule_violation(c) == 0.0,
             ) {
                 self.termination_cause = TerminationCause::FitnessTargetReached;
                 if let Some(func) = &callback {
@@ -2930,11 +2952,21 @@ where
             //7- Compound stopping criteria
             // Stagnation check
             let current_best = self.population.best_chromosome.fitness();
-            let improved = match self.configuration.limit_configuration.problem_solving {
-                ProblemSolving::Maximization => current_best > best_fitness_so_far,
-                ProblemSolving::Minimization => current_best < best_fitness_so_far,
-                _ => (current_best - best_fitness_so_far).abs() > f64::EPSILON,
+            // Rules or an Adaptive coefficient can re-price the stored best, so its
+            // number is not comparable across generations: use the replaced-best result.
+            let repriced = self.best_is_repriced();
+            let improved = if repriced {
+                best_replaced
+            } else {
+                match self.configuration.limit_configuration.problem_solving {
+                    ProblemSolving::Maximization => current_best > best_fitness_so_far,
+                    ProblemSolving::Minimization => current_best < best_fitness_so_far,
+                    _ => (current_best - best_fitness_so_far).abs() > f64::EPSILON,
+                }
             };
+            if repriced {
+                best_fitness_so_far = current_best;
+            }
             if improved {
                 best_fitness_so_far = current_best;
                 stagnation_count = 0;
