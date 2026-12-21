@@ -2322,7 +2322,7 @@ where
             }
             coeff = self.penalty_coefficient;
             // Track feasibility of best individual for adaptive adjustment
-            if generation > 0 && generation % window_size == 0 {
+            if generation > 0 && generation.is_multiple_of(window_size) {
                 let best_violation = violations
                     .iter()
                     .zip(self.population.chromosomes.iter())

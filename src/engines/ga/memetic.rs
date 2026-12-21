@@ -74,7 +74,7 @@ where
                 .collect()
         }
         LocalSearchApplicationStrategy::EveryNGenerations { interval } => {
-            if interval == 0 || (generation + 1) % interval == 0 {
+            if interval == 0 || (generation + 1).is_multiple_of(interval) {
                 (0..offspring.len()).collect()
             } else {
                 Vec::new()
