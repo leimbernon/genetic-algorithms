@@ -535,3 +535,173 @@ mod lexicase_feasibility_rules {
         assert!(infeasible > 0, "the test needs infeasible individuals");
     }
 }
+
+/// The Adaptive penalty coefficient in the lexicase loop (Phase 91, plan 02, #297).
+mod lexicase_adaptive_penalty {
+    use super::build_ga;
+    use crate::structures::{Gene, MultiCaseChromosome};
+    use genetic_algorithms::{
+        configuration::ProblemSolving,
+        constraints::PenaltyStrategy,
+        ga::{Ga, TerminationCause},
+        operations::{Extension, Selection},
+        population::Population,
+        stats::GenerationStats,
+        traits::{ChromosomeT, ConfigurationT, ExtensionConfig, LinearChromosome, StoppingConfig},
+    };
+    use std::ops::ControlFlow;
+    use std::sync::Mutex;
+
+    const BOTH: [ProblemSolving; 2] = [ProblemSolving::Minimization, ProblemSolving::Maximization];
+
+    /// The scalar the fixture's `calculate_fitness` stores: the mean of the gene ids.
+    fn mean_id(dna: &[Gene]) -> f64 {
+        dna.iter().map(|g| f64::from(g.id)).sum::<f64>() / dna.len() as f64
+    }
+
+    /// A violation of at least 1.0 for every DNA, so every individual is infeasible.
+    fn always_violated(dna: &[Gene]) -> f64 {
+        1.0 + dna.iter().map(|g| f64::from(g.id)).sum::<f64>() * 0.01
+    }
+
+    fn adaptive(initial: f64, window: usize) -> PenaltyStrategy {
+        PenaltyStrategy::Adaptive {
+            initial_coefficient: initial,
+            window_size: window,
+        }
+    }
+
+    /// `initial` raised once per completed window of `window` generations.
+    fn raised(initial: f64, window: usize, generation: usize) -> f64 {
+        initial * 1.1_f64.powi((generation / window) as i32)
+    }
+
+    fn implied(c: &MultiCaseChromosome, problem_solving: ProblemSolving) -> f64 {
+        let (raw, violation) = (mean_id(c.dna()), always_violated(c.dna()));
+        match problem_solving {
+            ProblemSolving::Maximization => (raw - c.fitness()) / violation,
+            _ => (c.fitness() - raw) / violation,
+        }
+    }
+
+    /// Runs the lexicase loop with a callback after every generation; `want`
+    /// maps the generation index to the coefficient everyone is priced on.
+    /// Returns the number of generations checked.
+    fn run_checked(
+        ga: &mut Ga<MultiCaseChromosome>,
+        generations: usize,
+        problem_solving: ProblemSolving,
+        want: impl Fn(usize) -> f64,
+    ) -> usize {
+        let failure: Mutex<Option<String>> = Mutex::new(None);
+        let seen = std::sync::atomic::AtomicUsize::new(0);
+        let callback = |index: &usize,
+                        population: &Population<MultiCaseChromosome>,
+                        _stats: &GenerationStats,
+                        _cause: &TerminationCause| {
+            // The call after the last generation repeats it with the generation limit as index.
+            if *index == generations {
+                return ControlFlow::Continue(());
+            }
+            seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let want = want(*index);
+            for c in population
+                .chromosomes
+                .iter()
+                .chain(std::iter::once(&population.best_chromosome))
+            {
+                let got = implied(c, problem_solving);
+                if (got - want).abs() > want.abs() * 1e-9 {
+                    failure.lock().unwrap().get_or_insert(format!(
+                        "generation {index}: priced on {got}, expected {want}"
+                    ));
+                }
+            }
+            ControlFlow::Continue(())
+        };
+        ga.run_lexicase_with_callback(Some(callback), 1)
+            .expect("run");
+        assert_eq!(*failure.lock().unwrap(), None, "{problem_solving:?}");
+        seen.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn infeasible_ga(
+        problem_solving: ProblemSolving,
+        generations: usize,
+    ) -> Ga<MultiCaseChromosome> {
+        build_ga(Selection::Lexicase)
+            .with_max_generations(generations)
+            .with_problem_solving(problem_solving)
+            .with_constraint_fns(vec![always_violated])
+    }
+
+    #[test]
+    fn lexicase_adaptive_coefficient_follows_windows() {
+        for problem_solving in BOTH {
+            let mut ga = infeasible_ga(problem_solving, 7)
+                .with_penalty_strategy(adaptive(4.0, 3))
+                .build()
+                .expect("build");
+            let seen = run_checked(&mut ga, 7, problem_solving, |index| {
+                raised(4.0, 3, index + 1)
+            });
+            assert!(seen >= 7, "{problem_solving:?}: {seen} generations");
+        }
+    }
+
+    /// The lexicase selection resets every parent to the raw mean of its case
+    /// scores; each one is priced again, so a Static penalty is on every
+    /// individual exactly once, also after an extension strategy regrew the population.
+    #[test]
+    fn lexicase_extension_scores_each_individual_once() {
+        for method in [Extension::MassGenesis, Extension::MassDegeneration] {
+            for problem_solving in BOTH {
+                let mut ga = infeasible_ga(problem_solving, 6)
+                    .with_penalty_strategy(PenaltyStrategy::Static { coefficient: 2.5 })
+                    .with_extension_method(method)
+                    .with_extension_diversity_threshold(1e9)
+                    .build()
+                    .expect("build");
+                let seen = run_checked(&mut ga, 6, problem_solving, |_| 2.5);
+                assert!(seen >= 1, "{method:?}/{problem_solving:?}");
+            }
+        }
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn lexicase_adaptive_resume() {
+        use genetic_algorithms::checkpoint::{save_checkpoint, Checkpoint};
+
+        let problem_solving = ProblemSolving::Maximization;
+        let mut first = infeasible_ga(problem_solving, 5)
+            .with_penalty_strategy(adaptive(4.0, 1))
+            .build()
+            .expect("build");
+        first.run_lexicase().expect("first run");
+        let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join("phase91_lexicase_adaptive_resume.json");
+        let checkpoint = Checkpoint {
+            population: first.population.clone(),
+            configuration: first.configuration.clone(),
+            generation: 5,
+            stats: first.stats().to_vec(),
+        };
+        save_checkpoint(&checkpoint, &path).expect("save the checkpoint");
+        // The saved prices are on about 6.44.
+        let saved = implied(&first.population.chromosomes[0], problem_solving);
+        assert!((saved - 4.0 * 1.1_f64.powi(5)).abs() < 1e-6, "{saved}");
+
+        // The resumed run starts again at 4.0 with a new window of 2; the callback
+        // receives the absolute generation index, 5 on entry.
+        let mut ga = infeasible_ga(problem_solving, 4)
+            .with_penalty_strategy(adaptive(4.0, 2))
+            .with_checkpoint(path)
+            .build()
+            .expect("build");
+        let seen = run_checked(&mut ga, 4, problem_solving, |index| {
+            raised(4.0, 2, index - 5 + 1)
+        });
+        assert!(seen >= 4, "{seen} generations");
+    }
+}

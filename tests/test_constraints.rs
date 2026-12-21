@@ -971,7 +971,7 @@ mod resume {
 
     const STATIC_2: PenaltyStrategy = PenaltyStrategy::Static { coefficient: 2.0 };
 
-    fn save(name: &str, ga: &Ga<Chrom>, generation: usize) -> PathBuf {
+    pub(super) fn save(name: &str, ga: &Ga<Chrom>, generation: usize) -> PathBuf {
         let path =
             std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("phase91_{name}.json"));
         let checkpoint = Checkpoint {
@@ -1315,18 +1315,29 @@ mod resume {
 // ---------------------------------------------------------------------------
 
 mod adaptive_penalty {
-    use super::penalty_direction::{builder, sphere, Chrom, Gene, BOTH};
+    use super::penalty_direction::{builder, excess, sphere, Chrom, Gene, BOTH};
     use super::*;
     use genetic_algorithms::ga::TerminationCause;
     use genetic_algorithms::population::Population;
     use genetic_algorithms::stats::GenerationStats;
-    use genetic_algorithms::traits::ChromosomeT;
+    use genetic_algorithms::traits::{ChromosomeT, ElitismConfig, NichingConfig};
     use std::ops::ControlFlow;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
 
     /// A violation of at least 1.0 for every DNA, so every individual is infeasible.
     pub(super) fn always_violated(dna: &[Gene]) -> f64 {
         1.0 + dna.iter().map(|g| g.value.abs()).sum::<f64>() * 0.01
+    }
+
+    /// A constant objective that never reaches the stop target.
+    fn five(_dna: &[Gene]) -> f64 {
+        5.0
+    }
+
+    /// A violation that never changes.
+    fn one(_dna: &[Gene]) -> f64 {
+        1.0
     }
 
     pub(super) fn adaptive(initial: f64, window: usize) -> PenaltyStrategy {
@@ -1336,31 +1347,47 @@ mod adaptive_penalty {
         }
     }
 
-    /// The coefficient a chromosome is priced on: the distance between its
-    /// fitness and `sphere`, divided by its violation.
-    pub(super) fn implied(c: &Chrom, problem_solving: ProblemSolving) -> f64 {
-        let (raw, violation) = (sphere(c.dna()), always_violated(c.dna()));
+    /// The coefficient a fitness is priced on, given the raw fitness and the violation.
+    fn implied_by(raw: f64, violation: f64, fitness: f64, problem_solving: ProblemSolving) -> f64 {
         match problem_solving {
-            ProblemSolving::Maximization => (raw - c.fitness()) / violation,
-            _ => (c.fitness() - raw) / violation,
+            ProblemSolving::Maximization => (raw - fitness) / violation,
+            _ => (fitness - raw) / violation,
         }
     }
 
-    /// Checks the whole population and the stored best against `want`; the
-    /// first mismatch is returned as text.
+    /// The coefficient a chromosome is priced on, for the `sphere` objective and `always_violated`.
+    pub(super) fn implied(c: &Chrom, problem_solving: ProblemSolving) -> f64 {
+        implied_by(
+            sphere(c.dna()),
+            always_violated(c.dna()),
+            c.fitness(),
+            problem_solving,
+        )
+    }
+
+    fn close(got: f64, want: f64) -> bool {
+        (got - want).abs() <= want.abs() * 1e-9
+    }
+
+    /// Checks the stored best and, unless `best_only`, the whole population
+    /// against `want`; the first mismatch is returned as text.
     pub(super) fn off_coefficient(
         population: &Population<Chrom>,
         want: f64,
         problem_solving: ProblemSolving,
+        best_only: bool,
     ) -> Option<String> {
-        population
-            .chromosomes
+        let everyone: &[Chrom] = if best_only {
+            &[]
+        } else {
+            &population.chromosomes
+        };
+        everyone
             .iter()
             .chain(std::iter::once(&population.best_chromosome))
             .find_map(|c| {
                 let got = implied(c, problem_solving);
-                ((got - want).abs() > want.abs() * 1e-9)
-                    .then(|| format!("priced on {got}, expected {want}"))
+                (!close(got, want)).then(|| format!("priced on {got}, expected {want}"))
             })
     }
 
@@ -1369,38 +1396,240 @@ mod adaptive_penalty {
         initial * 1.1_f64.powi((generation / window) as i32)
     }
 
+    /// Runs `ga` with a callback after every generation. `want` maps the
+    /// callback's generation index to the coefficient everyone is priced on.
+    /// Returns the number of callbacks.
+    pub(super) fn run_checked(
+        ga: &mut Ga<Chrom>,
+        generations: usize,
+        problem_solving: ProblemSolving,
+        best_only: bool,
+        want: impl Fn(usize) -> f64,
+    ) -> usize {
+        let failure: Mutex<Option<String>> = Mutex::new(None);
+        let seen = AtomicUsize::new(0);
+        let callback = |index: &usize,
+                        population: &Population<Chrom>,
+                        _stats: &GenerationStats,
+                        _cause: &TerminationCause| {
+            // The call after the last generation repeats it with the generation limit as index.
+            if *index == generations {
+                return ControlFlow::Continue(());
+            }
+            seen.fetch_add(1, Ordering::SeqCst);
+            if let Some(problem) =
+                off_coefficient(population, want(*index), problem_solving, best_only)
+            {
+                failure
+                    .lock()
+                    .unwrap()
+                    .get_or_insert(format!("generation {index}: {problem}"));
+            }
+            ControlFlow::Continue(())
+        };
+        ga.run_with_callback(Some(callback), 1).expect("run");
+        assert_eq!(*failure.lock().unwrap(), None, "{problem_solving:?}");
+        seen.load(Ordering::SeqCst)
+    }
+
+    fn always_infeasible(problem_solving: ProblemSolving, generations: usize) -> Ga<Chrom> {
+        builder(problem_solving, generations, sphere).with_constraint_fns(vec![always_violated])
+    }
+
     #[test]
     fn adaptive_infeasible_best_raises_the_coefficient() {
         for problem_solving in BOTH {
-            let mut ga = builder(problem_solving, 7, sphere)
-                .with_constraint_fns(vec![always_violated])
+            let mut ga = always_infeasible(problem_solving, 7)
                 .with_penalty_strategy(adaptive(4.0, 3))
+                .build()
+                .expect("build");
+            // The engine counts windows in generations, which start at 1.
+            let seen = run_checked(&mut ga, 7, problem_solving, false, |index| {
+                raised(4.0, 3, index + 1)
+            });
+            assert!(seen >= 7, "{problem_solving:?}: {seen} callbacks");
+            assert!(close(raised(4.0, 3, 7), 4.84));
+        }
+    }
+
+    #[test]
+    fn adaptive_feasible_best_lowers_the_coefficient() {
+        for problem_solving in BOTH {
+            // Half of the initial population is feasible; one couple per generation
+            // keeps the infeasible individuals around for a while.
+            let mut ga = builder(problem_solving, 8, five)
+                .with_initialization_fn(super::feasibility_rules::cycling(vec![0.5, 5.0]))
+                .with_number_of_couples(1)
+                .with_penalty_strategy(adaptive(4.0, 1))
                 .build()
                 .expect("build");
 
             let failure: Mutex<Option<String>> = Mutex::new(None);
-            let seen = Mutex::new(Vec::new());
+            let checked = AtomicUsize::new(0);
             let callback = |index: &usize,
                             population: &Population<Chrom>,
                             _stats: &GenerationStats,
                             _cause: &TerminationCause| {
-                // The engine counts windows in generations, which start at 1.
-                let want = raised(4.0, 3, index + 1);
-                seen.lock().unwrap().push(want);
-                if let Some(problem) = off_coefficient(population, want, problem_solving) {
-                    failure
-                        .lock()
-                        .unwrap()
-                        .get_or_insert(format!("generation {}: {problem}", index + 1));
+                if *index == 8 {
+                    return ControlFlow::Continue(());
+                }
+                let want = 4.0 / 1.1_f64.powi(*index as i32 + 1);
+                for c in &population.chromosomes {
+                    let violation = excess(c.dna());
+                    if violation <= 0.0 {
+                        continue;
+                    }
+                    checked.fetch_add(1, Ordering::SeqCst);
+                    let got = implied_by(5.0, violation, c.fitness(), problem_solving);
+                    if !close(got, want) {
+                        failure.lock().unwrap().get_or_insert(format!(
+                            "generation {index}: priced on {got}, expected {want}"
+                        ));
+                    }
                 }
                 ControlFlow::Continue(())
             };
             ga.run_with_callback(Some(callback), 1).expect("run");
 
             assert_eq!(*failure.lock().unwrap(), None, "{problem_solving:?}");
-            let seen = seen.lock().unwrap();
-            assert!(seen.len() >= 7, "{problem_solving:?}: callbacks {seen:?}");
-            assert!(seen.iter().any(|c| (c - 4.84).abs() < 1e-9));
+            assert!(
+                checked.load(Ordering::SeqCst) > 0,
+                "{problem_solving:?}: no infeasible individual after a change"
+            );
+        }
+    }
+
+    #[test]
+    fn adaptive_reprices_elites_and_best() {
+        for problem_solving in BOTH {
+            let mut ga = always_infeasible(problem_solving, 6)
+                .with_elitism(2)
+                .with_penalty_strategy(adaptive(4.0, 2))
+                .build()
+                .expect("build");
+            let seen = run_checked(&mut ga, 6, problem_solving, false, |index| {
+                raised(4.0, 2, index + 1)
+            });
+            assert!(seen >= 6);
+        }
+    }
+
+    static COUNTED: AtomicUsize = AtomicUsize::new(0);
+
+    fn counting(dna: &[Gene]) -> f64 {
+        COUNTED.fetch_add(1, Ordering::SeqCst);
+        sphere(dna)
+    }
+
+    #[test]
+    fn adaptive_repricing_makes_no_fitness_call() {
+        // No crossover, so no offspring: the only evaluations are the initial ones.
+        let mut ga = builder(ProblemSolving::Minimization, 6, counting)
+            .with_constraint_fns(vec![always_violated])
+            .with_crossover_probability_max(0.0)
+            .with_penalty_strategy(adaptive(4.0, 1))
+            .build()
+            .expect("build");
+        COUNTED.store(0, Ordering::SeqCst);
+        let seen = run_checked(&mut ga, 6, ProblemSolving::Minimization, false, |index| {
+            raised(4.0, 1, index + 1)
+        });
+        assert!(seen >= 6);
+        assert_eq!(
+            COUNTED.load(Ordering::SeqCst),
+            30,
+            "one call per individual"
+        );
+    }
+
+    #[test]
+    fn adaptive_repricing_is_not_progress() {
+        for problem_solving in BOTH {
+            let mut ga = builder(problem_solving, 50, five)
+                .with_constraint_fns(vec![one])
+                .with_penalty_strategy(adaptive(4.0, 1))
+                .with_stagnation_limit(4)
+                .build()
+                .expect("build");
+            ga.run().expect("run");
+            assert_eq!(
+                ga.termination_cause,
+                TerminationCause::StagnationReached,
+                "{problem_solving:?}"
+            );
+            assert_eq!(ga.stats().len(), 4, "{problem_solving:?}");
+        }
+    }
+
+    #[test]
+    fn adaptive_with_niching_stays_exact() {
+        for problem_solving in BOTH {
+            let mut ga = always_infeasible(problem_solving, 6)
+                .with_niching_enabled(true)
+                .with_niching_sigma_share(5.0)
+                .with_niching_alpha(1.0)
+                .with_penalty_strategy(adaptive(4.0, 2))
+                .build()
+                .expect("build");
+            let seen = run_checked(&mut ga, 6, problem_solving, true, |index| {
+                raised(4.0, 2, index + 1)
+            });
+            assert!(seen >= 6);
+        }
+    }
+
+    #[test]
+    fn adaptive_second_run_is_exact() {
+        for problem_solving in BOTH {
+            let mut ga = always_infeasible(problem_solving, 3)
+                .with_niching_enabled(true)
+                .with_niching_sigma_share(5.0)
+                .with_niching_alpha(1.0)
+                .with_penalty_strategy(adaptive(4.0, 1))
+                .build()
+                .expect("build");
+            ga.run().expect("first run");
+
+            // The first run raised the coefficient three times; the second continues from there.
+            ga = ga.with_max_generations(4);
+            let seen = run_checked(&mut ga, 4, problem_solving, true, |index| {
+                4.0 * 1.1_f64.powi(3 + index as i32 + 1)
+            });
+            assert!(
+                seen >= 4,
+                "{problem_solving:?}: {seen} callbacks, {:?}",
+                ga.termination_cause
+            );
+        }
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn adaptive_resume_follows_the_windows() {
+        for problem_solving in BOTH {
+            let mut first = always_infeasible(problem_solving, 5)
+                .with_penalty_strategy(adaptive(4.0, 1))
+                .build()
+                .expect("build");
+            first.run().expect("first run");
+            let path = super::resume::save(&format!("adaptive_{problem_solving:?}"), &first, 5);
+            // The saved prices are on about 6.44.
+            assert!(close(
+                implied(&first.population.chromosomes[0], problem_solving),
+                4.0 * 1.1_f64.powi(5)
+            ));
+
+            // The resumed run starts again at 4.0 with a new window of 2.
+            let mut ga = always_infeasible(problem_solving, 4)
+                .with_penalty_strategy(adaptive(4.0, 2))
+                .with_checkpoint(path)
+                .build()
+                .expect("build");
+            // The callback receives the absolute generation index, 5 on entry.
+            let seen = run_checked(&mut ga, 4, problem_solving, false, |index| {
+                raised(4.0, 2, index - 5 + 1)
+            });
+            assert!(seen >= 4);
         }
     }
 }
