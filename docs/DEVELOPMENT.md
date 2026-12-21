@@ -11,7 +11,7 @@ This guide covers setting up a local development environment, building the proje
    cd rust_genetic_algorithms
    ```
 
-2. Ensure you have Rust >= 1.81.0 installed (check with `rustc --version`). Install via [rustup](https://rustup.rs/) if needed.
+2. Ensure you have Rust >= 1.95 installed (check with `rustc --version`). Install via [rustup](https://rustup.rs/) if needed.
 
 3. Install required Clippy and rustfmt components:
    ```bash

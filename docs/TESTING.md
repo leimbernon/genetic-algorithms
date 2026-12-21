@@ -11,7 +11,7 @@ Benchmarks use [Criterion](https://github.com/bheisler/criterion.rs) (`criterion
 declared as a dev-dependency).
 
 No special setup is required before running tests beyond installing the Rust toolchain at the
-minimum supported version (`rust-version = "1.81.0"`) and running `cargo build`.
+minimum supported version (`rust-version = "1.95"`) and running `cargo build`.
 
 Some test files depend on optional feature flags:
 

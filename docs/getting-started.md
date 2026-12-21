@@ -5,14 +5,14 @@ A step-by-step guide to installing and running your first genetic algorithm with
 
 ## Prerequisites
 
-- **Rust** `>= 1.81.0` — required by the `rust-version` field in `Cargo.toml`.
+- **Rust** `>= 1.95` — required by the `rust-version` field in `Cargo.toml`.
 - **Cargo** — included with the standard Rust toolchain via [rustup](https://rustup.rs/).
 
 Install or update Rust:
 
 ```bash
 rustup update stable
-rustc --version   # should print 1.81.0 or later
+rustc --version   # should print 1.95.0 or later
 ```
 
 No other system dependencies are required. The library is pure Rust with no C FFI; the optional `visualization` feature links against system font libraries via `plotters`, but you do not need it to get started.
@@ -199,7 +199,7 @@ cargo doc --no-deps               # Local API documentation
 ## Common Setup Issues
 
 **Wrong Rust version**
-The minimum supported Rust version (MSRV) is `1.81.0`. If your build fails with syntax errors or missing trait impls, update your toolchain:
+The minimum supported Rust version (MSRV) is `1.95`. If your build fails with syntax errors or missing trait impls, update your toolchain:
 
 ```bash
 rustup update stable

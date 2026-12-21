@@ -5,7 +5,7 @@ Thank you for your interest in contributing to `genetic_algorithms`. This guide 
 
 ## Development Setup
 
-The minimum supported Rust version is `1.81.0`. Ensure your toolchain meets this requirement before contributing.
+The minimum supported Rust version is `1.95`. Ensure your toolchain meets this requirement before contributing.
 
 Clone the repository and build the project:
 

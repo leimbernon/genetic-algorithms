@@ -408,7 +408,7 @@ With the `serde` feature enabled, `GpChromosome<N>` and `Node<N>` are fully seri
 genetic_algorithms = { version = "3.0.0", features = ["serde"] }
 ```
 
-For trees with depth > ~500 (very unusual), use `serde_stacker` wrappers at the serialization call site to grow the stack dynamically:
+For trees with depth > ~500 (very unusual), use `serde_stacker` wrappers at the serialization call site to grow the stack dynamically. The `serde` feature does not pull in `serde_stacker`, so add it to your own `[dependencies]` first:
 
 ```rust
 // Serialize a very deep tree safely.
