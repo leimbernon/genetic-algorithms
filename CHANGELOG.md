@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.2.0] - Unreleased
+
+### Changed — MSRV raised to 1.95 (GitHub #299, Phase 90)
+- The minimum supported Rust version moves from 1.81.0 to 1.95 (`rust-version = "1.95"` in `Cargo.toml`). The crate edition stays 2021.
+- Users on toolchains older than 1.95 should stay on the 3.1.x series, for example by pinning `genetic_algorithms = "~3.1"`.
+- New CI workflow `.github/workflows/msrv.yml` builds and tests the crate on Rust 1.95 for every pull request to `main` and `milestone/**`, so an MSRV regression fails CI.
+- `serde_stacker` is no longer pulled in by the `serde` feature; it is now only a dev-dependency used by the test suite. The public API is unchanged. Users who serialize very deep GP trees add `serde_stacker` to their own dependencies.
+- The CI clippy job now runs on `dtolnay/rust-toolchain@stable`, and the lint findings that stable clippy reports at the new MSRV are fixed (for example `x % n == 0` became `x.is_multiple_of(n)` in four places; no public API change).
+
 ## [3.1.0] - 2026-12-15
 
 ### Added — Permutation local search (GitHub #296, #153, Phase 89)

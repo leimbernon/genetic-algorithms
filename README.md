@@ -68,13 +68,15 @@ Add to your `Cargo.toml`:
 genetic_algorithms = "3.0.0"
 ```
 
+Minimum supported Rust version: 1.95. The MSRV is only raised in minor releases and is always called out in the CHANGELOG.
+
 Optional feature flags:
 
 ```toml
 # PNG/SVG fitness and diversity charts
 genetic_algorithms = { version = "3.0.0", features = ["visualization"] }
 
-# Checkpoint serialization (serde/serde_json) — includes stack-safe GP tree serialization
+# Checkpoint serialization (serde/serde_json); for very deep GP trees add serde_stacker yourself (see docs/gp.md)
 genetic_algorithms = { version = "3.0.0", features = ["serde"] }
 
 # Standard benchmark functions (Sphere, Rastrigin, Rosenbrock, ZDT, DTLZ) and quality indicators
@@ -600,7 +602,7 @@ Run any example directly with `cargo run --example <name>`:
 
 ### Prerequisites
 
-- Rust `>= 1.81.0` (set in `Cargo.toml` `rust-version`)
+- Rust `>= 1.95` (set in `Cargo.toml` `rust-version`)
 
 ### Build
 
