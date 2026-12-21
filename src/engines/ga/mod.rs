@@ -384,8 +384,15 @@ where
     /// Optional repair operator. Applied after mutation, before fitness evaluation.
     repair_operator: Option<RepairFn<U>>,
 
-    /// Current penalty coefficient (used by adaptive penalty).
+    /// Current penalty coefficient of the Adaptive strategy. `0.0` means "not
+    /// yet initialised" or an initial coefficient of `0.0`; both price at the
+    /// strategy's initial coefficient.
     penalty_coefficient: f64,
+
+    /// Adaptive penalty window: generations with a feasible best minus
+    /// generations with an infeasible best since the last window boundary.
+    /// Reset to 0 at every boundary and at the start of every run.
+    adaptive_penalty_counter: isize,
 
     /// Optional Hall of Fame / solution archive. When `None` (default), no
     /// archive is maintained and there is zero overhead.
@@ -459,6 +466,7 @@ where
             constraint_handling: None,
             repair_operator: None,
             penalty_coefficient: 0.0,
+            adaptive_penalty_counter: 0,
             hall_of_fame: None,
             seeds: None,
             checkpoint_path: None,
@@ -1762,6 +1770,7 @@ where
                     self.configuration.limit_configuration.problem_solving,
                 );
             }
+            self.adapt_penalty(age);
             if self.configuration.adaptive_ga {
                 self.population.recalculate_aga();
             }
@@ -2505,6 +2514,17 @@ where
                 self.configuration.selection_configuration,
                 self.configuration.number_of_threads,
             )?;
+            // The selection reset these parents to the raw mean of their case scores: price them again.
+            if self.constraint_fns.is_some() {
+                let mut chromosomes = std::mem::take(&mut self.population.chromosomes);
+                for c in chromosomes
+                    .iter_mut()
+                    .filter(|c| !c.fitness_values().is_empty())
+                {
+                    self.penalise(std::slice::from_mut(c), age);
+                }
+                self.population.chromosomes = chromosomes;
+            }
             if let Some(t) = t_sel {
                 self.notify(|obs| obs.on_selection_complete(i, t.elapsed(), parents.len()));
             }
@@ -2694,6 +2714,7 @@ where
                     self.configuration.limit_configuration.problem_solving,
                 );
             }
+            self.adapt_penalty(age);
             if self.configuration.adaptive_ga {
                 self.population.recalculate_aga();
             }

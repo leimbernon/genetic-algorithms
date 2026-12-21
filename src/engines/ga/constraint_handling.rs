@@ -2,6 +2,13 @@
 
 use super::*;
 
+/// Step of the Adaptive penalty (Bean & Hadj-Alouane): the coefficient is multiplied or divided by this at a window boundary.
+const ADAPTIVE_FACTOR: f64 = 1.1;
+/// Lowest coefficient that lowering goes to, so a feasible run cannot shrink the penalty to nothing.
+const ADAPTIVE_FLOOR: f64 = 0.001;
+/// Highest coefficient that raising goes to: 1.1 per window would reach infinity on a long infeasible run and turn fitness into NaN.
+const ADAPTIVE_CEILING: f64 = 1e12;
+
 impl<U> Ga<U>
 where
     U: LinearChromosome,
@@ -156,6 +163,113 @@ where
         }
     }
 
+    /// Fitness of `c` after the Adaptive coefficient moved by `shift` (a Static strategy holding new minus old).
+    ///
+    /// Everyone shares one coefficient, so adding `shift * violation` in the
+    /// penalty direction re-prices an individual without its raw fitness and
+    /// without calling the fitness function. The fitness stays as it is when
+    /// the violation is infinite or the result is NaN.
+    fn shifted_fitness(&self, c: &U, shift: &PenaltyStrategy) -> f64 {
+        let violation = self.violation(c);
+        if !violation.is_finite() {
+            return c.fitness();
+        }
+        let problem_solving = self.configuration.limit_configuration.problem_solving;
+        let shifted =
+            crate::constraints::penalize(c.fitness(), violation, shift, 0, 0.0, problem_solving);
+        if shifted.is_nan() {
+            c.fitness()
+        } else {
+            shifted
+        }
+    }
+
+    /// Moves the Adaptive penalty coefficient at the end of a `window_size` window (D-01 to D-04).
+    ///
+    /// Every generation records whether the generation's best individual is
+    /// feasible. At a window boundary the coefficient is raised by 10 % when the
+    /// best was infeasible for the whole window and lowered by 10 % when it was
+    /// feasible for the whole window; a mixed window changes nothing. A change
+    /// re-prices every individual and the stored best by the coefficient
+    /// difference, so nobody keeps an old penalty and the fitness function is
+    /// not called. Does nothing unless the strategy is Adaptive, constraint
+    /// functions are set and the feasibility rules are off (they take precedence).
+    pub(crate) fn adapt_penalty(&mut self, age: usize) {
+        let PenaltyStrategy::Adaptive { window_size, .. } = self.penalty_strategy else {
+            return;
+        };
+        // `run()` can be called without `build()`, so a window of 0 means "never".
+        if window_size == 0 || self.constraint_fns.is_none() || self.rules_active() {
+            return;
+        }
+        let problem_solving = self.configuration.limit_configuration.problem_solving;
+        let target = self
+            .configuration
+            .limit_configuration
+            .fitness_target
+            .unwrap_or(0.0);
+
+        // The generation's best in the problem's direction (D-03); NaN is ignored.
+        let beats = |a: f64, b: f64| match problem_solving {
+            ProblemSolving::Maximization => a > b,
+            ProblemSolving::Minimization => a < b,
+            ProblemSolving::FixedFitness => (a - target).abs() < (b - target).abs(),
+        };
+        let mut best: Option<f64> = None;
+        for f in self.population.chromosomes.iter().map(|c| c.fitness()) {
+            if !f.is_nan() && best.is_none_or(|b| beats(f, b)) {
+                best = Some(f);
+            }
+        }
+        let Some(best) = best else {
+            return;
+        };
+        // A tie between a feasible and an infeasible individual counts as feasible.
+        let feasible = self
+            .population
+            .chromosomes
+            .iter()
+            .any(|c| c.fitness() == best && self.violation(c) <= 0.0);
+        self.adaptive_penalty_counter += if feasible { 1 } else { -1 };
+
+        if !age.is_multiple_of(window_size) {
+            return;
+        }
+        let seen = std::mem::take(&mut self.adaptive_penalty_counter);
+        if seen.unsigned_abs() != window_size {
+            return; // a mixed window leaves the coefficient alone (D-02)
+        }
+        let old = self.penalty_coefficient;
+        let new = if seen < 0 {
+            (old * ADAPTIVE_FACTOR)
+                .clamp(ADAPTIVE_FLOOR, ADAPTIVE_CEILING)
+                .max(old)
+        } else {
+            (old / ADAPTIVE_FACTOR).max(ADAPTIVE_FLOOR).min(old)
+        };
+        if new == old {
+            return;
+        }
+        self.penalty_coefficient = new;
+
+        let shift = PenaltyStrategy::Static {
+            coefficient: new - old,
+        };
+        let fitness: Vec<f64> = self
+            .population
+            .chromosomes
+            .iter()
+            .map(|c| self.shifted_fitness(c, &shift))
+            .collect();
+        for (c, f) in self.population.chromosomes.iter_mut().zip(fitness) {
+            c.set_fitness(f);
+        }
+        if self.population.best_chromosome_is_set {
+            let f = self.shifted_fitness(&self.population.best_chromosome, &shift);
+            self.population.best_chromosome.set_fitness(f);
+        }
+    }
+
     /// Adds the offspring to the population, then applies the feasibility rules.
     pub(crate) fn merge_offspring(&mut self, offspring: &mut Vec<U>) {
         self.population.add_chromosomes(offspring);
@@ -246,6 +360,7 @@ where
         let problem_solving = self.configuration.limit_configuration.problem_solving;
         let threads = self.configuration.number_of_threads;
         let has_constraints = self.constraint_fns.is_some();
+        self.adaptive_penalty_counter = 0;
         let prior = has_constraints && (resumed || self.population.best_chromosome_is_set);
         let had_best = prior && self.population.best_chromosome_is_set;
 
@@ -600,5 +715,211 @@ mod tests {
         assert!(ga.update_best(&[5.0, 3.0]));
         assert_eq!(ga.population.best_chromosome.fitness(), 5.0);
         assert!(!ga.update_best(&[5.0, 3.0]));
+    }
+
+    fn adaptive_ga(problem_solving: ProblemSolving, initial: f64, window: usize) -> Ga<Chrom> {
+        let mut ga =
+            ga_with(problem_solving, false).with_penalty_strategy(PenaltyStrategy::Adaptive {
+                initial_coefficient: initial,
+                window_size: window,
+            });
+        ga.penalty_coefficient = initial;
+        ga
+    }
+
+    /// Runs `adapt_penalty` for the ages `from..=to` on the current population.
+    fn adapt(ga: &mut Ga<Chrom>, from: usize, to: usize) {
+        for age in from..=to {
+            ga.adapt_penalty(age);
+        }
+    }
+
+    /// A feasible individual (first gene 0.5) and an infeasible one (violation 1.0).
+    fn feasible(fitness: f64) -> Chrom {
+        chrom(0.5, fitness)
+    }
+    fn infeasible(fitness: f64) -> Chrom {
+        chrom(2.0, fitness)
+    }
+
+    fn assert_close(got: f64, want: f64) {
+        assert!((got - want).abs() <= want.abs() * 1e-12, "{got} != {want}");
+    }
+
+    #[test]
+    fn adaptive_window_raises_lowers_or_keeps() {
+        let mut ga = adaptive_ga(ProblemSolving::Minimization, 4.0, 3);
+        ga.population = Population::new(vec![infeasible(1.0), feasible(9.0)]);
+        adapt(&mut ga, 1, 2);
+        assert_eq!(ga.penalty_coefficient, 4.0, "no change inside a window");
+        adapt(&mut ga, 3, 3);
+        assert_close(ga.penalty_coefficient, 4.4);
+
+        // feasible for the whole window lowers
+        ga.population = Population::new(vec![feasible(1.0), infeasible(9.0)]);
+        adapt(&mut ga, 4, 6);
+        assert_close(ga.penalty_coefficient, 4.0);
+
+        // a mixed window leaves it, and the next window starts from zero
+        ga.population = Population::new(vec![infeasible(1.0), feasible(9.0)]);
+        adapt(&mut ga, 7, 8);
+        ga.population = Population::new(vec![feasible(1.0), infeasible(9.0)]);
+        adapt(&mut ga, 9, 9);
+        assert_close(ga.penalty_coefficient, 4.0);
+        assert_eq!(ga.adaptive_penalty_counter, 0);
+        ga.population = Population::new(vec![infeasible(1.0), feasible(9.0)]);
+        adapt(&mut ga, 10, 12);
+        assert_close(ga.penalty_coefficient, 4.4);
+    }
+
+    #[test]
+    fn adaptive_best_follows_the_direction() {
+        // Minimising: the lowest fitness is the best, and here it is infeasible.
+        let mut ga = adaptive_ga(ProblemSolving::Minimization, 2.0, 1);
+        ga.population = Population::new(vec![feasible(100.0), infeasible(1.0)]);
+        ga.adapt_penalty(1);
+        assert_close(ga.penalty_coefficient, 2.2);
+
+        // Maximising: the highest fitness is the best, and here it is feasible.
+        let mut ga = adaptive_ga(ProblemSolving::Maximization, 2.0, 1);
+        ga.population = Population::new(vec![feasible(100.0), infeasible(1.0)]);
+        ga.adapt_penalty(1);
+        assert_close(ga.penalty_coefficient, 2.0 / 1.1);
+
+        // ... and infeasible when the two swap.
+        let mut ga = adaptive_ga(ProblemSolving::Maximization, 2.0, 1);
+        ga.population = Population::new(vec![feasible(1.0), infeasible(100.0)]);
+        ga.adapt_penalty(1);
+        assert_close(ga.penalty_coefficient, 2.2);
+    }
+
+    #[test]
+    fn adaptive_tie_counts_as_feasible_in_either_order() {
+        for population in [
+            vec![feasible(5.0), infeasible(5.0)],
+            vec![infeasible(5.0), feasible(5.0)],
+        ] {
+            for ps in [ProblemSolving::Minimization, ProblemSolving::Maximization] {
+                let mut ga = adaptive_ga(ps, 2.0, 1);
+                ga.population = Population::new(population.clone());
+                ga.adapt_penalty(1);
+                assert_close(ga.penalty_coefficient, 2.0 / 1.1);
+            }
+        }
+    }
+
+    #[test]
+    fn adaptive_window_of_one_adjusts_every_generation() {
+        let mut ga = adaptive_ga(ProblemSolving::Minimization, 1.0, 1);
+        ga.population = Population::new(vec![infeasible(1.0)]);
+        for n in 1..=3 {
+            ga.adapt_penalty(n);
+            assert_close(ga.penalty_coefficient, 1.1_f64.powi(n as i32));
+        }
+    }
+
+    #[test]
+    fn adaptive_window_of_zero_never_adjusts() {
+        let mut ga = adaptive_ga(ProblemSolving::Minimization, 1.0, 0);
+        ga.population = Population::new(vec![infeasible(1.0)]);
+        adapt(&mut ga, 1, 5);
+        assert_eq!(ga.penalty_coefficient, 1.0);
+    }
+
+    #[test]
+    fn adaptive_zero_coefficient_edges() {
+        let mut ga = adaptive_ga(ProblemSolving::Minimization, 0.0, 1);
+        ga.population = Population::new(vec![infeasible(1.0)]);
+        ga.adapt_penalty(1);
+        assert_eq!(ga.penalty_coefficient, 0.001);
+
+        let mut ga = adaptive_ga(ProblemSolving::Minimization, 0.0, 1);
+        ga.population = Population::new(vec![feasible(1.0)]);
+        ga.adapt_penalty(1);
+        assert_eq!(ga.penalty_coefficient, 0.0);
+
+        // Lowering never raises a coefficient that is already under the floor.
+        let mut ga = adaptive_ga(ProblemSolving::Minimization, 0.0005, 1);
+        ga.population = Population::new(vec![feasible(1.0)]);
+        ga.adapt_penalty(1);
+        assert_eq!(ga.penalty_coefficient, 0.0005);
+    }
+
+    #[test]
+    fn adaptive_coefficient_stops_at_the_ceiling() {
+        let mut ga = adaptive_ga(ProblemSolving::Minimization, 1e12, 1);
+        ga.population = Population::new(vec![infeasible(1.0)]);
+        adapt(&mut ga, 1, 5);
+        assert_eq!(ga.penalty_coefficient, 1e12);
+
+        // A coefficient that starts above the ceiling is not pulled down by raising.
+        let mut ga = adaptive_ga(ProblemSolving::Minimization, 1e15, 1);
+        ga.population = Population::new(vec![infeasible(1.0)]);
+        ga.adapt_penalty(1);
+        assert_eq!(ga.penalty_coefficient, 1e15);
+
+        // A long infeasible run stays finite.
+        let mut ga = adaptive_ga(ProblemSolving::Maximization, 1.0, 1);
+        ga.population = Population::new(vec![infeasible(1.0)]);
+        adapt(&mut ga, 1, 1000);
+        assert!(ga.penalty_coefficient.is_finite());
+    }
+
+    #[test]
+    fn adaptive_change_reprices_everyone_without_a_fitness_call() {
+        for (ps, sign) in [
+            (ProblemSolving::Minimization, 1.0),
+            (ProblemSolving::Maximization, -1.0),
+        ] {
+            let mut ga = adaptive_ga(ps, 4.0, 1);
+            // The best is the feasible one for Min (1.0) and Max (9.0).
+            let (best, other) = if sign > 0.0 { (1.0, 9.0) } else { (9.0, 1.0) };
+            ga.population = Population::new(vec![feasible(best), infeasible(other)]);
+            ga.population.best_chromosome = infeasible(other);
+            ga.population.best_chromosome_is_set = true;
+            ga.adapt_penalty(1);
+            // feasible best: 4.0 -> 4.0 / 1.1, the violation of both infeasible ones is 1.0
+            let new = 4.0 / 1.1;
+            let f = fitnesses(&ga);
+            assert_eq!(f[0], best, "feasible fitness never moves");
+            assert_close(f[1], other + sign * (new - 4.0));
+            assert_close(
+                ga.population.best_chromosome.fitness(),
+                other + sign * (new - 4.0),
+            );
+        }
+    }
+
+    #[test]
+    fn adaptive_infinite_violation_never_gives_nan() {
+        fn infinite(dna: &[RangeGene<f64>]) -> f64 {
+            if dna[0].value > 5.0 {
+                f64::INFINITY
+            } else {
+                0.0
+            }
+        }
+        let mut ga: Ga<Chrom> = Ga::new()
+            .with_problem_solving(ProblemSolving::Minimization)
+            .with_constraint_fns(vec![infinite])
+            .with_penalty_strategy(PenaltyStrategy::Adaptive {
+                initial_coefficient: 2.0,
+                window_size: 1,
+            });
+        ga.penalty_coefficient = 2.0;
+        ga.population = Population::new(vec![chrom(0.5, 1.0), chrom(6.0, f64::INFINITY)]);
+        ga.adapt_penalty(1);
+        assert!(ga.penalty_coefficient < 2.0, "the feasible best lowers it");
+        assert_eq!(fitnesses(&ga), vec![1.0, f64::INFINITY]);
+    }
+
+    #[test]
+    fn adaptive_yields_to_the_feasibility_rules() {
+        let mut ga = adaptive_ga(ProblemSolving::Minimization, 2.0, 1)
+            .with_constraint_handling(ConstraintHandling::FeasibilityRules);
+        ga.population = Population::new(vec![infeasible(1.0), infeasible(2.0)]);
+        adapt(&mut ga, 1, 3);
+        assert_eq!(ga.penalty_coefficient, 2.0);
+        assert_eq!(fitnesses(&ga), vec![1.0, 2.0]);
     }
 }
