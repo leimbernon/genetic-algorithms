@@ -1309,3 +1309,98 @@ mod resume {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Adaptive penalty during the run (Phase 91, plan 02, #297)
+// ---------------------------------------------------------------------------
+
+mod adaptive_penalty {
+    use super::penalty_direction::{builder, sphere, Chrom, Gene, BOTH};
+    use super::*;
+    use genetic_algorithms::ga::TerminationCause;
+    use genetic_algorithms::population::Population;
+    use genetic_algorithms::stats::GenerationStats;
+    use genetic_algorithms::traits::ChromosomeT;
+    use std::ops::ControlFlow;
+    use std::sync::Mutex;
+
+    /// A violation of at least 1.0 for every DNA, so every individual is infeasible.
+    pub(super) fn always_violated(dna: &[Gene]) -> f64 {
+        1.0 + dna.iter().map(|g| g.value.abs()).sum::<f64>() * 0.01
+    }
+
+    pub(super) fn adaptive(initial: f64, window: usize) -> PenaltyStrategy {
+        PenaltyStrategy::Adaptive {
+            initial_coefficient: initial,
+            window_size: window,
+        }
+    }
+
+    /// The coefficient a chromosome is priced on: the distance between its
+    /// fitness and `sphere`, divided by its violation.
+    pub(super) fn implied(c: &Chrom, problem_solving: ProblemSolving) -> f64 {
+        let (raw, violation) = (sphere(c.dna()), always_violated(c.dna()));
+        match problem_solving {
+            ProblemSolving::Maximization => (raw - c.fitness()) / violation,
+            _ => (c.fitness() - raw) / violation,
+        }
+    }
+
+    /// Checks the whole population and the stored best against `want`; the
+    /// first mismatch is returned as text.
+    pub(super) fn off_coefficient(
+        population: &Population<Chrom>,
+        want: f64,
+        problem_solving: ProblemSolving,
+    ) -> Option<String> {
+        population
+            .chromosomes
+            .iter()
+            .chain(std::iter::once(&population.best_chromosome))
+            .find_map(|c| {
+                let got = implied(c, problem_solving);
+                ((got - want).abs() > want.abs() * 1e-9)
+                    .then(|| format!("priced on {got}, expected {want}"))
+            })
+    }
+
+    /// `initial` raised once per completed window of `window` generations.
+    pub(super) fn raised(initial: f64, window: usize, generation: usize) -> f64 {
+        initial * 1.1_f64.powi((generation / window) as i32)
+    }
+
+    #[test]
+    fn adaptive_infeasible_best_raises_the_coefficient() {
+        for problem_solving in BOTH {
+            let mut ga = builder(problem_solving, 7, sphere)
+                .with_constraint_fns(vec![always_violated])
+                .with_penalty_strategy(adaptive(4.0, 3))
+                .build()
+                .expect("build");
+
+            let failure: Mutex<Option<String>> = Mutex::new(None);
+            let seen = Mutex::new(Vec::new());
+            let callback = |index: &usize,
+                            population: &Population<Chrom>,
+                            _stats: &GenerationStats,
+                            _cause: &TerminationCause| {
+                // The engine counts windows in generations, which start at 1.
+                let want = raised(4.0, 3, index + 1);
+                seen.lock().unwrap().push(want);
+                if let Some(problem) = off_coefficient(population, want, problem_solving) {
+                    failure
+                        .lock()
+                        .unwrap()
+                        .get_or_insert(format!("generation {}: {problem}", index + 1));
+                }
+                ControlFlow::Continue(())
+            };
+            ga.run_with_callback(Some(callback), 1).expect("run");
+
+            assert_eq!(*failure.lock().unwrap(), None, "{problem_solving:?}");
+            let seen = seen.lock().unwrap();
+            assert!(seen.len() >= 7, "{problem_solving:?}: callbacks {seen:?}");
+            assert!(seen.iter().any(|c| (c - 4.84).abs() < 1e-9));
+        }
+    }
+}
