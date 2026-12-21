@@ -23,7 +23,7 @@ Add the crate to your project's `Cargo.toml`:
 
 ```toml
 [dependencies]
-genetic_algorithms = "3.0.0"
+genetic_algorithms = "3.2.0"
 ```
 
 Then fetch dependencies:
@@ -38,16 +38,16 @@ Enable only what you need — the default build has zero optional dependencies:
 
 ```toml
 # PNG/SVG fitness and diversity charts
-genetic_algorithms = { version = "3.0.0", features = ["visualization"] }
+genetic_algorithms = { version = "3.2.0", features = ["visualization"] }
 
 # Checkpoint serialization (serde / serde_json)
-genetic_algorithms = { version = "3.0.0", features = ["serde"] }
+genetic_algorithms = { version = "3.2.0", features = ["serde"] }
 
 # Observer integration with the `tracing` crate
-genetic_algorithms = { version = "3.0.0", features = ["observer-tracing"] }
+genetic_algorithms = { version = "3.2.0", features = ["observer-tracing"] }
 
 # Observer integration with the `metrics` crate
-genetic_algorithms = { version = "3.0.0", features = ["observer-metrics"] }
+genetic_algorithms = { version = "3.2.0", features = ["observer-metrics"] }
 ```
 
 ## First Run
@@ -59,7 +59,7 @@ Create a new binary project and add the dependency:
 ```bash
 cargo new my_ga_project
 cd my_ga_project
-# add genetic_algorithms = "3.0.0" to Cargo.toml [dependencies]
+# add genetic_algorithms = "3.2.0" to Cargo.toml [dependencies]
 ```
 
 Replace `src/main.rs` with:
@@ -153,7 +153,7 @@ WASM builds where every kilobyte counts, or any environment where you control ob
 entirely through a different mechanism — disable it via:
 
 ```toml
-genetic_algorithms = { version = "3.0.0", default-features = false }
+genetic_algorithms = { version = "3.2.0", default-features = false }
 ```
 
 With `logging` off, all internal log emissions expand to `()` at compile time (zero overhead,
@@ -161,13 +161,13 @@ no code generation). `LogObserver` is not exported. You can re-enable it selecti
 other disabled-by-default features:
 
 ```toml
-genetic_algorithms = { version = "3.0.0", default-features = false, features = ["serde"] }
+genetic_algorithms = { version = "3.2.0", default-features = false, features = ["serde"] }
 ```
 
 If you want the `serde` feature but also logging, add both explicitly:
 
 ```toml
-genetic_algorithms = { version = "3.0.0", default-features = false, features = ["serde", "logging"] }
+genetic_algorithms = { version = "3.2.0", default-features = false, features = ["serde", "logging"] }
 ```
 
 ## Running the Bundled Examples

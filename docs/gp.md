@@ -405,7 +405,7 @@ Bloat (uncontrolled tree growth) is a well-known challenge in GP. `GpGa` provide
 With the `serde` feature enabled, `GpChromosome<N>` and `Node<N>` are fully serializable (assuming `N: Serialize + Deserialize`). The fitness function is skipped during serialization and must be re-installed after loading.
 
 ```toml
-genetic_algorithms = { version = "3.0.0", features = ["serde"] }
+genetic_algorithms = { version = "3.2.0", features = ["serde"] }
 ```
 
 For trees with depth > ~500 (very unusual), use `serde_stacker` wrappers at the serialization call site to grow the stack dynamically. The `serde` feature does not pull in `serde_stacker`, so add it to your own `[dependencies]` first:

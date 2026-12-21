@@ -1,7 +1,7 @@
 <!-- generated-by: gsd-doc-writer -->
-# genetic_algorithms (v3.0.0)
+# genetic_algorithms (v3.2.0)
 
-> **v3.0.0 users:** see [MIGRATION.md](./MIGRATION.md) for the full list of breaking changes and migration recipes.
+> **Upgrading?** See [MIGRATION.md](./MIGRATION.md) for the v3.0.0 breaking changes and the notes for moving from 3.1 to 3.2.
 
 [![Rust Unit Tests](https://github.com/leimbernon/rust_genetic_algorithms/actions/workflows/rust-unit-tests.yml/badge.svg)](https://github.com/leimbernon/rust_genetic_algorithms/actions/workflows/rust-unit-tests.yml)
 
@@ -65,7 +65,7 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-genetic_algorithms = "3.0.0"
+genetic_algorithms = "3.2.0"
 ```
 
 Minimum supported Rust version: 1.95. The MSRV is only raised in minor releases and is always called out in the CHANGELOG.
@@ -74,25 +74,25 @@ Optional feature flags:
 
 ```toml
 # PNG/SVG fitness and diversity charts
-genetic_algorithms = { version = "3.0.0", features = ["visualization"] }
+genetic_algorithms = { version = "3.2.0", features = ["visualization"] }
 
 # Checkpoint serialization (serde/serde_json); for very deep GP trees add serde_stacker yourself (see docs/gp.md)
-genetic_algorithms = { version = "3.0.0", features = ["serde"] }
+genetic_algorithms = { version = "3.2.0", features = ["serde"] }
 
 # Standard benchmark functions (Sphere, Rastrigin, Rosenbrock, ZDT, DTLZ) and quality indicators
-genetic_algorithms = { version = "3.0.0", features = ["benchmarks"] }
+genetic_algorithms = { version = "3.2.0", features = ["benchmarks"] }
 
 # Observer integration with the `tracing` crate
-genetic_algorithms = { version = "3.0.0", features = ["observer-tracing"] }
+genetic_algorithms = { version = "3.2.0", features = ["observer-tracing"] }
 
 # Observer integration with the `metrics` crate
-genetic_algorithms = { version = "3.0.0", features = ["observer-metrics"] }
+genetic_algorithms = { version = "3.2.0", features = ["observer-metrics"] }
 ```
 
 To shed the `log` crate entirely for embedded / ultra-lean / wasm-only builds:
 
 ```toml
-genetic_algorithms = { version = "3.0.0", default-features = false }
+genetic_algorithms = { version = "3.2.0", default-features = false }
 ```
 
 The `logging` feature is on by default. Disabling it removes the `log` dependency and causes all internal log emissions to expand to `()` at compile time. `LogObserver` is also unavailable without this feature.
@@ -101,7 +101,7 @@ The `parallel` feature is also on by default. Disable via `default-features = fa
 
 ```toml
 # Disable rayon for wasm-only or embedded builds
-genetic_algorithms = { version = "3.0.0", default-features = false, features = ["logging"] }
+genetic_algorithms = { version = "3.2.0", default-features = false, features = ["logging"] }
 ```
 
 | Feature | Description | Default |
@@ -528,7 +528,7 @@ The repository ships a `.cargo/config.toml` that automatically applies the neces
 
 ```toml
 [dependencies]
-genetic_algorithms = "3.0.0"
+genetic_algorithms = "3.2.0"
 ```
 
 Build with `wasm-pack` or directly with Cargo:

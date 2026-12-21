@@ -865,3 +865,28 @@ impl<U: ChromosomeT> GaObserver<U> for MyObserver {
 ```
 
 The hook fires **only when at least one candidate was processed** (`applied > 0`), and fires **before** `on_generation_end`.
+
+---
+
+# Upgrading from v3.1 to v3.2.0
+
+## Minimum supported Rust version is 1.95
+
+The MSRV moves from 1.81.0 to 1.95 (GitHub #299). On an older toolchain, either update Rust or stay
+on the 3.1.x series:
+
+```toml
+[dependencies]
+genetic_algorithms = "~3.1"
+```
+
+## `serde` no longer pulls in `serde_stacker`
+
+The public API is unchanged. If your code uses `serde_stacker` to serialize very deep GP trees, add
+it to your own dependencies:
+
+```toml
+[dependencies]
+genetic_algorithms = { version = "3.2.0", features = ["serde"] }
+serde_stacker = "0.1"
+```

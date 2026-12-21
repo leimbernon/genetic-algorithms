@@ -10,9 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed — MSRV raised to 1.95 (GitHub #299, Phase 90)
 - The minimum supported Rust version moves from 1.81.0 to 1.95 (`rust-version = "1.95"` in `Cargo.toml`). The crate edition stays 2021.
 - Users on toolchains older than 1.95 should stay on the 3.1.x series, for example by pinning `genetic_algorithms = "~3.1"`.
-- New CI workflow `.github/workflows/msrv.yml` builds and tests the crate on Rust 1.95 for every pull request to `main` and `milestone/**`, so an MSRV regression fails CI.
+- New CI workflow `.github/workflows/msrv.yml` builds and tests the crate on Rust 1.95 for every pull request to `main` and `milestone/**`, so an MSRV regression fails CI. It also checks tests, examples and benches.
 - `serde_stacker` is no longer pulled in by the `serde` feature; it is now only a dev-dependency used by the test suite. The public API is unchanged. Users who serialize very deep GP trees add `serde_stacker` to their own dependencies.
-- The CI clippy job now runs on `dtolnay/rust-toolchain@stable`, and the lint findings that stable clippy reports at the new MSRV are fixed (for example `x % n == 0` became `x.is_multiple_of(n)` in four places; no public API change).
+- The CI clippy job now runs on `dtolnay/rust-toolchain@stable` and fails on any warning. The lint findings that stable clippy reports at the new MSRV are fixed, mainly `x % n == 0` becoming `x.is_multiple_of(n)`; no public API change.
 
 ## [3.1.0] - 2026-12-15
 
@@ -238,7 +238,7 @@ v3.0.0 is a major release focused on **advanced representations, alternative met
 
 ---
 
-## [2.1.0] - Unreleased
+## [2.1.0] - 2026-03-22
 
 ### Added
 - **Extension strategies for population diversity control**: optional diversity-rescue mechanisms that trigger when fitness standard deviation drops below a configurable threshold. Four strategies: `MassExtinction`, `MassGenesis`, `MassDegeneration`, `MassDeduplication`.
@@ -658,7 +658,9 @@ v3.0.0 is a major release focused on **advanced representations, alternative met
 
 ---
 
-[3.0.0]: https://github.com/leimbernon/rust_genetic_algorithms/compare/2.4.0...HEAD
+[3.2.0]: https://github.com/leimbernon/rust_genetic_algorithms/compare/v3.1.0...v3.2.0
+[3.1.0]: https://github.com/leimbernon/rust_genetic_algorithms/compare/v3.0.0...v3.1.0
+[3.0.0]: https://github.com/leimbernon/rust_genetic_algorithms/compare/2.4.0...v3.0.0
 [2.4.0]: https://github.com/leimbernon/rust_genetic_algorithms/compare/2.3.0...2.4.0
 [2.3.0]: https://github.com/leimbernon/rust_genetic_algorithms/compare/2.2.1...2.3.0
 [2.2.1]: https://github.com/leimbernon/rust_genetic_algorithms/compare/2.2.0...2.2.1

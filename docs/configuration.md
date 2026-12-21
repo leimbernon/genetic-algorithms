@@ -28,7 +28,7 @@ Some configuration options require optional Cargo features:
 Enable features in `Cargo.toml`:
 
 ```toml
-genetic_algorithms = { version = "3.0.0", features = ["serde"] }
+genetic_algorithms = { version = "3.2.0", features = ["serde"] }
 ```
 
 ---
@@ -459,7 +459,7 @@ a run can be resumed later.
 
 ```toml
 # Cargo.toml — required
-genetic_algorithms = { version = "3.0.0", features = ["serde"] }
+genetic_algorithms = { version = "3.2.0", features = ["serde"] }
 ```
 
 ---
