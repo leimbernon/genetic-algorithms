@@ -284,7 +284,7 @@ mod lexicase_feasibility_rules {
         stats::GenerationStats,
         traits::{
             ChromosomeT, ConfigurationT, ExtensionConfig, LinearChromosome, NichingConfig,
-            SelectionConfig,
+            SelectionConfig, StoppingConfig,
         },
     };
     use std::ops::ControlFlow;
@@ -311,9 +311,18 @@ mod lexicase_feasibility_rules {
         feasible_id: i32,
         infeasible_id: i32,
     ) -> impl Fn(usize, Option<&[Gene]>) -> Vec<Gene> + Send + Sync + 'static {
+        init_one_in(4, feasible_id, infeasible_id)
+    }
+
+    /// One `feasible_id` chromosome in every `n`, the others `infeasible_id`.
+    fn init_one_in(
+        n: usize,
+        feasible_id: i32,
+        infeasible_id: i32,
+    ) -> impl Fn(usize, Option<&[Gene]>) -> Vec<Gene> + Send + Sync + 'static {
         let next = AtomicUsize::new(0);
         move |len, _alleles| {
-            let id = if next.fetch_add(1, Ordering::SeqCst).is_multiple_of(4) {
+            let id = if next.fetch_add(1, Ordering::SeqCst).is_multiple_of(n) {
                 feasible_id
             } else {
                 infeasible_id
@@ -454,6 +463,97 @@ mod lexicase_feasibility_rules {
         }
     }
 
+    /// One feasible individual alone in its niche and 19 infeasible ones in another:
+    /// sharing divides their fitness by about 19 and turns the order round unless
+    /// the rules run again.
+    #[test]
+    fn lexicase_feasibility_with_one_crowded_niche() {
+        /// Feasible when the ids add up to at most -14.
+        fn above_minus_14(dna: &[Gene]) -> f64 {
+            (id_sum(dna) + 14.0).max(0.0)
+        }
+        for (problem_solving, constraint, feasible_id, infeasible_id) in [
+            (
+                ProblemSolving::Maximization,
+                above_minus_14 as fn(&[Gene]) -> f64,
+                -4,
+                -3,
+            ),
+            (ProblemSolving::Minimization, below_20, 8, 4),
+        ] {
+            check_with(
+                problem_solving,
+                constraint,
+                feasible_id,
+                infeasible_id,
+                |ga| {
+                    ga.with_initialization_fn(init_one_in(20, feasible_id, infeasible_id))
+                        .with_niching_enabled(true)
+                        .with_niching_sigma_share(1.0)
+                        .with_niching_alpha(1.0)
+                },
+            );
+        }
+    }
+
+    #[test]
+    fn lexicase_infeasible_cannot_reach_the_target() {
+        // Everyone is infeasible and gets the rule fitness -2.0, above the target.
+        let mut ga = build_ga(Selection::Lexicase)
+            .with_max_generations(5)
+            .with_problem_solving(ProblemSolving::Maximization)
+            .with_fitness_target(-10.0)
+            .with_constraint_fns(vec![|_: &[Gene]| 2.0])
+            .with_constraint_handling(ConstraintHandling::FeasibilityRules)
+            .build()
+            .expect("build");
+        ga.run_lexicase().expect("run");
+        assert_eq!(
+            ga.termination_cause,
+            TerminationCause::GenerationLimitReached
+        );
+    }
+
+    /// The first feasible individual is a new best, although its fitness is a worse
+    /// number than the violation the infeasible best was scored by.
+    #[test]
+    fn lexicase_first_feasible_best_is_progress() {
+        for (problem_solving, constraint, feasible_id, infeasible_id) in [
+            (
+                ProblemSolving::Maximization,
+                above_14 as fn(&[Gene]) -> f64,
+                -50,
+                4,
+            ),
+            (ProblemSolving::Minimization, below_20, 8, 4),
+        ] {
+            let mut ga = build_ga(Selection::Lexicase)
+                .with_problem_solving(problem_solving)
+                .with_constraint_fns(vec![constraint])
+                .with_constraint_handling(ConstraintHandling::FeasibilityRules)
+                .with_repair_operator(move |c: &mut MultiCaseChromosome| {
+                    c.dna.iter_mut().for_each(|g| g.id = feasible_id);
+                    Ok(())
+                })
+                .with_stagnation_limit(3)
+                .build()
+                .expect("build");
+            // Everyone starts infeasible, and the repair makes every offspring feasible.
+            ga.population = Population::new(equal_ids(20, infeasible_id));
+            ga.run_lexicase().expect("run");
+            // One generation of progress and three without.
+            assert_eq!(ga.stats().len(), 4, "{problem_solving:?}");
+        }
+    }
+
+    /// `count` evaluated individuals with equal genes.
+    pub(super) fn equal_ids(count: usize, id: i32) -> Vec<MultiCaseChromosome> {
+        let mut c = MultiCaseChromosome::new();
+        c.set_dna(vec![Gene { id }; 4].into());
+        c.calculate_fitness();
+        vec![c; count]
+    }
+
     #[test]
     fn lexicase_feasibility_after_extension() {
         for (problem_solving, constraint, feasible_id, infeasible_id) in [
@@ -484,7 +584,6 @@ mod lexicase_feasibility_rules {
     fn lexicase_resume_prices_an_unconstrained_checkpoint() {
         use genetic_algorithms::checkpoint::{save_checkpoint, Checkpoint};
         use genetic_algorithms::constraints::PenaltyStrategy;
-        use genetic_algorithms::traits::StoppingConfig;
 
         fn mean_id(dna: &[Gene]) -> f64 {
             dna.iter().map(|g| f64::from(g.id)).sum::<f64>() / dna.len() as f64
@@ -632,6 +731,7 @@ mod self_evaluating {
 /// The Adaptive penalty coefficient in the lexicase loop (Phase 91, plan 02, #297).
 mod lexicase_adaptive_penalty {
     use super::build_ga;
+    use super::lexicase_feasibility_rules::equal_ids;
     use crate::structures::{Gene, MultiCaseChromosome};
     use genetic_algorithms::{
         configuration::ProblemSolving,
@@ -640,7 +740,10 @@ mod lexicase_adaptive_penalty {
         operations::{Extension, Selection},
         population::Population,
         stats::GenerationStats,
-        traits::{ChromosomeT, ConfigurationT, ExtensionConfig, LinearChromosome, StoppingConfig},
+        traits::{
+            ChromosomeT, ConfigurationT, CrossoverConfig, ExtensionConfig, LinearChromosome,
+            NichingConfig, StoppingConfig,
+        },
     };
     use std::ops::ControlFlow;
     use std::sync::Mutex;
@@ -678,12 +781,14 @@ mod lexicase_adaptive_penalty {
     }
 
     /// Runs the lexicase loop with a callback after every generation; `want`
-    /// maps the generation index to the coefficient everyone is priced on.
+    /// maps the generation index to the coefficient everyone (or only the stored
+    /// best) is priced on.
     /// Returns the number of generations checked.
     fn run_checked(
         ga: &mut Ga<MultiCaseChromosome>,
         generations: usize,
         problem_solving: ProblemSolving,
+        best_only: bool,
         want: impl Fn(usize) -> f64,
     ) -> usize {
         let failure: Mutex<Option<String>> = Mutex::new(None);
@@ -698,8 +803,12 @@ mod lexicase_adaptive_penalty {
             }
             seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             let want = want(*index);
-            for c in population
-                .chromosomes
+            let everyone: &[_] = if best_only {
+                &[]
+            } else {
+                &population.chromosomes
+            };
+            for c in everyone
                 .iter()
                 .chain(std::iter::once(&population.best_chromosome))
             {
@@ -735,7 +844,7 @@ mod lexicase_adaptive_penalty {
                 .with_penalty_strategy(adaptive(4.0, 3))
                 .build()
                 .expect("build");
-            let seen = run_checked(&mut ga, 7, problem_solving, |index| {
+            let seen = run_checked(&mut ga, 7, problem_solving, false, |index| {
                 raised(4.0, 3, index + 1)
             });
             assert!(seen >= 7, "{problem_solving:?}: {seen} generations");
@@ -744,21 +853,60 @@ mod lexicase_adaptive_penalty {
 
     /// The lexicase selection resets every parent to the raw mean of its case
     /// scores; each one is priced again, so a Static penalty is on every
-    /// individual exactly once, also after an extension strategy regrew the population.
+    /// individual exactly once, also after an extension strategy regrew the
+    /// population, and with niching, whose shared fitness must be undone first.
     #[test]
     fn lexicase_extension_scores_each_individual_once() {
         for method in [Extension::MassGenesis, Extension::MassDegeneration] {
-            for problem_solving in BOTH {
+            for (problem_solving, niching) in BOTH.into_iter().flat_map(|p| [(p, false), (p, true)])
+            {
                 let mut ga = infeasible_ga(problem_solving, 6)
                     .with_penalty_strategy(PenaltyStrategy::Static { coefficient: 2.5 })
+                    .with_niching_enabled(niching)
+                    .with_niching_sigma_share(5.0)
                     .with_extension_method(method)
                     .with_extension_diversity_threshold(1e9)
                     .build()
                     .expect("build");
-                let seen = run_checked(&mut ga, 6, problem_solving, |_| 2.5);
+                let seen = run_checked(&mut ga, 6, problem_solving, false, |_| 2.5);
                 assert!(seen >= 1, "{method:?}/{problem_solving:?}");
             }
         }
+    }
+
+    /// Sharing divides the fitness by the niche count; the best is judged on the real price.
+    #[test]
+    fn lexicase_niching_judges_the_best_on_the_unshared_price() {
+        for problem_solving in BOTH {
+            let mut ga = infeasible_ga(problem_solving, 6)
+                .with_penalty_strategy(PenaltyStrategy::Static { coefficient: 2.5 })
+                .with_niching_enabled(true)
+                .with_niching_sigma_share(5.0)
+                .build()
+                .expect("build");
+            let seen = run_checked(&mut ga, 6, problem_solving, true, |_| 2.5);
+            assert!(seen >= 6);
+        }
+    }
+
+    /// A falling coefficient makes an infeasible stored best look better every
+    /// generation while the population, all feasible, stays the same.
+    #[test]
+    fn lexicase_adaptive_lowering_is_not_progress() {
+        let mut ga = build_ga(Selection::Lexicase)
+            .with_problem_solving(ProblemSolving::Minimization)
+            .with_constraint_fns(vec![|dna: &[Gene]| f64::from(dna[0].id < 2)])
+            .with_crossover_probability_max(0.0)
+            .with_penalty_strategy(adaptive(1.0, 1))
+            .with_stagnation_limit(3)
+            .build()
+            .expect("build");
+        ga.population = Population::new(equal_ids(20, 8));
+        ga.population
+            .decide_best_chromosome(&equal_ids(1, 1)[0], ProblemSolving::Minimization);
+        ga.run_lexicase().expect("run");
+        assert_eq!(ga.population.best_chromosome.dna()[0].id, 1);
+        assert_eq!(ga.stats().len(), 3);
     }
 
     #[cfg(feature = "serde")]
@@ -792,7 +940,7 @@ mod lexicase_adaptive_penalty {
             .with_checkpoint(path)
             .build()
             .expect("build");
-        let seen = run_checked(&mut ga, 4, problem_solving, |index| {
+        let seen = run_checked(&mut ga, 4, problem_solving, false, |index| {
             raised(4.0, 2, index - 5 + 1)
         });
         assert!(seen >= 4, "{seen} generations");

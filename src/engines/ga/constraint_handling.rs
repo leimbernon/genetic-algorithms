@@ -862,6 +862,25 @@ mod tests {
     }
 
     #[test]
+    fn rules_keep_the_statistics_finite_for_huge_violations() {
+        for ps in [ProblemSolving::Minimization, ProblemSolving::Maximization] {
+            let mut ga = ga_with(ps, true);
+            let violations = [1e200, f64::MAX, f64::INFINITY];
+            let mut individuals = vec![feasible(3.0)];
+            individuals.extend(violations.map(|v| chrom(v, 0.0)));
+            ga.population = Population::new(individuals);
+            ga.apply_feasibility_rules();
+            let mut f = fitnesses(&ga);
+            let stats = GenerationStats::from_fitness_values(0, &f, false);
+            assert!(stats.diversity.is_finite(), "{ps:?}: {f:?}");
+            if ps == ProblemSolving::Maximization {
+                f.reverse();
+            }
+            assert!(f.windows(2).all(|pair| pair[0] < pair[1]), "{ps:?}: {f:?}");
+        }
+    }
+
+    #[test]
     fn applying_the_rules_twice_gives_the_same_bits() {
         for ps in [ProblemSolving::Maximization, ProblemSolving::Minimization] {
             let mut ga = ga_with(ps, true);
@@ -1139,6 +1158,36 @@ mod tests {
             ga.population.best_chromosome = feasible(raw + sign * f64::EPSILON);
             ga.population.best_chromosome_is_set = true;
             assert!(ga.update_best(&[raw]));
+        }
+    }
+
+    /// Taking the penalty of the refined DNA off again rounds too: individuals that
+    /// learn the same objective from different solutions are not progress.
+    #[test]
+    fn baldwinian_rounding_is_not_progress() {
+        for (ps, sign) in [
+            (ProblemSolving::Minimization, 1.0),
+            (ProblemSolving::Maximization, -1.0),
+        ] {
+            let mut ga = adaptive_ga(ps, 0.37, 5).with_local_search_configuration(
+                crate::configuration::LocalSearchConfiguration {
+                    mode: LocalSearchMode::Baldwinian,
+                    ..Default::default()
+                },
+            );
+            let mut learned = Vec::new();
+            for step in 1..=100 {
+                let refined = 1.0 + 0.07 * step as f64;
+                let refined = chrom(refined, 0.3 + sign * 0.37 * (refined - 1.0));
+                let mut own = feasible(100.0 * sign);
+                ga.learn_from(&mut own, &refined);
+                assert_close(own.fitness(), 0.3);
+                learned.push(own.fitness());
+                ga.population.chromosomes = vec![own];
+                let replaced = ga.update_best(&learned[step - 1..]);
+                assert_eq!(replaced, step == 1, "{ps:?}, step {step}");
+            }
+            assert!(learned.iter().any(|f| *f != 0.3), "the test needs rounding");
         }
     }
 

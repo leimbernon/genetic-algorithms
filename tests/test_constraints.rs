@@ -1046,6 +1046,75 @@ mod feasibility_rules {
         }
     }
 
+    /// Niching shares the fitness and an extension strategy then reorders the
+    /// population: everyone must be back on the real price before that.
+    #[test]
+    fn extension_after_niching_keeps_exact_prices() {
+        for method in [Extension::MassGenesis, Extension::MassDegeneration] {
+            for problem_solving in BOTH {
+                let mut ga = builder(problem_solving, 6, sphere)
+                    .with_penalty_strategy(PenaltyStrategy::Static { coefficient: 2.5 })
+                    .with_niching_enabled(true)
+                    .with_niching_sigma_share(100.0)
+                    .with_extension_method(method)
+                    .with_extension_diversity_threshold(1e9)
+                    .build()
+                    .expect("build");
+
+                let mispriced = AtomicUsize::new(0);
+                let callback = |_: &usize,
+                                population: &Population<Chrom>,
+                                _: &GenerationStats,
+                                _: &TerminationCause| {
+                    let wrong =
+                        |c: &&Chrom| c.fitness() != expected_static(c.dna(), 2.5, problem_solving);
+                    let count = population.chromosomes.iter().filter(wrong).count();
+                    mispriced.fetch_add(count, Ordering::SeqCst);
+                    ControlFlow::Continue(())
+                };
+                ga.run_with_callback(Some(callback), 1).expect("run");
+                let mispriced = mispriced.load(Ordering::SeqCst);
+                assert_eq!(mispriced, 0, "{method:?}/{problem_solving:?}");
+            }
+        }
+    }
+
+    /// `count` individuals with equal genes, evaluated by hand.
+    pub(super) fn equal_genes(count: usize, value: f64, fitness: f64) -> Vec<Chrom> {
+        let genes = (0..5).map(|i| Gene::new(i, vec![(-10.0, 10.0)], value));
+        let mut c = Chrom::new();
+        c.set_dna(Cow::Owned(genes.collect()));
+        c.set_fitness(fitness);
+        vec![c; count]
+    }
+
+    /// The first feasible individual is a new best, although its fitness is a worse
+    /// number than the violation the infeasible best was scored by.
+    #[test]
+    fn rules_first_feasible_best_is_progress() {
+        for (problem_solving, sign) in [
+            (ProblemSolving::Minimization, 1.0),
+            (ProblemSolving::Maximization, -1.0),
+        ] {
+            let mut ga = builder(problem_solving, 20, sphere)
+                .with_fitness_fn(move |dna: &[Gene]| sign * (100.0 + sphere(dna)))
+                .with_repair_operator(|c: &mut Chrom| {
+                    c.dna_mut().iter_mut().for_each(|g| g.value = 0.5);
+                    Ok(())
+                })
+                .with_constraint_handling(ConstraintHandling::FeasibilityRules)
+                .with_stagnation_limit(3)
+                .build()
+                .expect("build");
+            // Everyone starts infeasible, and the repair makes every offspring feasible.
+            ga.population = Population::new(equal_genes(30, 1.1, sign * 106.05));
+            ga.run().expect("run");
+            assert_eq!(ga.termination_cause, TerminationCause::StagnationReached);
+            // One generation of progress and three without.
+            assert_eq!(ga.stats().len(), 4, "{problem_solving:?}");
+        }
+    }
+
     #[test]
     fn rules_hold_after_extension() {
         for method in [Extension::MassGenesis, Extension::MassDegeneration] {
@@ -1472,6 +1541,7 @@ mod resume {
 // ---------------------------------------------------------------------------
 
 mod adaptive_penalty {
+    use super::feasibility_rules::equal_genes;
     use super::penalty_direction::{builder, excess, sphere, Chrom, Gene, BOTH};
     use super::*;
     use genetic_algorithms::ga::TerminationCause;
@@ -1715,6 +1785,52 @@ mod adaptive_penalty {
                 "{problem_solving:?}"
             );
             assert_eq!(ga.stats().len(), 4, "{problem_solving:?}");
+        }
+    }
+
+    /// A falling coefficient makes an infeasible stored best look better every
+    /// generation while the population, all feasible, stays the same.
+    #[test]
+    fn adaptive_lowering_is_not_progress() {
+        // Genes below 0.5 violate the constraint.
+        fn low(dna: &[Gene]) -> f64 {
+            f64::from(dna[0].value < 0.5)
+        }
+        for (problem_solving, sign) in [
+            (ProblemSolving::Minimization, 1.0),
+            (ProblemSolving::Maximization, -1.0),
+        ] {
+            let mut ga = builder(problem_solving, 20, sphere)
+                .with_fitness_fn(move |dna: &[Gene]| sign * (1.0 + sphere(dna)))
+                .with_constraint_fns(vec![low])
+                .with_crossover_probability_max(0.0)
+                .with_penalty_strategy(adaptive(1.0, 1))
+                .with_stagnation_limit(3)
+                .build()
+                .expect("build");
+            ga.population = Population::new(equal_genes(30, 0.9, 0.0));
+            ga.population
+                .decide_best_chromosome(&equal_genes(1, 0.1, 0.0)[0], problem_solving);
+            ga.run().expect("run");
+            assert_eq!(ga.population.best_chromosome.dna()[0].value, 0.1);
+            assert_eq!(ga.stats().len(), 3, "{problem_solving:?}");
+        }
+    }
+
+    /// A run that stops in the middle of a window leaves nothing for the next run.
+    #[test]
+    fn adaptive_window_starts_anew_in_a_second_run() {
+        for problem_solving in BOTH {
+            let mut ga = always_infeasible(problem_solving, 1)
+                .with_penalty_strategy(adaptive(4.0, 2))
+                .build()
+                .expect("build");
+            ga.run().expect("first run");
+            ga = ga.with_max_generations(3);
+            let seen = run_checked(&mut ga, 3, problem_solving, false, |index| {
+                raised(4.0, 2, index + 1)
+            });
+            assert!(seen >= 3);
         }
     }
 
