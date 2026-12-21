@@ -949,6 +949,28 @@ mod feasibility_rules {
         }
     }
 
+    /// Without an evaluated generation the best is picked from an infeasible, a NaN
+    /// and a finite individual, in this order.
+    #[test]
+    fn rules_never_report_a_nan_best() {
+        fn nan_at_half(dna: &[Gene]) -> f64 {
+            if dna[0].value == 0.5 {
+                f64::NAN
+            } else {
+                sphere(dna)
+            }
+        }
+        for problem_solving in BOTH {
+            let mut ga = builder(problem_solving, 0, nan_at_half)
+                .with_initialization_fn(cycling(vec![5.0, 0.5, 0.25]))
+                .with_constraint_handling(ConstraintHandling::FeasibilityRules)
+                .build()
+                .expect("build");
+            let best = &ga.run().expect("run").best_chromosome;
+            assert_eq!(best.fitness(), 5.0 * 0.25 * 0.25, "{problem_solving:?}");
+        }
+    }
+
     /// Violation of 2.0 at genes 1.0 and more for larger genes, so everyone is infeasible.
     pub(super) fn never_feasible(dna: &[Gene]) -> f64 {
         1.0 + dna[0].value.abs()

@@ -394,7 +394,8 @@ where
     ///
     /// `values[i]` is the fitness on which chromosome `i` is judged. With the
     /// rules active a candidate beats another when its violation is lower, or
-    /// when both are feasible and its fitness is strictly better (D-07).
+    /// when both are feasible and its fitness is strictly better (D-07); a NaN
+    /// fitness loses to any other, whatever the violations are.
     /// Without the rules every violation is `0.0`, so only fitness decides, and
     /// under an Adaptive penalty a gain within the rounding error of re-pricing
     /// does not replace the stored best.
@@ -403,7 +404,8 @@ where
             return false;
         }
         let problem_solving = self.configuration.limit_configuration.problem_solving;
-        let violations: Vec<f64> = if self.rules_active() {
+        let rules = self.rules_active();
+        let violations: Vec<f64> = if rules {
             self.population
                 .chromosomes
                 .iter()
@@ -414,7 +416,9 @@ where
         };
         let violation_of = |i: usize| violations.get(i).copied().unwrap_or(0.0);
         let beats = |a_violation: f64, a_fitness: f64, b_violation: f64, b_fitness: f64| {
-            if a_violation != b_violation {
+            if rules && a_fitness.is_nan() != b_fitness.is_nan() {
+                b_fitness.is_nan()
+            } else if a_violation != b_violation {
                 a_violation < b_violation
             } else if a_violation > 0.0 {
                 false
@@ -900,6 +904,30 @@ mod tests {
     }
 
     #[test]
+    fn update_best_under_the_rules_never_prefers_nan() {
+        for ps in [ProblemSolving::Minimization, ProblemSolving::Maximization] {
+            // NaN is feasible here and stands first, in the middle and in the stored best.
+            for order in [[0, 1, 2], [1, 0, 2], [2, 1, 0]] {
+                let kinds = [chrom(3.0, 2.0), chrom(0.5, f64::NAN), chrom(0.5, 7.0)];
+                let mut ga = ga_with(ps, true);
+                ga.population = Population::new(order.map(|i| kinds[i].clone()).to_vec());
+                assert!(ga.update_best(&fitnesses(&ga)));
+                assert_eq!(ga.population.best_chromosome.fitness(), 7.0, "{ps:?}");
+
+                ga.population.best_chromosome = kinds[1].clone();
+                ga.population.chromosomes = vec![kinds[0].clone()];
+                assert!(
+                    ga.update_best(&[2.0]),
+                    "{ps:?}: a stored NaN stays the best"
+                );
+                ga.population.chromosomes = vec![kinds[1].clone()];
+                assert!(!ga.update_best(&[f64::NAN]), "{ps:?}: NaN became the best");
+                assert_eq!(ga.population.best_chromosome.fitness(), 2.0);
+            }
+        }
+    }
+
+    #[test]
     fn update_best_without_rules_compares_fitness_only() {
         let mut ga = ga_with(ProblemSolving::Maximization, false);
         ga.population = Population::new(vec![chrom(2.0, 5.0), chrom(0.5, 3.0)]);
@@ -1081,7 +1109,7 @@ mod tests {
         }
     }
 
-    /// Three raises and back: the drift is within the margin, a real gain is not.
+    /// Thirty raises: the drift is within the margin, a real gain is not.
     #[test]
     fn adaptive_margin_ignores_drift_and_keeps_real_progress() {
         for (ps, sign) in [
