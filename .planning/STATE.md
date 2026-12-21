@@ -5,16 +5,16 @@ milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 90
 current_phase_name: MSRV Raise to 1.95
 status: verifying
-stopped_at: Phase 91 context gathered
-last_updated: "2026-12-21T16:00:47.428Z"
+stopped_at: Completed 91-01-PLAN.md
+last_updated: "2026-12-21T16:19:46.087Z"
 last_activity: 2026-12-21
 last_activity_desc: Phase 90 execution started
-state_head: 86290c9337b4afdf12e8d29552a7ccf36beea2ef
+state_head: bb0538053e07e6b50267380690f98e2ca23ab8ed
 progress:
   total_phases: 2
   completed_phases: 0
   total_plans: 6
-  completed_plans: 3
+  completed_plans: 4
   percent: 0
 ---
 
@@ -115,9 +115,9 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-21T13:50:49.298Z
-Stopped at: Phase 91 context gathered
-Resume file: .planning/phases/91-constraint-handling-after-generation-0/91-CONTEXT.md
+Last session: 2026-12-21T16:19:46.043Z
+Stopped at: Completed 91-01-PLAN.md
+Resume file: None
 
 Next: `/gsd-plan-phase 90`
 
@@ -128,9 +128,11 @@ Next: `/gsd-plan-phase 90`
 | Phase 90 P01 | 25min | 2 tasks | 2 files |
 | Phase 90 P02 | 40min | 2 tasks | 9 files |
 | Phase 90 P03 | 10min | 2 tasks | 7 files |
+| Phase 91 P01 | 18min | 3 tasks | 5 files |
 
 ## Decisions
 
 - [Phase 90]: Stay on edition 2021; MSRV CI job pinned via dtolnay/rust-toolchain@1.95 with toolchain guard and resolver fallback
 - [Phase 90]: serde_stacker moved to dev-dependencies; serde feature no longer pulls it in (D-08)
 - [Phase 90]: manual_is_multiple_of fixed in 4 src spots, enabled by rust-version 1.95
+- [Phase 91]: Loaded or reused populations with constraint functions are re-evaluated and priced once at generation 1; infeasible rule fitness is capped one ulp beyond the worst feasible; constrained niching keeps un-shared fitness aside

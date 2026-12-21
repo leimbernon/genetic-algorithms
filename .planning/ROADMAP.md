@@ -301,11 +301,11 @@ Plans:
   - Edits the same file as Phase 93 — merge before Phase 93 starts. CHANGELOG "fixed" entry; seeded constrained runs change results.
   - Closing this phase closes #297.
 
-**Plans**: 3 plans
+**Plans**: 1/3 plans executed
 
 Plans:
 **Wave 1**
-- [ ] 91-01-PLAN.md — Tracer: feasibility rules over the whole population in every generation, in both run loops and both directions, through a new private `constraint_handling.rs`; best-so-far, stop check, niching, extension and resume follow the rules (wave 1)
+- [x] 91-01-PLAN.md — Tracer: feasibility rules over the whole population in every generation, in both run loops and both directions, through a new private `constraint_handling.rs`; best-so-far, stop check, niching, extension and resume follow the rules (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 91-02-PLAN.md — Adaptive penalty adapts during the run: unanimous window, infeasible best raises and feasible best lowers, everyone re-priced; rustdoc corrected; unconstrained runs proven bit-identical (wave 2)
@@ -386,7 +386,7 @@ Phases execute in numeric order (90 → 91 → 92 → 93 → 94). After Phase 90
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 90. MSRV Raise to 1.95 | 3/3 | In Progress | - |
-| 91. Constraint Handling After Generation 0 | 0/TBD | Not started | - |
+| 91. Constraint Handling After Generation 0 | 1/3 | In Progress | - |
 | 92. Wall-Clock Limit & Cooperative Stop for Island and NSGA-II | 0/TBD | Not started | - |
 | 93. Per-Run RNG Context for Ga | 0/TBD | Not started | - |
 | 94. Per-Run RNG for Island and NSGA-II Engines | 0/TBD | Not started | - |
