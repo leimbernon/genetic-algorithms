@@ -5,16 +5,16 @@ milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 90
 current_phase_name: MSRV Raise to 1.95
 status: executing
-stopped_at: Phase 90 context gathered
-last_updated: "2026-12-21T12:37:34.822Z"
+stopped_at: Completed 90-01-PLAN.md
+last_updated: "2026-12-21T12:55:07.793Z"
 last_activity: 2026-12-21
 last_activity_desc: Phase 90 execution started
-state_head: ecc889601f8ca099b17028122d4e8d33a4729e2b
+state_head: 026a4483f14d47bc292ab2f9c35ebef0fe96396b
 progress:
   total_phases: 1
   completed_phases: 0
   total_plans: 3
-  completed_plans: 0
+  completed_plans: 1
   percent: 0
 ---
 
@@ -30,8 +30,8 @@ See: .planning/PROJECT.md (updated 2026-12-20)
 ## Current Position
 
 Phase: 90 (MSRV Raise to 1.95) — EXECUTING
-Plan: 1 of 3
-Status: Executing Phase 90
+Plan: 2 of 3
+Status: Ready to execute
 Last activity: 2026-12-21 — Phase 90 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -114,8 +114,18 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-21T12:13:38.122Z
-Stopped at: Phase 90 context gathered
-Resume file: .planning/phases/90-msrv-raise-to-1-95/90-CONTEXT.md
+Last session: 2026-12-21T12:55:07.776Z
+Stopped at: Completed 90-01-PLAN.md
+Resume file: None
 
 Next: `/gsd-plan-phase 90`
+
+## Performance Metrics
+
+| Plan | Duration | Tasks | Files |
+|------|----------|-------|-------|
+| Phase 90 P01 | 25min | 2 tasks | 2 files |
+
+## Decisions
+
+- [Phase 90]: Stay on edition 2021; MSRV CI job pinned via dtolnay/rust-toolchain@1.95 with toolchain guard and resolver fallback
