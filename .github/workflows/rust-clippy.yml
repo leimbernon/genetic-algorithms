@@ -9,6 +9,10 @@ permissions:
 jobs:
   clippy_check:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: rust-clippy-${{ github.ref }}
+      cancel-in-progress: true
     env:
       RUSTC_WRAPPER: sccache
       SCCACHE_GHA_ENABLED: "true"
