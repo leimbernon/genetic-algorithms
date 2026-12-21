@@ -21,13 +21,25 @@ jobs:
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
-      - name: Install mold linker
-        run: sudo apt-get install -y mold
-      - run: cargo install clippy-sarif sarif-fmt
-      - run: cargo clippy --all-targets --all-features --message-format=json |
-          clippy-sarif | tee results.sarif | sarif-fmt
+      - name: Install mold linker and fontconfig
+        # libfontconfig1-dev is required by the `visualization` feature
+        # (plotters -> yeslogic-fontconfig-sys), which --all-features enables.
+        run: sudo apt-get update && sudo apt-get install -y mold libfontconfig1-dev
+      - run: cargo install --locked clippy-sarif sarif-fmt
+      # The clippy step is the lint gate: with `-D warnings` any warning makes
+      # cargo exit non-zero. Its output goes to a file (not a pipe) so the
+      # step's exit status is clippy's own, not that of the last pipe stage.
+      - name: Run clippy
+        id: clippy
+        run: cargo clippy --all-targets --all-features --message-format=json -- -D warnings > clippy.json
+      # Convert and upload even when clippy failed, so findings still reach
+      # code scanning. The job stays red because the clippy step failed.
+      - name: Convert clippy output to SARIF
+        if: ${{ !cancelled() && steps.clippy.conclusion != 'skipped' }}
+        run: clippy-sarif < clippy.json | tee results.sarif | sarif-fmt
       - name: Upload SARIF file
-        uses: github/codeql-action/upload-sarif@v2
+        if: ${{ !cancelled() && steps.clippy.conclusion != 'skipped' }}
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: results.sarif
       - name: sccache stats
