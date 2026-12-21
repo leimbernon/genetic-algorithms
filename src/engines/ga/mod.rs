@@ -1113,6 +1113,9 @@ where
     /// Combined with `with_penalty_strategy()` to define how violations
     /// affect fitness, or with `with_constraint_handling()` for Deb's
     /// feasibility rules.
+    ///
+    /// The functions are called several times per individual in every
+    /// generation, so they should be cheap and deterministic.
     pub fn with_constraint_fns<F>(mut self, fns: Vec<F>) -> Self
     where
         F: Fn(&[U::Gene]) -> f64 + Send + Sync + 'static,
