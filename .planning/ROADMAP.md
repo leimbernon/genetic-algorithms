@@ -301,7 +301,17 @@ Plans:
   - Edits the same file as Phase 93 — merge before Phase 93 starts. CHANGELOG "fixed" entry; seeded constrained runs change results.
   - Closing this phase closes #297.
 
-**Plans**: TBD
+**Plans**: 3 plans
+
+Plans:
+**Wave 1**
+- [ ] 91-01-PLAN.md — Tracer: feasibility rules over the whole population in every generation, in both run loops and both directions, through a new private `constraint_handling.rs`; best-so-far, stop check, niching, extension and resume follow the rules (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 91-02-PLAN.md — Adaptive penalty adapts during the run: unanimous window, infeasible best raises and feasible best lowers, everyone re-priced; rustdoc corrected; unconstrained runs proven bit-identical (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 91-03-PLAN.md — `docs/constraints.md` corrected, CHANGELOG and MIGRATION entries for #297, standard phase gate (wave 3)
 
 ### Phase 92: Wall-Clock Limit & Cooperative Stop for Island and NSGA-II
 

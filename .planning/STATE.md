@@ -5,15 +5,15 @@ milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 90
 current_phase_name: MSRV Raise to 1.95
 status: verifying
-stopped_at: Completed 90-03-PLAN.md
-last_updated: "2026-12-21T13:02:57.022Z"
+stopped_at: Phase 91 context gathered
+last_updated: "2026-12-21T16:00:47.428Z"
 last_activity: 2026-12-21
 last_activity_desc: Phase 90 execution started
-state_head: 1c5f19dcfb1c5a4001b5c15ce458230b74baa45a
+state_head: 86290c9337b4afdf12e8d29552a7ccf36beea2ef
 progress:
-  total_phases: 1
+  total_phases: 2
   completed_phases: 0
-  total_plans: 3
+  total_plans: 6
   completed_plans: 3
   percent: 0
 ---
@@ -35,6 +35,7 @@ Status: Phase complete — ready for verification
 Last activity: 2026-12-21 — Phase 90 execution started
 
 Progress: [░░░░░░░░░░] 0%
+Also planned: Phase 91 (Constraint Handling After Generation 0) — 3 plans
 
 ## Accumulated Context
 
@@ -114,9 +115,9 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-21T13:02:57.006Z
-Stopped at: Completed 90-03-PLAN.md
-Resume file: None
+Last session: 2026-12-21T13:50:49.298Z
+Stopped at: Phase 91 context gathered
+Resume file: .planning/phases/91-constraint-handling-after-generation-0/91-CONTEXT.md
 
 Next: `/gsd-plan-phase 90`
 
