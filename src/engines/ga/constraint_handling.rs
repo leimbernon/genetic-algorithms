@@ -430,18 +430,16 @@ where
         // offspring priced at generation 1 and is priced at generation 1 too.
         let generation = usize::from(prior);
         let mut chromosomes = std::mem::take(&mut self.population.chromosomes);
-        if had_best {
-            // The stored best was appended before the evaluation; it is last.
-            let mut best = chromosomes.pop().expect("the stored best was appended");
-            self.penalise(std::slice::from_mut(&mut best), generation);
-            self.population.best_chromosome = best;
-            self.population.best_chromosome_is_set = true;
-        } else {
-            self.population.best_chromosome_is_set = false;
-        }
         self.penalise(&mut chromosomes, generation);
         self.population.chromosomes = chromosomes;
         self.apply_feasibility_rules();
+        self.population.best_chromosome_is_set = had_best;
+        if had_best {
+            // The stored best was appended before the evaluation and scored with the
+            // others, so that an infeasible one never reports its raw objective.
+            let best = self.population.chromosomes.pop();
+            self.population.best_chromosome = best.expect("the stored best was appended");
+        }
         let values: Vec<f64> = self
             .population
             .chromosomes

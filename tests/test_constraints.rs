@@ -949,6 +949,40 @@ mod feasibility_rules {
         }
     }
 
+    /// Violation of 2.0 at genes 1.0 and more for larger genes, so everyone is infeasible.
+    pub(super) fn never_feasible(dna: &[Gene]) -> f64 {
+        1.0 + dna[0].value.abs()
+    }
+
+    /// The fitness the rules give an infeasible individual when nobody is feasible.
+    pub(super) fn rule_fitness(dna: &[Gene], problem_solving: ProblemSolving) -> f64 {
+        match problem_solving {
+            ProblemSolving::Maximization => -never_feasible(dna),
+            _ => never_feasible(dna),
+        }
+    }
+
+    #[test]
+    fn second_run_scores_an_infeasible_best_by_the_rules() {
+        for problem_solving in BOTH {
+            let mut ga = builder(problem_solving, 3, |dna| 100.0 + sphere(dna))
+                .with_constraint_fns(vec![never_feasible])
+                .with_penalty_strategy(PenaltyStrategy::Static { coefficient: 3.0 })
+                .with_constraint_handling(ConstraintHandling::FeasibilityRules)
+                .build()
+                .expect("build");
+            for generations in [3, 0, 2] {
+                ga = ga.with_max_generations(generations);
+                let best = &ga.run().expect("run").best_chromosome;
+                assert_eq!(
+                    best.fitness(),
+                    rule_fitness(best.dna(), problem_solving),
+                    "{problem_solving:?}, run of {generations} generations"
+                );
+            }
+        }
+    }
+
     #[test]
     fn extension_scores_new_individuals_once() {
         for method in [Extension::MassGenesis, Extension::MassDegeneration] {
@@ -1018,7 +1052,9 @@ mod feasibility_rules {
 
 #[cfg(feature = "serde")]
 mod resume {
-    use super::feasibility_rules::{cycling, feasible_vs_infeasible, neg_sphere, unmeasurable};
+    use super::feasibility_rules::{
+        cycling, feasible_vs_infeasible, neg_sphere, never_feasible, rule_fitness, unmeasurable,
+    };
     use super::penalty_direction::{base, builder, excess, sphere, Chrom, Gene, BOTH};
     use super::*;
     use genetic_algorithms::checkpoint::{load_checkpoint, save_checkpoint, Checkpoint};
@@ -1324,6 +1360,23 @@ mod resume {
         assert_one_penalty(&population, &strategy, 1, ProblemSolving::Maximization);
         assert_eq!(population.best_chromosome.dna()[0].value, 1.0);
         assert_eq!(population.best_chromosome.fitness(), 5.0);
+    }
+
+    #[test]
+    fn resume_scores_an_infeasible_best_by_the_rules() {
+        for problem_solving in BOTH {
+            let rules = |generations| {
+                builder(problem_solving, generations, sphere)
+                    .with_constraint_fns(vec![never_feasible])
+                    .with_constraint_handling(ConstraintHandling::FeasibilityRules)
+            };
+            let mut first = rules(3).build().expect("build");
+            first.run().expect("run");
+            let path = save(&format!("rules_best_{problem_solving:?}"), &first, 3);
+            let mut ga = rules(0).with_checkpoint(path).build().expect("build");
+            let best = &ga.run().expect("resume").best_chromosome;
+            assert_eq!(best.fitness(), rule_fitness(best.dna(), problem_solving));
+        }
     }
 
     #[test]
