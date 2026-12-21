@@ -36,7 +36,7 @@ Minor release — additive APIs only. `run()` signatures unchanged. Every item c
 
 ### MSRV (#299)
 
-- [ ] **MSRV-01**: `rust-version = "1.95"` in `Cargo.toml`; the crate builds and tests on 1.95 across feature combinations and wasm32
+- [x] **MSRV-01**: `rust-version = "1.95"` in `Cargo.toml`; the crate builds and tests on 1.95 across feature combinations and wasm32
 - [x] **MSRV-02**: A CI workflow runs `cargo check` and `cargo test` on toolchain 1.95
 - [ ] **MSRV-03**: New compiler/clippy warnings on stable fixed; the MSRV change is stated clearly in CHANGELOG and README
 
@@ -58,7 +58,7 @@ Minor release — additive APIs only. `run()` signatures unchanged. Every item c
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| MSRV-01 | Phase 90 | Pending |
+| MSRV-01 | Phase 90 | Complete |
 | MSRV-02 | Phase 90 | Complete |
 | MSRV-03 | Phase 90 | Pending |
 | CON-01 | Phase 91 | Pending |

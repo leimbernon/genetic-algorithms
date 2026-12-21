@@ -5,16 +5,16 @@ milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 90
 current_phase_name: MSRV Raise to 1.95
 status: executing
-stopped_at: Completed 90-01-PLAN.md
-last_updated: "2026-12-21T12:55:07.793Z"
+stopped_at: Completed 90-02-PLAN.md
+last_updated: "2026-12-21T13:01:47.588Z"
 last_activity: 2026-12-21
 last_activity_desc: Phase 90 execution started
-state_head: 026a4483f14d47bc292ab2f9c35ebef0fe96396b
+state_head: 401947286f0f44d8daf509b90eabc354a31ed709
 progress:
   total_phases: 1
   completed_phases: 0
   total_plans: 3
-  completed_plans: 1
+  completed_plans: 2
   percent: 0
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-20)
 ## Current Position
 
 Phase: 90 (MSRV Raise to 1.95) — EXECUTING
-Plan: 2 of 3
+Plan: 3 of 3
 Status: Ready to execute
 Last activity: 2026-12-21 — Phase 90 execution started
 
@@ -114,8 +114,8 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-21T12:55:07.776Z
-Stopped at: Completed 90-01-PLAN.md
+Last session: 2026-12-21T13:01:47.572Z
+Stopped at: Completed 90-02-PLAN.md
 Resume file: None
 
 Next: `/gsd-plan-phase 90`
@@ -125,7 +125,10 @@ Next: `/gsd-plan-phase 90`
 | Plan | Duration | Tasks | Files |
 |------|----------|-------|-------|
 | Phase 90 P01 | 25min | 2 tasks | 2 files |
+| Phase 90 P02 | 40min | 2 tasks | 9 files |
 
 ## Decisions
 
 - [Phase 90]: Stay on edition 2021; MSRV CI job pinned via dtolnay/rust-toolchain@1.95 with toolchain guard and resolver fallback
+- [Phase 90]: serde_stacker moved to dev-dependencies; serde feature no longer pulls it in (D-08)
+- [Phase 90]: manual_is_multiple_of fixed in 4 src spots, enabled by rust-version 1.95

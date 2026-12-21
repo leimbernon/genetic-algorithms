@@ -264,14 +264,14 @@ Full archive: `.planning/milestones/v3.1.0-ROADMAP.md`
   - The MSRV job is a separate workflow job pinned to 1.95 (not `stable`); confirm the dependency tree still resolves on it. No new dependencies.
   - Closing this phase closes #299.
 
-**Plans**: 1/3 plans executed
+**Plans**: 2/3 plans executed
 
 Plans:
 **Wave 1**
 - [x] 90-01-PLAN.md — Tracer: `rust-version = "1.95"` + new `.github/workflows/msrv.yml` (`dtolnay/rust-toolchain@1.95`, D-03 command set, toolchain guard), proven on a local 1.95 toolchain across the CI feature matrix (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 90-02-PLAN.md — Clean stable lint baseline: clippy fixes, serde_stacker → dev-dependencies, rust-clippy.yml on `dtolnay/rust-toolchain@stable` + checkout v4, full phase gate on stable and 1.95 (wave 2)
+- [x] 90-02-PLAN.md — Clean stable lint baseline: clippy fixes, serde_stacker → dev-dependencies, rust-clippy.yml on `dtolnay/rust-toolchain@stable` + checkout v4, full phase gate on stable and 1.95 (wave 2)
 - [ ] 90-03-PLAN.md — Announce: CHANGELOG `## [3.2.0] - Unreleased` MSRV block, README MSRV line + policy + Prerequisites, stale 1.81 references in CONTRIBUTING/docs (wave 2)
 
 ### Phase 91: Constraint Handling After Generation 0
@@ -370,7 +370,7 @@ Phases execute in numeric order (90 → 91 → 92 → 93 → 94). After Phase 90
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 90. MSRV Raise to 1.95 | 1/3 | In Progress | - |
+| 90. MSRV Raise to 1.95 | 2/3 | In Progress | - |
 | 91. Constraint Handling After Generation 0 | 0/TBD | Not started | - |
 | 92. Wall-Clock Limit & Cooperative Stop for Island and NSGA-II | 0/TBD | Not started | - |
 | 93. Per-Run RNG Context for Ga | 0/TBD | Not started | - |
