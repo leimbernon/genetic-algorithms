@@ -214,6 +214,11 @@ Full archive: `.planning/milestones/v3.1.0-ROADMAP.md`
 **Standard phase gate (every phase)**
 `cargo test`, `cargo test --features serde`, `cargo clippy`, zero rustdoc warnings (`cargo doc --no-deps`), `cargo check --target wasm32-unknown-unknown`, plus `cargo test --test golden_tests` and the CI feature matrix. New test files under `tests/<dir>/` must be declared in their harness (`test_operations.rs` / `test_engines.rs`). Time checks stay gated with `#[cfg(not(target_arch = "wasm32"))]`; rayon call sites use the combined `wasm32 + parallel` gate. The "avoid MSRV-1.82 APIs" rule from v3.1.0 is lifted once Phase 90 merges. No new dependencies.
 
+**Release close-out** (user decision, 2026-12-21)
+- One PR for the whole milestone, opened only after Phases 90-94 are done. Phase 90's two CI checks (`90-UAT.md`) are confirmed on that PR.
+- Every phase updates CHANGELOG `[3.2.0]`, MIGRATION "Upgrading from v3.1 to v3.2.0" and the affected `docs/` pages with its user-visible changes.
+- Before the PR: audit all docs against the shipped changes and version 3.2.0, and replace `Unreleased` in the CHANGELOG with the release date.
+
 **Locked decisions** (settled before roadmap creation; plans must not reopen them)
 
 | # | Decision | Req |
