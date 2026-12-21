@@ -24,7 +24,7 @@ Verification ran in an isolated worktree (`.claude/worktrees/rf-90-...`, now rem
 
 ## Fixed Issues
 
-### WR-01: `upload-sarif@v2` deprecated, clippy job does not gate on warnings
+### WR-01: `upload-sarif@v2` is deprecated and likely broken in the touched clippy workflow
 
 **Files modified:** `.github/workflows/rust-clippy.yml`
 **Commit:** a61c3de
@@ -36,13 +36,13 @@ Verification ran in an isolated worktree (`.claude/worktrees/rf-90-...`, now rem
 - Added `libfontconfig1-dev` (alongside mold). `--all-features` needs it, and `feature-matrix.yml` and `msrv.yml` already install it. It was likely masked before because build failures never failed the job.
 - Verified locally with `clippy-sarif` and `sarif-fmt` installed to the scratchpad. Clean tree: clippy exit 0. With a probe warning injected: exit 101, and SARIF was still produced with `sarif-fmt` output. The probe was reverted.
 
-### WR-02: No `timeout-minutes` or `concurrency` on the workflows
+### WR-02: No `timeout-minutes` or `concurrency` on the new `msrv.yml` job (and none on the clippy job)
 
 **Files modified:** `.github/workflows/msrv.yml`, `.github/workflows/rust-clippy.yml`
 **Commit:** ec7d83c
 **Applied fix:** Job-level `timeout-minutes` (45 for msrv, 30 for clippy) and `concurrency` groups (`msrv-${{ github.ref }}` and `rust-clippy-${{ github.ref }}`) with `cancel-in-progress: true`. Both files parse as YAML.
 
-### IN-01: `msrv.yml` coverage and trigger gaps (partially applied)
+### IN-01: `msrv.yml` coverage and trigger gaps
 
 **Files modified:** `.github/workflows/msrv.yml`
 **Commit:** f59f06f

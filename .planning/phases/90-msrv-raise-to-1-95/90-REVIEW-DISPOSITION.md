@@ -5,15 +5,15 @@ titles: json
 findings:
   - id: WR-01
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "`upload-sarif@v2` is deprecated and likely broken in the touched clippy workflow"
   - id: WR-02
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "No `timeout-minutes` or `concurrency` on the new `msrv.yml` job (and none on the clippy job)"
   - id: IN-01
     severity: info
-    disposition: open
+    disposition: fixed
     title: "`msrv.yml` coverage and trigger gaps"
   - id: IN-02
     severity: info
@@ -23,18 +23,18 @@ findings:
     severity: info
     disposition: fixed
     title: "Inconsistent `is_multiple_of` adoption"
-open: 3
+open: 0
 total: 5
-recorded: 2026-12-21T13:26:40.950Z
+recorded: 2026-12-21T13:26:47.252Z
 ---
 
 # Phase 90: Code Review Disposition
 
 | Finding | Severity | Disposition | Source |
 |---------|----------|-------------|--------|
-| WR-01 | warning | open | - |
-| WR-02 | warning | open | - |
-| IN-01 | info | open | - |
+| WR-01 | warning | fixed | 90-REVIEW-FIX.md |
+| WR-02 | warning | fixed | 90-REVIEW-FIX.md |
+| IN-01 | info | fixed | 90-REVIEW-FIX.md |
 | IN-02 | info | fixed | 90-REVIEW-FIX.md |
 | IN-03 | info | fixed | 90-REVIEW-FIX.md |
 
