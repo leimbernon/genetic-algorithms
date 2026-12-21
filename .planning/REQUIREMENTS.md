@@ -29,10 +29,10 @@ Minor release — additive APIs only. `run()` signatures unchanged. Every item c
 
 ### Constraint handling (#297)
 
-- [ ] **CON-01**: `ConstraintHandling::FeasibilityRules` is applied to offspring every generation in both the standard and lexicase run loops
-- [ ] **CON-02**: `worst_feasible` respects `ProblemSolving`: feasible individuals always outrank infeasible ones under minimisation and maximisation
-- [ ] **CON-03**: `PenaltyStrategy::Adaptive` updates its coefficient every `window_size` generations during the run
-- [ ] **CON-04**: Tests cover CON-01..03 under both minimisation and maximisation
+- [x] **CON-01**: `ConstraintHandling::FeasibilityRules` is applied to offspring every generation in both the standard and lexicase run loops
+- [x] **CON-02**: `worst_feasible` respects `ProblemSolving`: feasible individuals always outrank infeasible ones under minimisation and maximisation
+- [x] **CON-03**: `PenaltyStrategy::Adaptive` updates its coefficient every `window_size` generations during the run
+- [x] **CON-04**: Tests cover CON-01..03 under both minimisation and maximisation
 
 ### MSRV (#299)
 
@@ -61,10 +61,10 @@ Minor release — additive APIs only. `run()` signatures unchanged. Every item c
 | MSRV-01 | Phase 90 | Complete |
 | MSRV-02 | Phase 90 | Complete |
 | MSRV-03 | Phase 90 | Complete |
-| CON-01 | Phase 91 | Pending |
-| CON-02 | Phase 91 | Pending |
-| CON-03 | Phase 91 | Pending |
-| CON-04 | Phase 91 | Pending |
+| CON-01 | Phase 91 | Complete |
+| CON-02 | Phase 91 | Complete |
+| CON-03 | Phase 91 | Complete |
+| CON-04 | Phase 91 | Complete |
 | RUN-01 | Phase 92 | Pending |
 | RUN-02 | Phase 92 | Pending |
 | RUN-03 | Phase 92 | Pending |
