@@ -156,7 +156,7 @@ let constraints: Vec<fn(&[RangeGene<f64>]) -> f64> = vec![
 
 Worked example with `window_size` 10: generations 1 to 10 all have an infeasible best, so at the end of generation 10 the coefficient goes from 1.0 to 1.1. Generations 11 to 20 have a feasible best in 7 generations and an infeasible one in 3, so it stays at 1.1. Generations 21 to 30 all have a feasible best, so at the end of generation 30 it goes back to 1.0. A `window_size` of 0 never adjusts the coefficient.
 
-The coefficient never goes below 0.001 or above 1e12.
+Lowering stops at 0.001 and raising stops at 1e12. An `initial_coefficient` outside that range is not pulled into it: one below 0.001 is not lowered further (the first raise takes it to at least 0.001), and one above 1e12 is not raised further.
 
 When the coefficient changes, every individual and the best so far are priced again on the new coefficient. This needs no fitness function calls. As a consequence, the **reported best fitness may move at a window boundary even though the solution is the same**. This is expected, and it is not progress: a re-priced best does not reset the stagnation counter or count as an improvement. Pricing again also rounds the last digits, so after the first change a new best must beat the old one by more than that rounding error (far below any difference you would see in practice).
 
