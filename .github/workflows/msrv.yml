@@ -47,5 +47,23 @@ jobs:
       - name: cargo check (default features)
         run: cargo check
 
+      - name: cargo check (no default features)
+        run: cargo check --no-default-features
+
+      - name: Install system dependencies for all-features
+        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev
+
+      - name: cargo check (all features)
+        run: cargo check --all-features
+
+      - name: cargo check (wasm32-unknown-unknown)
+        run: cargo check --target wasm32-unknown-unknown --lib
+
       - name: cargo test (default features)
         run: cargo test
+
+      - name: cargo test (serde feature)
+        run: cargo test --features serde
+
+      - name: sccache stats
+        run: sccache --show-stats
