@@ -239,13 +239,14 @@ mod penalty_direction {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::Arc;
 
-    type Chrom = RangeChromosome<f64>;
-    type Gene = RangeGene<f64>;
+    pub(super) type Chrom = RangeChromosome<f64>;
+    pub(super) type Gene = RangeGene<f64>;
     type ExpectedFn = Box<dyn Fn(&[Gene]) -> f64 + Send + Sync>;
 
-    const BOTH: [ProblemSolving; 2] = [ProblemSolving::Minimization, ProblemSolving::Maximization];
+    pub(super) const BOTH: [ProblemSolving; 2] =
+        [ProblemSolving::Minimization, ProblemSolving::Maximization];
 
-    fn sphere(dna: &[Gene]) -> f64 {
+    pub(super) fn sphere(dna: &[Gene]) -> f64 {
         dna.iter().map(|g| g.value * g.value).sum()
     }
 
@@ -254,11 +255,11 @@ mod penalty_direction {
     }
 
     /// How far each gene's magnitude exceeds 1.
-    fn excess(dna: &[Gene]) -> f64 {
+    pub(super) fn excess(dna: &[Gene]) -> f64 {
         dna.iter().map(|g| (g.value.abs() - 1.0).max(0.0)).sum()
     }
 
-    fn builder(
+    pub(super) fn builder(
         problem_solving: ProblemSolving,
         generations: usize,
         fitness: fn(&[Gene]) -> f64,
@@ -591,5 +592,154 @@ mod penalty_direction {
             10 * calls,
             "a cached fitness function would be evaluated far less often"
         );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Feasibility rules in every generation (Phase 91, plan 01, #297)
+// ---------------------------------------------------------------------------
+
+mod feasibility_rules {
+    use super::penalty_direction::{builder, excess, sphere, Chrom, Gene};
+    use super::*;
+    use genetic_algorithms::constraints::ConstraintHandling;
+    use genetic_algorithms::ga::TerminationCause;
+    use genetic_algorithms::population::Population;
+    use genetic_algorithms::stats::GenerationStats;
+    use genetic_algorithms::traits::ChromosomeT;
+    use std::ops::ControlFlow;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+
+    pub(super) fn neg_sphere(dna: &[Gene]) -> f64 {
+        -sphere(dna)
+    }
+
+    /// Initialization closure that hands out the values in turn, one per individual.
+    pub(super) fn cycling(
+        values: Vec<f64>,
+    ) -> impl Fn(usize, Option<&[Gene]>) -> Vec<Gene> + Send + Sync + 'static {
+        let next = AtomicUsize::new(0);
+        move |len, _alleles| {
+            let v = values[next.fetch_add(1, Ordering::SeqCst) % values.len()];
+            (0..len)
+                .map(|i| Gene::new(i as i32, vec![(-10.0, 10.0)], v))
+                .collect()
+        }
+    }
+
+    /// True when `worse` ranks strictly below `better` for the direction.
+    fn ranks_below(problem_solving: ProblemSolving, worse: f64, better: f64) -> bool {
+        match problem_solving {
+            ProblemSolving::Maximization => worse < better,
+            _ => worse > better,
+        }
+    }
+
+    /// The worst feasible fitness and the best infeasible fitness of a population,
+    /// when it holds both kinds.
+    pub(super) fn feasible_vs_infeasible(
+        problem_solving: ProblemSolving,
+        chromosomes: &[Chrom],
+    ) -> Option<(f64, f64)> {
+        let mut worst_feasible: Option<f64> = None;
+        let mut best_infeasible: Option<f64> = None;
+        for c in chromosomes {
+            let f = c.fitness();
+            if excess(c.dna()) > 0.0 {
+                best_infeasible = Some(match best_infeasible {
+                    Some(b) if ranks_below(problem_solving, f, b) => b,
+                    _ => f,
+                });
+            } else {
+                worst_feasible = Some(match worst_feasible {
+                    Some(w) if ranks_below(problem_solving, f, w) => f,
+                    Some(w) => w,
+                    None => f,
+                });
+            }
+        }
+        worst_feasible.zip(best_infeasible)
+    }
+
+    /// Runs 10 generations with half the population infeasible and a better raw
+    /// objective in the infeasible region, and checks every generation.
+    pub(super) fn check_every_generation(
+        problem_solving: ProblemSolving,
+        fitness: fn(&[Gene]) -> f64,
+    ) {
+        let mut ga = builder(problem_solving, 10, fitness)
+            .with_initialization_fn(cycling(vec![0.5, 5.0]))
+            .with_constraint_handling(ConstraintHandling::FeasibilityRules)
+            .build()
+            .expect("build");
+
+        let mixed = AtomicUsize::new(0);
+        let failure: Mutex<Option<String>> = Mutex::new(None);
+        let callback = |generation: &usize,
+                        population: &Population<Chrom>,
+                        _stats: &GenerationStats,
+                        _cause: &TerminationCause| {
+            if let Some((worst_feasible, best_infeasible)) =
+                feasible_vs_infeasible(problem_solving, &population.chromosomes)
+            {
+                mixed.fetch_add(1, Ordering::SeqCst);
+                if !ranks_below(problem_solving, best_infeasible, worst_feasible) {
+                    failure.lock().unwrap().get_or_insert(format!(
+                        "generation {generation}: worst feasible {worst_feasible}, \
+                         best infeasible {best_infeasible}"
+                    ));
+                }
+            }
+            ControlFlow::Continue(())
+        };
+        let best = ga
+            .run_with_callback(Some(callback), 1)
+            .expect("run")
+            .best_chromosome
+            .clone();
+
+        assert_eq!(
+            *failure.lock().unwrap(),
+            None,
+            "{problem_solving:?}: an infeasible individual outranks a feasible one"
+        );
+        assert!(
+            mixed.load(Ordering::SeqCst) >= 1,
+            "{problem_solving:?}: no generation held both kinds"
+        );
+        assert_eq!(
+            excess(best.dna()),
+            0.0,
+            "{problem_solving:?}: the final best is infeasible"
+        );
+    }
+
+    #[test]
+    fn max_worst_feasible_is_the_lowest() {
+        let mut ga = builder(ProblemSolving::Maximization, 0, sphere)
+            .with_initialization_fn(cycling(vec![0.1, 0.9, 1.1]))
+            .with_constraint_handling(ConstraintHandling::FeasibilityRules)
+            .build()
+            .expect("build");
+        let population = ga.run().expect("run");
+
+        let (worst_feasible, best_infeasible) =
+            feasible_vs_infeasible(ProblemSolving::Maximization, &population.chromosomes)
+                .expect("the population must hold both kinds");
+        assert!(
+            worst_feasible > best_infeasible,
+            "worst feasible {worst_feasible} must exceed best infeasible {best_infeasible}"
+        );
+    }
+
+    #[test]
+    fn feasible_outranks_infeasible_every_generation_max() {
+        check_every_generation(ProblemSolving::Maximization, sphere);
+    }
+
+    #[test]
+    fn feasible_outranks_infeasible_every_generation_min() {
+        check_every_generation(ProblemSolving::Minimization, neg_sphere);
     }
 }
