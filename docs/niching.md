@@ -21,6 +21,8 @@ The key idea: instead of converging on a single elite solution, the population m
    ```
    where `d_ij` is the distance between individuals i and j, `sigma_share` is the sharing radius, and `alpha` controls the shape of the sharing function.
 
+With constraint functions set, the feasibility rules are applied again after sharing, so an infeasible individual still ranks below every feasible one. The best individual is judged on its un-shared fitness. See [Constraints](constraints.md).
+
 ### NichingConfiguration
 
 | Parameter | Type | Default | Description |
