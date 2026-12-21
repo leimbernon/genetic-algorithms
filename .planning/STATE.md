@@ -4,17 +4,17 @@ milestone: v3.2.0
 milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 90
 current_phase_name: MSRV Raise to 1.95
-status: executing
-stopped_at: Completed 90-02-PLAN.md
-last_updated: "2026-12-21T13:01:47.588Z"
+status: verifying
+stopped_at: Completed 90-03-PLAN.md
+last_updated: "2026-12-21T13:02:57.022Z"
 last_activity: 2026-12-21
 last_activity_desc: Phase 90 execution started
-state_head: 401947286f0f44d8daf509b90eabc354a31ed709
+state_head: 1c5f19dcfb1c5a4001b5c15ce458230b74baa45a
 progress:
   total_phases: 1
   completed_phases: 0
   total_plans: 3
-  completed_plans: 2
+  completed_plans: 3
   percent: 0
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-20)
 
 Phase: 90 (MSRV Raise to 1.95) — EXECUTING
 Plan: 3 of 3
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-21 — Phase 90 execution started
 
 Progress: [░░░░░░░░░░] 0%
@@ -114,8 +114,8 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-21T13:01:47.572Z
-Stopped at: Completed 90-02-PLAN.md
+Last session: 2026-12-21T13:02:57.006Z
+Stopped at: Completed 90-03-PLAN.md
 Resume file: None
 
 Next: `/gsd-plan-phase 90`
@@ -126,6 +126,7 @@ Next: `/gsd-plan-phase 90`
 |------|----------|-------|-------|
 | Phase 90 P01 | 25min | 2 tasks | 2 files |
 | Phase 90 P02 | 40min | 2 tasks | 9 files |
+| Phase 90 P03 | 10min | 2 tasks | 7 files |
 
 ## Decisions
 
