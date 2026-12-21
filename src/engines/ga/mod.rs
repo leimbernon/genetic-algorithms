@@ -394,6 +394,10 @@ where
     /// Reset to 0 at every boundary and at the start of every run.
     adaptive_penalty_counter: isize,
 
+    /// Re-pricings by the Adaptive penalty in this run: how many there were, and
+    /// the sum of the old and new coefficients. They bound the rounding error.
+    repricings: (f64, f64),
+
     /// Optional Hall of Fame / solution archive. When `None` (default), no
     /// archive is maintained and there is zero overhead.
     hall_of_fame: Option<HallOfFame<U>>,
@@ -467,6 +471,7 @@ where
             repair_operator: None,
             penalty_coefficient: 0.0,
             adaptive_penalty_counter: 0,
+            repricings: (0.0, 0.0),
             hall_of_fame: None,
             seeds: None,
             checkpoint_path: None,

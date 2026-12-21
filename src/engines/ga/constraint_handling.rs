@@ -271,6 +271,32 @@ where
         }
     }
 
+    /// Bound on the rounding error in `fitness`, the price of `c` under the Adaptive penalty.
+    ///
+    /// Each re-pricing adds the rounding of one sum and one product, so the
+    /// bound grows with their number and with the coefficients used. Recovering
+    /// the raw objective of a Baldwinian individual rounds too; that is allowed
+    /// about 1e-12 of the price. Otherwise the bound is 0.0 before the first
+    /// re-pricing, and always for a feasible individual.
+    fn price_error(&self, c: &U, fitness: f64) -> f64 {
+        let (count, coefficients) = self.repricings;
+        let recovered = if self.learns_raw_objective() {
+            4096.0
+        } else {
+            0.0
+        };
+        if count + recovered == 0.0 {
+            return 0.0;
+        }
+        let violation = self.violation(c).max(0.0);
+        if !violation.is_finite() || !fitness.is_finite() {
+            return 0.0; // never re-priced
+        }
+        let count = if violation > 0.0 { count + 1.0 } else { 0.0 };
+        let price = fitness.abs() + self.penalty_coefficient * violation;
+        f64::EPSILON * ((count + recovered) * price + coefficients * violation)
+    }
+
     /// Moves the Adaptive penalty coefficient at the end of a `window_size` window (D-01 to D-04).
     ///
     /// Every generation records whether the generation's best individual is
@@ -338,6 +364,7 @@ where
             return;
         }
         self.penalty_coefficient = new;
+        self.repricings = (self.repricings.0 + 1.0, self.repricings.1 + old + new);
 
         let shift = PenaltyStrategy::Static {
             coefficient: new - old,
@@ -368,7 +395,9 @@ where
     /// `values[i]` is the fitness on which chromosome `i` is judged. With the
     /// rules active a candidate beats another when its violation is lower, or
     /// when both are feasible and its fitness is strictly better (D-07).
-    /// Without the rules every violation is `0.0`, so only fitness decides.
+    /// Without the rules every violation is `0.0`, so only fitness decides, and
+    /// under an Adaptive penalty a gain within the rounding error of re-pricing
+    /// does not replace the stored best.
     pub(crate) fn update_best(&mut self, values: &[f64]) -> bool {
         if values.is_empty() {
             return false;
@@ -414,12 +443,18 @@ where
         let replace = if !self.population.best_chromosome_is_set {
             true
         } else {
+            let (stored, candidate) = (
+                &self.population.best_chromosome,
+                &self.population.chromosomes[best_idx],
+            );
+            let (old, new) = (stored.fitness(), values[best_idx]);
+            let margin = self.price_error(stored, old) + self.price_error(candidate, new);
             beats(
                 violation_of(best_idx),
-                values[best_idx],
-                self.rule_violation(&self.population.best_chromosome),
-                self.population.best_chromosome.fitness(),
-            )
+                new,
+                self.rule_violation(stored),
+                old,
+            ) && (margin == 0.0 || (new - old).abs() > margin)
         };
         if replace {
             let mut best = self.population.chromosomes[best_idx].clone();
@@ -448,6 +483,7 @@ where
         let threads = self.configuration.number_of_threads;
         let has_constraints = self.constraint_fns.is_some();
         self.adaptive_penalty_counter = 0;
+        self.repricings = (0.0, 0.0);
         let prior = has_constraints && (resumed || self.population.best_chromosome_is_set);
         let had_best = prior && self.population.best_chromosome_is_set;
 
@@ -1042,6 +1078,39 @@ mod tests {
                 ga.population.best_chromosome.fitness(),
                 other + sign * (new - 4.0),
             );
+        }
+    }
+
+    /// Three raises and back: the drift is within the margin, a real gain is not.
+    #[test]
+    fn adaptive_margin_ignores_drift_and_keeps_real_progress() {
+        for (ps, sign) in [
+            (ProblemSolving::Minimization, 1.0),
+            (ProblemSolving::Maximization, -1.0),
+        ] {
+            let mut ga = adaptive_ga(ps, 0.3, 1);
+            let raw = 1.0 / 3.0;
+            let price = |raw: f64, coefficient: f64| raw + sign * coefficient * 1.0;
+            ga.population = Population::new(vec![infeasible(price(raw, 0.3))]);
+            assert!(ga.update_best(&fitnesses(&ga)));
+            // Without a re-pricing every strict gain counts, however small.
+            let gain = [price(raw, 0.3) - sign * f64::EPSILON];
+            assert!(ga.update_best(&gain));
+
+            adapt(&mut ga, 1, 30);
+            let best = ga.population.best_chromosome.fitness();
+            let fresh = price(raw, ga.penalty_coefficient);
+            assert_close(best, fresh);
+            for drifted in [fresh, best - sign * 2.0 * f64::EPSILON] {
+                assert!(!ga.update_best(&[drifted]), "{ps:?}: {drifted} vs {best}");
+            }
+            assert!(ga.update_best(&[best - sign * 1e-9]), "{ps:?}: a real gain");
+
+            // Feasible fitness is never re-priced, so it is compared exactly.
+            ga.population = Population::new(vec![feasible(raw)]);
+            ga.population.best_chromosome = feasible(raw + sign * f64::EPSILON);
+            ga.population.best_chromosome_is_set = true;
+            assert!(ga.update_best(&[raw]));
         }
     }
 

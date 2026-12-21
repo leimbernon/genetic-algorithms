@@ -1696,6 +1696,37 @@ mod adaptive_penalty {
         }
     }
 
+    /// The stored best is priced by a chain of re-pricings and a new offspring in
+    /// one step. The two differ in the last bits, and that is not progress either.
+    #[test]
+    fn adaptive_rounding_is_not_progress() {
+        fn third(_dna: &[Gene]) -> f64 {
+            1.0 / 3.0
+        }
+        fn seven_tenths(_dna: &[Gene]) -> f64 {
+            0.7
+        }
+        for problem_solving in BOTH {
+            for (window, limit, starts) in [(5, 20, 100), (1, 300, 10)] {
+                for start in 1..=starts {
+                    let initial = 0.37 * start as f64;
+                    let mut ga = builder(problem_solving, 2 * limit, third)
+                        .with_constraint_fns(vec![seven_tenths])
+                        .with_penalty_strategy(adaptive(initial, window))
+                        .with_stagnation_limit(limit)
+                        .build()
+                        .expect("build");
+                    ga.run().expect("run");
+                    assert_eq!(
+                        ga.stats().len(),
+                        limit,
+                        "{problem_solving:?}, initial {initial}, window {window}"
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn adaptive_with_niching_stays_exact() {
         for problem_solving in BOTH {

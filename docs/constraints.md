@@ -158,7 +158,7 @@ Worked example with `window_size` 10: generations 1 to 10 all have an infeasible
 
 The coefficient never goes below 0.001 or above 1e12.
 
-When the coefficient changes, every individual and the best so far are priced again on the new coefficient. This needs no fitness function calls. As a consequence, the **reported best fitness may move at a window boundary even though the solution is the same**. This is expected, and it is not progress: a re-priced best does not reset the stagnation counter or count as an improvement.
+When the coefficient changes, every individual and the best so far are priced again on the new coefficient. This needs no fitness function calls. As a consequence, the **reported best fitness may move at a window boundary even though the solution is the same**. This is expected, and it is not progress: a re-priced best does not reset the stagnation counter or count as an improvement. Pricing again also rounds the last digits, so after the first change a new best must beat the old one by more than that rounding error (far below any difference you would see in practice).
 
 With the feasibility rules on, the coefficient does not move.
 
