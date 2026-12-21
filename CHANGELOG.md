@@ -14,6 +14,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `serde_stacker` is no longer pulled in by the `serde` feature; it is now only a dev-dependency used by the test suite. The public API is unchanged. Users who serialize very deep GP trees add `serde_stacker` to their own dependencies.
 - The CI clippy job now runs on `dtolnay/rust-toolchain@stable` and fails on any warning. The lint findings that stable clippy reports at the new MSRV are fixed, mainly `x % n == 0` becoming `x.is_multiple_of(n)`; no public API change.
 
+### Fixed — Constraint handling after generation 0 (GitHub #297, Phase 91)
+- `ConstraintHandling::FeasibilityRules` now ranks the whole population in every generation, in `run()` and `run_lexicase()`. Before, it ran only on the initial population, so from generation 1 on infeasible offspring were no longer ranked below feasible ones.
+- The worst feasible fitness follows the problem direction, so an infeasible individual no longer outranks a feasible one when maximising.
+- With the rules on, a feasible individual always replaces an infeasible best, and only a feasible individual can end the run with `TerminationCause::FitnessTargetReached`.
+- `PenaltyStrategy::Adaptive` now adjusts its coefficient during the run. Before, it stayed at its initial value. The best individual is observed every generation, and the coefficient changes only after a window of `window_size` generations that was entirely feasible or entirely infeasible.
+- Behaviour change: the Adaptive direction follows Bean & Hadj-Alouane (1997). An infeasible best raises the coefficient and a feasible best lowers it, the reverse of what the documentation said.
+- When the coefficient changes, all individuals and the best so far are priced again without extra fitness calls, so the reported best fitness may move at a window boundary although the solution is the same.
+- In the lexicase loop, parents used to lose their Static, Dynamic or Adaptive penalty after selection. They are now priced in every generation, which changes seeded constrained lexicase runs. Individuals added or changed by an extension strategy also carry their penalty now.
+- A resumed run or a second `run()` with constraint functions no longer penalises twice. It evaluates the individuals and the best so far once more and scores them once with the current settings, also when the checkpoint came from an unconstrained run, so it costs one evaluation per individual plus one. The Adaptive coefficient restarts at `initial_coefficient` on a resume.
+- Seeded runs with constraint functions give different results from 3.1.0. Runs without constraint functions are unchanged. See `MIGRATION.md` and `docs/constraints.md`.
+- `docs/constraints.md` is rewritten: its example now compiles, and it no longer names a penalty kind, a repair trait and builder methods that the crate does not have.
+
 ## [3.1.0] - 2026-12-15
 
 ### Added — Permutation local search (GitHub #296, #153, Phase 89)

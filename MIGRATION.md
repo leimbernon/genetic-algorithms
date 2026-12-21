@@ -890,3 +890,23 @@ it to your own dependencies:
 genetic_algorithms = { version = "3.2.0", features = ["serde"] }
 serde_stacker = "0.1"
 ```
+
+## Constrained runs give different results
+
+**Who is affected:** runs that set constraint functions with `with_constraint_fns`. Runs without constraint functions give the same results as in 3.1.0. No code change is needed: the same builder calls compile and run.
+
+What changes (GitHub #297):
+
+- **Feasibility rules.** With `ConstraintHandling::FeasibilityRules`, the rules now rank the whole population in every generation, not only the initial one. Infeasible individuals rank below feasible ones throughout the run, and this also holds when maximising. A feasible individual always replaces an infeasible best, and only a feasible individual can reach the fitness target.
+- **Adaptive penalty.** `PenaltyStrategy::Adaptive` now moves its coefficient during the run. An infeasible best raises it by 10 % after a window of `window_size` generations, and a feasible best lowers it by 10 % after such a window. This is the reverse of what the 3.1 documentation said. Before, the coefficient never moved. Because everyone is priced again when it moves, the reported best fitness may change at a window boundary although the solution is the same.
+- **Lexicase.** In `run_lexicase()`, parents used to lose their penalty after selection and are now priced in every generation.
+- **Resume and a second `run()`.** With constraint functions set, whatever the penalty strategy, the loaded individuals and the best so far are evaluated once and scored once with the settings of the current run. This costs one fitness evaluation per individual plus one, and it is what makes it safe to add constraints to a checkpoint of an unconstrained run. The Adaptive coefficient restarts at `initial_coefficient` on a resume.
+
+What to check after upgrading:
+
+- Saved reference results of constrained runs with a fixed seed: they will differ.
+- Code that reads the fitness of infeasible individuals. With the feasibility rules, that fitness is computed from the worst feasible fitness and the violation, not from the objective.
+- A fitness target used together with the feasibility rules. An infeasible individual can no longer end the run.
+- An `initial_coefficient` that you tuned for the old constant behaviour of the Adaptive penalty. It is now only the starting value.
+
+See [docs/constraints.md](docs/constraints.md) for the rules, the window behaviour and the limits.
