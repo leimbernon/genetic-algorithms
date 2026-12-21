@@ -278,11 +278,14 @@ mod lexicase_feasibility_rules {
     use genetic_algorithms::{
         configuration::ProblemSolving,
         constraints::ConstraintHandling,
-        ga::TerminationCause,
-        operations::Selection,
+        ga::{Ga, TerminationCause},
+        operations::{Extension, Selection},
         population::Population,
         stats::GenerationStats,
-        traits::{ChromosomeT, ConfigurationT, LinearChromosome, SelectionConfig},
+        traits::{
+            ChromosomeT, ConfigurationT, ExtensionConfig, LinearChromosome, NichingConfig,
+            SelectionConfig,
+        },
     };
     use std::ops::ControlFlow;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -310,7 +313,7 @@ mod lexicase_feasibility_rules {
     ) -> impl Fn(usize, Option<&[Gene]>) -> Vec<Gene> + Send + Sync + 'static {
         let next = AtomicUsize::new(0);
         move |len, _alleles| {
-            let id = if next.fetch_add(1, Ordering::SeqCst) % 4 == 0 {
+            let id = if next.fetch_add(1, Ordering::SeqCst).is_multiple_of(4) {
                 feasible_id
             } else {
                 infeasible_id
@@ -325,15 +328,34 @@ mod lexicase_feasibility_rules {
         feasible_id: i32,
         infeasible_id: i32,
     ) {
+        check_with(
+            problem_solving,
+            constraint,
+            feasible_id,
+            infeasible_id,
+            |ga| ga,
+        );
+    }
+
+    /// `configure` adds whatever the case under test needs (niching, extension).
+    fn check_with(
+        problem_solving: ProblemSolving,
+        constraint: fn(&[Gene]) -> f64,
+        feasible_id: i32,
+        infeasible_id: i32,
+        configure: impl FnOnce(Ga<MultiCaseChromosome>) -> Ga<MultiCaseChromosome>,
+    ) {
         // Few couples: the parents are not all replaced, so both kinds survive a while.
-        let mut ga = build_ga(Selection::Lexicase)
-            .with_number_of_couples(2)
-            .with_problem_solving(problem_solving)
-            .with_initialization_fn(init_with(feasible_id, infeasible_id))
-            .with_constraint_fns(vec![constraint])
-            .with_constraint_handling(ConstraintHandling::FeasibilityRules)
-            .build()
-            .expect("build");
+        let mut ga = configure(
+            build_ga(Selection::Lexicase)
+                .with_number_of_couples(2)
+                .with_problem_solving(problem_solving)
+                .with_initialization_fn(init_with(feasible_id, infeasible_id))
+                .with_constraint_fns(vec![constraint])
+                .with_constraint_handling(ConstraintHandling::FeasibilityRules),
+        )
+        .build()
+        .expect("build");
 
         let mixed = AtomicUsize::new(0);
         let failure: Mutex<Option<String>> = Mutex::new(None);
@@ -405,5 +427,111 @@ mod lexicase_feasibility_rules {
     #[test]
     fn lexicase_feasibility_every_generation_min() {
         check_every_generation(ProblemSolving::Minimization, below_20, 8, 1);
+    }
+
+    #[test]
+    fn lexicase_feasibility_with_niching() {
+        for (problem_solving, constraint, feasible_id, infeasible_id) in [
+            (
+                ProblemSolving::Maximization,
+                above_14 as fn(&[Gene]) -> f64,
+                1,
+                8,
+            ),
+            (ProblemSolving::Minimization, below_20, 8, 1),
+        ] {
+            check_with(
+                problem_solving,
+                constraint,
+                feasible_id,
+                infeasible_id,
+                |ga| {
+                    ga.with_niching_enabled(true)
+                        .with_niching_sigma_share(5.0)
+                        .with_niching_alpha(1.0)
+                },
+            );
+        }
+    }
+
+    #[test]
+    fn lexicase_feasibility_after_extension() {
+        for (problem_solving, constraint, feasible_id, infeasible_id) in [
+            (
+                ProblemSolving::Maximization,
+                above_14 as fn(&[Gene]) -> f64,
+                1,
+                8,
+            ),
+            (ProblemSolving::Minimization, below_20, 8, 1),
+        ] {
+            check_with(
+                problem_solving,
+                constraint,
+                feasible_id,
+                infeasible_id,
+                |ga| {
+                    ga.with_extension_method(Extension::MassGenesis)
+                        .with_extension_diversity_threshold(1e9)
+                },
+            );
+        }
+    }
+
+    /// A checkpoint of an unconstrained run is priced once by the resuming run.
+    #[cfg(feature = "serde")]
+    #[test]
+    fn lexicase_resume_prices_an_unconstrained_checkpoint() {
+        use genetic_algorithms::checkpoint::{save_checkpoint, Checkpoint};
+        use genetic_algorithms::constraints::PenaltyStrategy;
+        use genetic_algorithms::traits::StoppingConfig;
+
+        fn mean_id(dna: &[Gene]) -> f64 {
+            dna.iter().map(|g| f64::from(g.id)).sum::<f64>() / dna.len() as f64
+        }
+
+        let mut first = build_ga(Selection::Lexicase)
+            .with_problem_solving(ProblemSolving::Maximization)
+            .with_initialization_fn(init_with(1, 8))
+            .with_max_generations(3)
+            .build()
+            .expect("build");
+        first.run_lexicase().expect("first run");
+        let path =
+            std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("phase91_lexicase_resume.json");
+        let checkpoint = Checkpoint {
+            population: first.population.clone(),
+            configuration: first.configuration.clone(),
+            generation: 3,
+            stats: first.stats().to_vec(),
+        };
+        save_checkpoint(&checkpoint, &path).expect("save the checkpoint");
+
+        let mut ga = build_ga(Selection::Lexicase)
+            .with_problem_solving(ProblemSolving::Maximization)
+            .with_max_generations(0)
+            .with_constraint_fns(vec![above_14])
+            .with_penalty_strategy(PenaltyStrategy::Static { coefficient: 4.0 })
+            .with_checkpoint(path)
+            .build()
+            .expect("build");
+        let population = ga.run_lexicase().expect("resume");
+
+        let mut infeasible = 0;
+        for c in population
+            .chromosomes
+            .iter()
+            .chain(std::iter::once(&population.best_chromosome))
+        {
+            let violation = above_14(c.dna());
+            infeasible += usize::from(violation > 0.0);
+            let want = if violation > 0.0 {
+                mean_id(c.dna()) - 4.0 * violation
+            } else {
+                mean_id(c.dna())
+            };
+            assert_eq!(c.fitness(), want, "not exactly one penalty");
+        }
+        assert!(infeasible > 0, "the test needs infeasible individuals");
     }
 }

@@ -1227,6 +1227,13 @@ where
     /// The user must still provide `fitness_fn` and `initialization_fn`
     /// in the builder chain (these are not serializable).
     ///
+    /// With constraint functions set (`with_constraint_fns`), the loaded
+    /// individuals and the best so far are evaluated once and scored once by the
+    /// constraint settings of this run, because the file does not say how their
+    /// fitness was priced. That costs one fitness evaluation per individual plus
+    /// one for the stored best. Without constraint functions the loaded fitness
+    /// is used as it is.
+    ///
     /// # Generation counting (D-05)
     /// Uses absolute mode: the generation loop starts from
     /// `checkpoint.generation` and runs for `max_generations` additional
@@ -1526,6 +1533,9 @@ where
         // when every parent pair passes the crossover probability roll.
         let mut offspring_buf: Vec<U> =
             Vec::with_capacity(self.configuration.limit_configuration.population_size * 2);
+        // Fitness before niching shares it, kept aside in constrained runs so that the
+        // shared values never enter the penalty arithmetic or the best-so-far update.
+        let mut unshared: Vec<f64> = Vec::new();
 
         for i in start_gen..total_gens {
             age += 1;
@@ -1682,6 +1692,8 @@ where
             };
 
             //3- Insert the children in the population
+            // Selection has used the shared values by now; the rules need the real ones.
+            constraint_handling::restore_unshared(&mut self.population.chromosomes, &mut unshared);
             self.merge_offspring(&mut offspring_buf);
 
             //3b- Hall of Fame update: evaluate all population chromosomes for archive entry
@@ -1765,6 +1777,9 @@ where
             // Apply niching / fitness sharing if configured
             if let Some(ref niching_config) = self.configuration.niching_configuration {
                 if niching_config.enabled {
+                    if self.constraint_fns.is_some() {
+                        unshared.clone_from(&fitness_values);
+                    }
                     // Extract DNA slices for distance computation
                     let dna_slices: Vec<&[U::Gene]> = self
                         .population
@@ -1805,11 +1820,23 @@ where
                     {
                         chromosome.set_fitness(shared_fitness);
                     }
+                    // Sharing can put an infeasible individual ahead of a feasible one.
+                    if self.constraint_fns.is_some() {
+                        self.apply_feasibility_rules();
+                        fitness_values.clear();
+                        fitness_values
+                            .extend(self.population.chromosomes.iter().map(|c| c.fitness()));
+                    }
                 }
             }
 
             //5- Sets the best chromosome (scan fitness_values, no second chromosome traversal)
-            let best_replaced = self.update_best(&fitness_values);
+            // Constrained niching runs judge the best on the un-shared fitness.
+            let best_replaced = self.update_best(if unshared.is_empty() {
+                &fitness_values
+            } else {
+                &unshared
+            });
 
             // Collect per-generation statistics
             let mut gen_stats =
@@ -1845,6 +1872,11 @@ where
             // Apply extension strategy if configured and diversity is low
             if let Some(ref ext_config) = self.configuration.extension_configuration {
                 if extension::should_trigger_extension(ext_config, gen_stats.diversity) {
+                    // The strategy reorders the population: undo the sharing first.
+                    constraint_handling::restore_unshared(
+                        &mut self.population.chromosomes,
+                        &mut unshared,
+                    );
                     extension_ops::factory(
                         ext_config.method,
                         &mut self.population.chromosomes,
@@ -1860,6 +1892,9 @@ where
                             threshold: ext_config.diversity_threshold,
                         })
                     });
+
+                    // Individuals from here on are regrown and still unscored.
+                    let kept = self.population.chromosomes.len();
 
                     // Regrow population if extension reduced it
                     if self.population.chromosomes.len() < initial_population_size {
@@ -1948,12 +1983,8 @@ where
                     }
 
                     // Recalculate fitness for chromosomes marked with NaN
-                    // (e.g., after MassDegeneration)
-                    for c in self.population.chromosomes.iter_mut() {
-                        if c.fitness().is_nan() {
-                            c.calculate_fitness();
-                        }
-                    }
+                    // (e.g., after MassDegeneration) and score the new individuals once
+                    self.rescore_after_extension(kept, age);
                 }
             }
 
@@ -2439,6 +2470,9 @@ where
         // when every parent pair passes the crossover probability roll.
         let mut offspring_buf: Vec<U> =
             Vec::with_capacity(self.configuration.limit_configuration.population_size * 2);
+        // Fitness before niching shares it, kept aside in constrained runs so that the
+        // shared values never enter the penalty arithmetic or the best-so-far update.
+        let mut unshared: Vec<f64> = Vec::new();
 
         for i in start_gen..total_gens {
             age += 1;
@@ -2464,6 +2498,8 @@ where
             // regardless of crossover configuration so multi-parent UNDX/SPX/PCX group sizes
             // cannot silently desync from factory_lexicase output. factory_lexicase does not
             // accept a num_parents argument — the 2-parent constraint is enforced internally.
+            // The previous generation's niching shared the fitness; undo that first.
+            constraint_handling::restore_unshared(&mut self.population.chromosomes, &mut unshared);
             let parents = crate::operations::selection::factory_lexicase(
                 &mut self.population.chromosomes,
                 self.configuration.selection_configuration,
@@ -2673,6 +2709,9 @@ where
             // Apply niching / fitness sharing if configured
             if let Some(ref niching_config) = self.configuration.niching_configuration {
                 if niching_config.enabled {
+                    if self.constraint_fns.is_some() {
+                        unshared.clone_from(&fitness_values);
+                    }
                     // Extract DNA slices for distance computation
                     let dna_slices: Vec<&[U::Gene]> = self
                         .population
@@ -2713,11 +2752,23 @@ where
                     {
                         chromosome.set_fitness(shared_fitness);
                     }
+                    // Sharing can put an infeasible individual ahead of a feasible one.
+                    if self.constraint_fns.is_some() {
+                        self.apply_feasibility_rules();
+                        fitness_values.clear();
+                        fitness_values
+                            .extend(self.population.chromosomes.iter().map(|c| c.fitness()));
+                    }
                 }
             }
 
             //5- Sets the best chromosome (scan fitness_values, no second chromosome traversal)
-            let best_replaced = self.update_best(&fitness_values);
+            // Constrained niching runs judge the best on the un-shared fitness.
+            let best_replaced = self.update_best(if unshared.is_empty() {
+                &fitness_values
+            } else {
+                &unshared
+            });
 
             // Collect per-generation statistics
             let mut gen_stats =
@@ -2753,6 +2804,11 @@ where
             // Apply extension strategy if configured and diversity is low
             if let Some(ref ext_config) = self.configuration.extension_configuration {
                 if extension::should_trigger_extension(ext_config, gen_stats.diversity) {
+                    // The strategy reorders the population: undo the sharing first.
+                    constraint_handling::restore_unshared(
+                        &mut self.population.chromosomes,
+                        &mut unshared,
+                    );
                     extension_ops::factory(
                         ext_config.method,
                         &mut self.population.chromosomes,
@@ -2768,6 +2824,9 @@ where
                             threshold: ext_config.diversity_threshold,
                         })
                     });
+
+                    // Individuals from here on are regrown and still unscored.
+                    let kept = self.population.chromosomes.len();
 
                     // Regrow population if extension reduced it
                     if self.population.chromosomes.len() < initial_population_size {
@@ -2856,12 +2915,8 @@ where
                     }
 
                     // Recalculate fitness for chromosomes marked with NaN
-                    // (e.g., after MassDegeneration)
-                    for c in self.population.chromosomes.iter_mut() {
-                        if c.fitness().is_nan() {
-                            c.calculate_fitness();
-                        }
-                    }
+                    // (e.g., after MassDegeneration) and score the new individuals once
+                    self.rescore_after_extension(kept, age);
                 }
             }
 

@@ -234,12 +234,28 @@ where
     /// With constraint functions the population is then scored once: penalty
     /// first, then the feasibility rules, and the best is picked again on the
     /// scored values (`Population::fitness_calculation` picks it on raw fitness).
-    pub(crate) fn score_initial_population(&mut self, _resumed: bool) -> Result<(), GaError> {
-        self.population.fitness_calculation(
-            self.configuration.number_of_threads,
-            self.configuration.limit_configuration.problem_solving,
-        );
-        if self.constraint_fns.is_none() {
+    ///
+    /// A population that has been through a run before (`resumed`, or its
+    /// `best_chromosome_is_set` is already true: a second `run()`, a population
+    /// assigned from another run) holds fitness whose pricing is unknown: a
+    /// checkpoint does not say how it was penalised, or whether niching shared
+    /// it. With constraint functions it is therefore evaluated again, the stored
+    /// best included, and scored once. Without constraint functions nothing is
+    /// evaluated again.
+    pub(crate) fn score_initial_population(&mut self, resumed: bool) -> Result<(), GaError> {
+        let problem_solving = self.configuration.limit_configuration.problem_solving;
+        let threads = self.configuration.number_of_threads;
+        let has_constraints = self.constraint_fns.is_some();
+        let prior = has_constraints && (resumed || self.population.best_chromosome_is_set);
+        let had_best = prior && self.population.best_chromosome_is_set;
+
+        if prior {
+            self.reevaluate_loaded_population(had_best, threads, problem_solving)?;
+        } else {
+            self.population
+                .fitness_calculation(threads, problem_solving);
+        }
+        if !has_constraints {
             return Ok(());
         }
 
@@ -254,10 +270,21 @@ where
             }
         }
 
+        // `age` restarts at 0 in every run, so a loaded population competes with
+        // offspring priced at generation 1 and is priced at generation 1 too.
+        let generation = usize::from(prior);
         let mut chromosomes = std::mem::take(&mut self.population.chromosomes);
-        self.penalise(&mut chromosomes, 0);
+        if had_best {
+            // The stored best was appended before the evaluation; it is last.
+            let mut best = chromosomes.pop().expect("the stored best was appended");
+            self.penalise(std::slice::from_mut(&mut best), generation);
+            self.population.best_chromosome = best;
+            self.population.best_chromosome_is_set = true;
+        } else {
+            self.population.best_chromosome_is_set = false;
+        }
+        self.penalise(&mut chromosomes, generation);
         self.population.chromosomes = chromosomes;
-        self.population.best_chromosome_is_set = false;
         self.apply_feasibility_rules();
         let values: Vec<f64> = self
             .population
@@ -267,6 +294,82 @@ where
             .collect();
         self.update_best(&values);
         Ok(())
+    }
+
+    /// Evaluates a loaded or reused population again, with the stored best appended last.
+    ///
+    /// Chromosomes skip their fitness function when serialised, so the
+    /// engine's own function (or the batch evaluator) is installed, never the
+    /// default one, which returns 0.0. Does nothing to the fitness when neither
+    /// exists: the population then keeps whatever it holds.
+    fn reevaluate_loaded_population(
+        &mut self,
+        had_best: bool,
+        threads: usize,
+        problem_solving: ProblemSolving,
+    ) -> Result<(), GaError> {
+        if had_best {
+            let best = self.population.best_chromosome.clone();
+            self.population.chromosomes.push(best);
+        }
+        if let Some(evaluator) = self.batch_evaluator.as_ref().map(Arc::clone) {
+            let cache = self.fitness_cache.as_ref().map(Arc::clone);
+            if let Err(e) =
+                batch::batch_evaluate(evaluator, cache, &mut self.population.chromosomes)
+            {
+                if had_best {
+                    self.population.chromosomes.pop();
+                }
+                return Err(e);
+            }
+        } else if let Some(fitness_fn) = self.fitness_fn.as_ref().map(Arc::clone) {
+            for c in self.population.chromosomes.iter_mut() {
+                let ff = Arc::clone(&fitness_fn);
+                c.set_fitness_fn(move |genes| ff(genes));
+                c.set_fitness(f64::NAN);
+            }
+            // Evaluates exactly the NaN fitness set above.
+            self.population
+                .fitness_calculation(threads, problem_solving);
+        }
+        Ok(())
+    }
+
+    /// Scores the individuals an extension strategy changed (D-05).
+    ///
+    /// Every individual whose fitness is NaN is recalculated, as before. With
+    /// constraint functions, each recalculated individual and each one at index
+    /// `kept` or later (regrown after the strategy ran) is penalised exactly
+    /// once with `generation`; the others keep the fitness they had. The
+    /// feasibility rules then run over the whole population.
+    pub(crate) fn rescore_after_extension(&mut self, kept: usize, generation: usize) {
+        let constrained = self.constraint_fns.is_some();
+        let mut chromosomes = std::mem::take(&mut self.population.chromosomes);
+        for (index, c) in chromosomes.iter_mut().enumerate() {
+            let recalculated = c.fitness().is_nan();
+            if recalculated {
+                c.calculate_fitness();
+            }
+            if constrained && (recalculated || index >= kept) {
+                self.penalise(std::slice::from_mut(c), generation);
+            }
+        }
+        self.population.chromosomes = chromosomes;
+        self.apply_feasibility_rules();
+    }
+}
+
+/// Writes the un-shared fitness kept before niching back, in order, and empties `unshared`.
+///
+/// An empty vector means there is nothing to do, which is always the case
+/// without constraint functions. A free function because the extension
+/// configuration is borrowed from the engine when it is called.
+pub(crate) fn restore_unshared<U>(chromosomes: &mut [U], unshared: &mut Vec<f64>)
+where
+    U: LinearChromosome,
+{
+    for (c, fitness) in chromosomes.iter_mut().zip(unshared.drain(..)) {
+        c.set_fitness(fitness);
     }
 }
 

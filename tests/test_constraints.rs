@@ -259,11 +259,8 @@ mod penalty_direction {
         dna.iter().map(|g| (g.value.abs() - 1.0).max(0.0)).sum()
     }
 
-    pub(super) fn builder(
-        problem_solving: ProblemSolving,
-        generations: usize,
-        fitness: fn(&[Gene]) -> f64,
-    ) -> Ga<Chrom> {
+    /// The common setup, without a fitness function and without constraint functions.
+    pub(super) fn base(problem_solving: ProblemSolving, generations: usize) -> Ga<Chrom> {
         Ga::new()
             .with_population_size(30)
             .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(5))
@@ -277,6 +274,14 @@ mod penalty_direction {
             .with_survivor_method(Survivor::Fitness)
             .with_alleles(vec![RangeGene::new(0, vec![(-10.0_f64, 10.0)], 0.0)])
             .with_initialization_fn(range_random_initialization::<f64>)
+    }
+
+    pub(super) fn builder(
+        problem_solving: ProblemSolving,
+        generations: usize,
+        fitness: fn(&[Gene]) -> f64,
+    ) -> Ga<Chrom> {
+        base(problem_solving, generations)
             .with_fitness_fn(fitness)
             .with_constraint_fns(vec![excess])
     }
@@ -600,13 +605,14 @@ mod penalty_direction {
 // ---------------------------------------------------------------------------
 
 mod feasibility_rules {
-    use super::penalty_direction::{builder, excess, sphere, Chrom, Gene};
+    use super::penalty_direction::{builder, excess, sphere, Chrom, Gene, BOTH};
     use super::*;
     use genetic_algorithms::constraints::ConstraintHandling;
     use genetic_algorithms::ga::TerminationCause;
+    use genetic_algorithms::operations::Extension;
     use genetic_algorithms::population::Population;
     use genetic_algorithms::stats::GenerationStats;
-    use genetic_algorithms::traits::ChromosomeT;
+    use genetic_algorithms::traits::{ChromosomeT, ExtensionConfig, NichingConfig};
     use std::ops::ControlFlow;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
@@ -668,11 +674,29 @@ mod feasibility_rules {
         problem_solving: ProblemSolving,
         fitness: fn(&[Gene]) -> f64,
     ) {
-        let mut ga = builder(problem_solving, 10, fitness)
-            .with_initialization_fn(cycling(vec![0.5, 5.0, 5.0, 5.0]))
-            .with_constraint_handling(ConstraintHandling::FeasibilityRules)
-            .build()
-            .expect("build");
+        check_with(
+            problem_solving,
+            fitness,
+            cycling(vec![0.5, 5.0, 5.0, 5.0]),
+            |ga| ga,
+        );
+    }
+
+    /// Runs 10 generations of the rules from `init` and checks every generation.
+    /// `configure` adds whatever the case under test needs (niching, extension).
+    pub(super) fn check_with(
+        problem_solving: ProblemSolving,
+        fitness: fn(&[Gene]) -> f64,
+        init: impl Fn(usize, Option<&[Gene]>) -> Vec<Gene> + Send + Sync + 'static,
+        configure: impl FnOnce(Ga<Chrom>) -> Ga<Chrom>,
+    ) {
+        let mut ga = configure(
+            builder(problem_solving, 10, fitness)
+                .with_initialization_fn(init)
+                .with_constraint_handling(ConstraintHandling::FeasibilityRules),
+        )
+        .build()
+        .expect("build");
 
         let mixed = AtomicUsize::new(0);
         let failure: Mutex<Option<String>> = Mutex::new(None);
@@ -804,5 +828,484 @@ mod feasibility_rules {
             .expect("build");
         ga.run().expect("run");
         assert_eq!(ga.termination_cause, TerminationCause::FitnessTargetReached);
+    }
+
+    /// 100 minus the sphere: with minimisation the infeasible region is better.
+    pub(super) fn shifted(dna: &[Gene]) -> f64 {
+        100.0 - sphere(dna)
+    }
+
+    /// Like `cycling`, with a gene id offset per value, so that the engine's
+    /// niching distance (count of differing gene ids) separates the kinds.
+    fn cycling_ids(
+        values: Vec<(f64, i32)>,
+    ) -> impl Fn(usize, Option<&[Gene]>) -> Vec<Gene> + Send + Sync + 'static {
+        let next = AtomicUsize::new(0);
+        move |len, _alleles| {
+            let (v, offset) = values[next.fetch_add(1, Ordering::SeqCst) % values.len()];
+            (0..len)
+                .map(|i| Gene::new(offset + i as i32, vec![(-10.0, 10.0)], v))
+                .collect()
+        }
+    }
+
+    #[test]
+    fn rules_hold_with_niching() {
+        // One feasible individual with its own gene ids, 29 slightly infeasible ones
+        // sharing ids. Sharing divides the feasible fitness by 1 and the infeasible
+        // ones by about 29, which turns the order round unless the rules run again.
+        let mut values = vec![(0.9, 100)];
+        values.extend(std::iter::repeat_n((1.1, 0), 29));
+        for (problem_solving, fitness) in [
+            (
+                ProblemSolving::Maximization,
+                neg_sphere as fn(&[Gene]) -> f64,
+            ),
+            (ProblemSolving::Minimization, shifted),
+        ] {
+            check_with(
+                problem_solving,
+                fitness,
+                cycling_ids(values.clone()),
+                |ga| {
+                    ga.with_niching_enabled(true)
+                        .with_niching_sigma_share(1.0)
+                        .with_niching_alpha(1.0)
+                },
+            );
+        }
+    }
+
+    /// `fitness == raw + (min) / - (max) coefficient * violation`.
+    fn expected_static(dna: &[Gene], coefficient: f64, problem_solving: ProblemSolving) -> f64 {
+        let (raw, violation) = (sphere(dna), excess(dna));
+        if violation <= 0.0 {
+            return raw;
+        }
+        match problem_solving {
+            ProblemSolving::Maximization => raw - coefficient * violation,
+            _ => raw + coefficient * violation,
+        }
+    }
+
+    #[test]
+    fn extension_scores_new_individuals_once() {
+        for method in [Extension::MassGenesis, Extension::MassDegeneration] {
+            for problem_solving in BOTH {
+                let mut ga = builder(problem_solving, 6, sphere)
+                    .with_penalty_strategy(PenaltyStrategy::Static { coefficient: 2.5 })
+                    .with_extension_method(method)
+                    .with_extension_diversity_threshold(1e9)
+                    .build()
+                    .expect("build");
+
+                let failure: Mutex<Option<String>> = Mutex::new(None);
+                let checked = AtomicUsize::new(0);
+                let callback = |generation: &usize,
+                                population: &Population<Chrom>,
+                                _stats: &GenerationStats,
+                                _cause: &TerminationCause| {
+                    for c in &population.chromosomes {
+                        checked.fetch_add(1, Ordering::SeqCst);
+                        let want = expected_static(c.dna(), 2.5, problem_solving);
+                        if c.fitness() != want {
+                            failure.lock().unwrap().get_or_insert(format!(
+                                "generation {generation}: fitness {}, expected {want}",
+                                c.fitness()
+                            ));
+                        }
+                    }
+                    ControlFlow::Continue(())
+                };
+                ga.run_with_callback(Some(callback), 1).expect("run");
+
+                assert_eq!(
+                    *failure.lock().unwrap(),
+                    None,
+                    "{method:?}/{problem_solving:?}: an individual was not scored exactly once"
+                );
+                assert!(checked.load(Ordering::SeqCst) > 0);
+            }
+        }
+    }
+
+    #[test]
+    fn rules_hold_after_extension() {
+        for method in [Extension::MassGenesis, Extension::MassDegeneration] {
+            for (problem_solving, fitness) in [
+                (ProblemSolving::Maximization, sphere as fn(&[Gene]) -> f64),
+                (ProblemSolving::Minimization, neg_sphere),
+            ] {
+                check_with(
+                    problem_solving,
+                    fitness,
+                    cycling(vec![0.5, 5.0, 5.0, 5.0]),
+                    |ga| {
+                        ga.with_extension_method(method)
+                            .with_extension_diversity_threshold(1e9)
+                    },
+                );
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Resumed and reused populations enter the run with exactly one penalty
+// (Phase 91, plan 01)
+// ---------------------------------------------------------------------------
+
+#[cfg(feature = "serde")]
+mod resume {
+    use super::feasibility_rules::{cycling, feasible_vs_infeasible, neg_sphere};
+    use super::penalty_direction::{base, builder, excess, sphere, Chrom, Gene, BOTH};
+    use super::*;
+    use genetic_algorithms::checkpoint::{save_checkpoint, Checkpoint};
+    use genetic_algorithms::constraints::ConstraintHandling;
+    use genetic_algorithms::fitness::BatchFitnessEvaluator;
+    use genetic_algorithms::population::Population;
+    use genetic_algorithms::traits::{ChromosomeT, NichingConfig};
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    const STATIC_2: PenaltyStrategy = PenaltyStrategy::Static { coefficient: 2.0 };
+
+    fn save(name: &str, ga: &Ga<Chrom>, generation: usize) -> PathBuf {
+        let path =
+            std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("phase91_{name}.json"));
+        let checkpoint = Checkpoint {
+            population: ga.population.clone(),
+            configuration: ga.configuration.clone(),
+            generation,
+            stats: ga.stats().to_vec(),
+        };
+        save_checkpoint(&checkpoint, &path).expect("save the checkpoint");
+        path
+    }
+
+    /// Raw fitness (`sphere`) moved by exactly one penalty of `strategy` at `generation`.
+    fn priced(
+        dna: &[Gene],
+        strategy: &PenaltyStrategy,
+        generation: usize,
+        problem_solving: ProblemSolving,
+    ) -> f64 {
+        let (raw, violation) = (sphere(dna), excess(dna));
+        if violation <= 0.0 {
+            return raw;
+        }
+        let amount = match strategy {
+            PenaltyStrategy::Static { coefficient } => coefficient * violation,
+            PenaltyStrategy::Dynamic { c, alpha, beta } => {
+                (c * generation as f64).powf(*alpha) * violation.powf(*beta)
+            }
+            other => panic!("not priced by this helper: {other:?}"),
+        };
+        match problem_solving {
+            ProblemSolving::Maximization => raw - amount,
+            _ => raw + amount,
+        }
+    }
+
+    /// Every individual and the stored best carry one penalty; some are infeasible.
+    fn assert_one_penalty(
+        population: &Population<Chrom>,
+        strategy: &PenaltyStrategy,
+        generation: usize,
+        problem_solving: ProblemSolving,
+    ) {
+        let mut infeasible = 0;
+        for c in population
+            .chromosomes
+            .iter()
+            .chain(std::iter::once(&population.best_chromosome))
+        {
+            infeasible += usize::from(excess(c.dna()) > 0.0);
+            assert_eq!(
+                c.fitness(),
+                priced(c.dna(), strategy, generation, problem_solving),
+                "{problem_solving:?}/{strategy:?}: not exactly one penalty"
+            );
+        }
+        assert!(infeasible > 0, "the test needs infeasible individuals");
+    }
+
+    /// Resumes from `path` with 0 generations and returns the population.
+    fn resume_with(
+        path: &Path,
+        problem_solving: ProblemSolving,
+        strategy: PenaltyStrategy,
+        configure: impl FnOnce(Ga<Chrom>) -> Ga<Chrom>,
+    ) -> Population<Chrom> {
+        let mut ga = configure(
+            builder(problem_solving, 0, sphere)
+                .with_penalty_strategy(strategy)
+                .with_checkpoint(path),
+        )
+        .build()
+        .expect("build");
+        ga.run().expect("resume").clone()
+    }
+
+    fn unconstrained(problem_solving: ProblemSolving, generations: usize) -> Ga<Chrom> {
+        let mut ga = base(problem_solving, generations)
+            .with_fitness_fn(sphere)
+            .build()
+            .expect("build");
+        ga.run().expect("run");
+        ga
+    }
+
+    #[test]
+    fn resume_does_not_penalise_twice() {
+        for problem_solving in BOTH {
+            let mut first = builder(problem_solving, 3, sphere)
+                .with_penalty_strategy(STATIC_2)
+                .build()
+                .expect("build");
+            first.run().expect("run");
+            let path = save(&format!("twice_{problem_solving:?}"), &first, 3);
+
+            let strategy = PenaltyStrategy::Static { coefficient: 7.0 };
+            let population = resume_with(&path, problem_solving, strategy.clone(), |ga| ga);
+            assert_one_penalty(&population, &strategy, 1, problem_solving);
+        }
+    }
+
+    #[test]
+    fn resume_prices_an_unconstrained_checkpoint() {
+        let strategies = [
+            PenaltyStrategy::Static { coefficient: 4.0 },
+            PenaltyStrategy::Dynamic {
+                c: 1.0,
+                alpha: 1.0,
+                beta: 1.0,
+            },
+        ];
+        for problem_solving in BOTH {
+            let first = unconstrained(problem_solving, 3);
+            let path = save(&format!("raw_{problem_solving:?}"), &first, 3);
+            for strategy in &strategies {
+                let population = resume_with(&path, problem_solving, strategy.clone(), |ga| ga);
+                // Dynamic prices generation 1 of the resuming run, not generation 0.
+                assert_one_penalty(&population, strategy, 1, problem_solving);
+            }
+        }
+    }
+
+    #[test]
+    fn resume_ranks_an_unconstrained_checkpoint_by_the_rules() {
+        for (problem_solving, fitness) in [
+            (ProblemSolving::Maximization, sphere as fn(&[Gene]) -> f64),
+            (ProblemSolving::Minimization, neg_sphere),
+        ] {
+            // Both kinds in the file; the raw best is infeasible.
+            let mut first = base(problem_solving, 0)
+                .with_initialization_fn(cycling(vec![0.5, 5.0, 5.0, 5.0]))
+                .with_fitness_fn(fitness)
+                .build()
+                .expect("build");
+            first.run().expect("run");
+            assert!(excess(first.population.best_chromosome.dna()) > 0.0);
+            let path = save(&format!("rules_{problem_solving:?}"), &first, 0);
+
+            let mut ga = builder(problem_solving, 0, fitness)
+                .with_constraint_handling(ConstraintHandling::FeasibilityRules)
+                .with_checkpoint(path)
+                .build()
+                .expect("build");
+            let population = ga.run().expect("resume");
+
+            let (worst_feasible, best_infeasible) =
+                feasible_vs_infeasible(problem_solving, &population.chromosomes)
+                    .expect("both kinds expected");
+            let ordered = match problem_solving {
+                ProblemSolving::Maximization => worst_feasible > best_infeasible,
+                _ => worst_feasible < best_infeasible,
+            };
+            assert!(
+                ordered,
+                "{problem_solving:?}: {worst_feasible} vs {best_infeasible}"
+            );
+            assert_eq!(
+                excess(population.best_chromosome.dna()),
+                0.0,
+                "{problem_solving:?}: the best is infeasible"
+            );
+        }
+    }
+
+    struct SphereBatch;
+
+    impl BatchFitnessEvaluator<Chrom> for SphereBatch {
+        fn evaluate_batch(&self, chromosomes: &[Chrom]) -> Vec<f64> {
+            chromosomes.iter().map(|c| sphere(c.dna())).collect()
+        }
+    }
+
+    #[test]
+    fn resume_modes() {
+        let strategy = PenaltyStrategy::Static { coefficient: 3.0 };
+        for problem_solving in BOTH {
+            let mut first = builder(problem_solving, 3, sphere)
+                .with_penalty_strategy(STATIC_2)
+                .build()
+                .expect("build");
+            first.run().expect("run");
+            let path = save(&format!("modes_{problem_solving:?}"), &first, 3);
+
+            // The fitness cache.
+            let population = resume_with(&path, problem_solving, strategy.clone(), |ga| {
+                ga.with_fitness_cache_size(100)
+            });
+            assert_one_penalty(&population, &strategy, 1, problem_solving);
+
+            // A batch evaluator, with and without the cache.
+            for cache in [None, Some(100)] {
+                let mut ga = base(problem_solving, 0)
+                    .with_batch_evaluator(Arc::new(SphereBatch))
+                    .with_constraint_fns(vec![excess])
+                    .with_penalty_strategy(strategy.clone())
+                    .with_checkpoint(path.clone());
+                if let Some(size) = cache {
+                    ga = ga.with_fitness_cache_size(size);
+                }
+                let mut ga = ga.build().expect("build");
+                let population = ga.run().expect("resume");
+                assert_one_penalty(population, &strategy, 1, problem_solving);
+            }
+
+            // A checkpoint saved by a run with niching on holds shared fitness.
+            let mut niched = builder(problem_solving, 3, sphere)
+                .with_penalty_strategy(STATIC_2)
+                .with_niching_enabled(true)
+                .with_niching_sigma_share(100.0)
+                .build()
+                .expect("build");
+            niched.run().expect("run");
+            let path = save(&format!("niched_{problem_solving:?}"), &niched, 3);
+            let population = resume_with(&path, problem_solving, strategy.clone(), |ga| ga);
+            assert_one_penalty(&population, &strategy, 1, problem_solving);
+        }
+    }
+
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+    fn counting(dna: &[Gene]) -> f64 {
+        CALLS.fetch_add(1, Ordering::SeqCst);
+        sphere(dna)
+    }
+
+    #[test]
+    fn resume_costs_one_evaluation_per_individual_plus_the_best() {
+        let mut first = builder(ProblemSolving::Minimization, 3, sphere)
+            .with_penalty_strategy(STATIC_2)
+            .build()
+            .expect("build");
+        first.run().expect("run");
+        let size = first.population.chromosomes.len();
+        let path = save("count", &first, 3);
+
+        CALLS.store(0, Ordering::SeqCst);
+        let mut ga = builder(ProblemSolving::Minimization, 0, counting)
+            .with_penalty_strategy(STATIC_2)
+            .with_checkpoint(path.clone())
+            .build()
+            .expect("build");
+        ga.run().expect("resume");
+        assert_eq!(CALLS.load(Ordering::SeqCst), size + 1);
+
+        // Without constraint functions the resume evaluates nothing.
+        CALLS.store(0, Ordering::SeqCst);
+        let mut ga = base(ProblemSolving::Minimization, 0)
+            .with_fitness_fn(counting)
+            .with_checkpoint(path)
+            .build()
+            .expect("build");
+        ga.run().expect("resume");
+        assert_eq!(CALLS.load(Ordering::SeqCst), 0);
+    }
+
+    /// A chromosome with five equal genes and the given fitness.
+    fn chromosome(value: f64, fitness: f64) -> Chrom {
+        let mut c = Chrom::new();
+        let genes = (0..5)
+            .map(|i| Gene::new(i, vec![(-10.0, 10.0)], value))
+            .collect::<Vec<_>>();
+        c.set_dna(Cow::Owned(genes));
+        c.set_fitness(fitness);
+        c
+    }
+
+    #[test]
+    fn resume_keeps_an_absent_best() {
+        let mut first = unconstrained(ProblemSolving::Maximization, 0);
+        // 5 individuals at genes 0.5 (feasible) and 5 at 1.5 (infeasible); a stored
+        // best at genes 1.0 that is none of them and beats all of them once penalised.
+        first.population.chromosomes = (0..10)
+            .map(|i| {
+                let value = if i < 5 { 0.5 } else { 1.5 };
+                let genes = [value; 5];
+                chromosome(value, genes.iter().map(|v| v * v).sum())
+            })
+            .collect();
+        first.population.best_chromosome = chromosome(1.0, 5.0);
+        let path = save("absent", &first, 0);
+
+        let strategy = PenaltyStrategy::Static { coefficient: 10.0 };
+        let population = resume_with(
+            &path,
+            ProblemSolving::Maximization,
+            strategy.clone(),
+            |ga| ga,
+        );
+        assert_one_penalty(&population, &strategy, 1, ProblemSolving::Maximization);
+        assert_eq!(population.best_chromosome.dna()[0].value, 1.0);
+        assert_eq!(population.best_chromosome.fitness(), 5.0);
+    }
+
+    #[test]
+    fn second_run_does_not_penalise_twice() {
+        let strategy = PenaltyStrategy::Static { coefficient: 2.5 };
+        for problem_solving in BOTH {
+            for first_generations in [3, 0] {
+                let mut ga = builder(problem_solving, first_generations, sphere)
+                    .with_penalty_strategy(strategy.clone())
+                    .build()
+                    .expect("build");
+                ga.run().expect("first run");
+                ga = ga.with_max_generations(0);
+                ga.run().expect("second run");
+                assert_one_penalty(&ga.population, &strategy, 1, problem_solving);
+            }
+        }
+    }
+
+    #[test]
+    fn replaced_population_is_penalised() {
+        let strategy = PenaltyStrategy::Static { coefficient: 2.5 };
+        for problem_solving in BOTH {
+            let mut ga = builder(problem_solving, 3, sphere)
+                .with_penalty_strategy(strategy.clone())
+                .build()
+                .expect("build");
+            ga.run().expect("first run");
+            ga = ga.with_max_generations(0);
+
+            // A new population with raw fitness.
+            let mut raw = ga.population.chromosomes.clone();
+            for c in &mut raw {
+                c.set_fitness(sphere(c.dna()));
+            }
+            ga.population = Population::new(raw);
+            ga.run().expect("run on the new population");
+            assert_one_penalty(&ga.population, &strategy, 0, problem_solving);
+
+            // A clone of the population of an unconstrained run.
+            ga.population = unconstrained(problem_solving, 3).population.clone();
+            ga.run().expect("run on the cloned population");
+            assert_one_penalty(&ga.population, &strategy, 1, problem_solving);
+        }
     }
 }
