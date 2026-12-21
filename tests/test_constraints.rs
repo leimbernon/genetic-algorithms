@@ -888,6 +888,67 @@ mod feasibility_rules {
         }
     }
 
+    /// NaN above 9.0 and infinite below -9.0: the constraint cannot be measured there.
+    pub(super) fn unmeasurable(dna: &[Gene]) -> f64 {
+        if dna[0].value > 9.0 {
+            f64::NAN
+        } else if dna[0].value < -9.0 {
+            f64::INFINITY
+        } else {
+            0.0
+        }
+    }
+
+    fn one_plus_sphere(dna: &[Gene]) -> f64 {
+        1.0 + sphere(dna)
+    }
+
+    #[test]
+    fn rules_unmeasurable_violation_keeps_selection_and_stats_alive() {
+        for method in [
+            Selection::RouletteWheel,
+            Selection::StochasticUniversalSampling,
+        ] {
+            for problem_solving in BOTH {
+                for bad in [9.5, -9.5] {
+                    let calls = std::sync::Arc::new(AtomicUsize::new(0));
+                    let counter = calls.clone();
+                    let mut values = vec![bad];
+                    values.extend([0.5; 29]);
+                    let mut ga = builder(problem_solving, 10, one_plus_sphere)
+                        .with_fitness_fn(move |dna: &[Gene]| {
+                            counter.fetch_add(1, Ordering::SeqCst);
+                            one_plus_sphere(dna)
+                        })
+                        .with_selection_method(method)
+                        .with_initialization_fn(cycling(values))
+                        .with_constraint_fns(vec![unmeasurable])
+                        .with_constraint_handling(ConstraintHandling::FeasibilityRules)
+                        .build()
+                        .expect("build");
+                    let context = format!("{method:?}/{problem_solving:?}/{bad}");
+                    ga.run().expect("run");
+                    assert!(
+                        calls.load(Ordering::SeqCst) > 30,
+                        "{context}: no offspring were produced"
+                    );
+                    assert!(
+                        ga.population
+                            .chromosomes
+                            .iter()
+                            .all(|c| c.fitness().is_finite()),
+                        "{context}"
+                    );
+                    assert!(
+                        ga.stats().iter().all(|s| s.diversity.is_finite()),
+                        "{context}"
+                    );
+                    assert_eq!(unmeasurable(ga.population.best_chromosome.dna()), 0.0);
+                }
+            }
+        }
+    }
+
     #[test]
     fn extension_scores_new_individuals_once() {
         for method in [Extension::MassGenesis, Extension::MassDegeneration] {
@@ -957,10 +1018,10 @@ mod feasibility_rules {
 
 #[cfg(feature = "serde")]
 mod resume {
-    use super::feasibility_rules::{cycling, feasible_vs_infeasible, neg_sphere};
+    use super::feasibility_rules::{cycling, feasible_vs_infeasible, neg_sphere, unmeasurable};
     use super::penalty_direction::{base, builder, excess, sphere, Chrom, Gene, BOTH};
     use super::*;
-    use genetic_algorithms::checkpoint::{save_checkpoint, Checkpoint};
+    use genetic_algorithms::checkpoint::{load_checkpoint, save_checkpoint, Checkpoint};
     use genetic_algorithms::constraints::ConstraintHandling;
     use genetic_algorithms::fitness::BatchFitnessEvaluator;
     use genetic_algorithms::population::Population;
@@ -1263,6 +1324,27 @@ mod resume {
         assert_one_penalty(&population, &strategy, 1, ProblemSolving::Maximization);
         assert_eq!(population.best_chromosome.dna()[0].value, 1.0);
         assert_eq!(population.best_chromosome.fitness(), 5.0);
+    }
+
+    #[test]
+    fn unmeasurable_violation_checkpoint_loads_again() {
+        for problem_solving in BOTH {
+            for bad in [9.5, -9.5] {
+                let mut ga = builder(problem_solving, 0, sphere)
+                    .with_initialization_fn(cycling(vec![bad, 0.5]))
+                    .with_constraint_fns(vec![unmeasurable])
+                    .with_constraint_handling(ConstraintHandling::FeasibilityRules)
+                    .build()
+                    .expect("build");
+                ga.run().expect("run");
+                let path = save(&format!("unmeasurable_{problem_solving:?}"), &ga, 0);
+                let loaded = load_checkpoint::<Chrom>(&path).expect("load the checkpoint");
+                assert_eq!(
+                    loaded.population.chromosomes.len(),
+                    ga.population.chromosomes.len()
+                );
+            }
+        }
     }
 
     #[test]

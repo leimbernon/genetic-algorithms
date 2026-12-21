@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed — Constraint handling after generation 0 (GitHub #297, Phase 91)
 - `ConstraintHandling::FeasibilityRules` now ranks the whole population in every generation, in `run()` and `run_lexicase()`. Before, it ran only on the initial population, so from generation 1 on infeasible offspring were no longer ranked below feasible ones.
 - The worst feasible fitness follows the problem direction, so an infeasible individual no longer outranks a feasible one when maximising.
+- The rules always write finite, strictly ordered fitness: a constraint that returns NaN or infinity ranks last without breaking roulette selection, statistics or checkpoints, and a lower violation still wins when a feasible fitness is huge.
 - With the rules on, a feasible individual always replaces an infeasible best, and only a feasible individual can end the run with `TerminationCause::FitnessTargetReached`.
 - `PenaltyStrategy::Adaptive` now adjusts its coefficient during the run. Before, it stayed at its initial value. The best individual is observed every generation, and the coefficient changes only after a window of `window_size` generations that was entirely feasible or entirely infeasible.
 - Behaviour change: the Adaptive direction follows Bean & Hadj-Alouane (1997). An infeasible best raises the coefficient and a feasible best lowers it, the reverse of what the documentation said.

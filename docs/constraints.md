@@ -39,6 +39,7 @@ With `ConstraintHandling::FeasibilityRules` and constraint functions set:
 
 - The rules are applied to parents and offspring together in every generation, before elitism and survivor selection. This holds in `run()` and in `run_lexicase()`.
 - A feasible individual keeps its fitness. An infeasible individual gets a fitness computed from the worst feasible fitness in the population and its own violation. It therefore ranks below every feasible individual, and infeasible individuals are ordered by violation. This means the fitness you read for an infeasible individual is not its objective value.
+- The order holds at any scale. When the worst feasible fitness is so large that adding a violation would be lost in rounding (for example 1e30), each higher violation still gets a fitness that is worse by at least the smallest possible step. A feasible fitness beyond 1.7e308 on the worse side (`f64::MAX` or infinity when minimising) is moved to 1.7e308, because no finite value would rank below it.
 - A feasible individual always replaces an infeasible best. Among infeasible bests, the one with the lower violation wins.
 - Only a feasible individual can stop the run through the fitness target. An infeasible individual that reaches the target value does not count.
 - When a penalty strategy is also set, the rules take precedence. The penalty then only shapes the fitness that local search sees, and the Adaptive coefficient does not move.
@@ -166,7 +167,7 @@ With the feasibility rules on, the coefficient does not move.
 ## Things to know
 
 - **Constraint functions run several times per individual per generation** (when it is scored, when the feasibility rules rank it, when the best so far is updated, and when the fitness target is checked). Keep them cheap and free of side effects, and make them deterministic: the same DNA must give the same result.
-- **A constraint that returns NaN** counts as infeasible under the feasibility rules. With a penalty strategy and no rules, an individual whose total violation is NaN gets no penalty at all.
+- **A constraint that returns NaN or infinity** counts as infeasible under the feasibility rules and ranks below every individual with a finite violation. The fitness written for it is finite (it is scored as 1.0 more than the largest finite violation in the population), so fitness-proportionate selection, statistics and checkpoints keep working. With a penalty strategy and no rules, an individual whose total violation is NaN gets no penalty at all.
 - **The Dynamic penalty is priced when an individual is scored.** An individual keeps the penalty of the generation in which it was scored, and generation 0 gives a factor of 0, so individuals of the initial population carry no Dynamic penalty. Use a different strategy, or the feasibility rules, if that matters for your problem.
 - **Local search** ignores the feasibility rules. It sees the fitness penalised by the penalty strategy only.
 - **The hall of fame** keeps the fitness an entry had when it was added. It is not re-priced when the Adaptive coefficient moves.

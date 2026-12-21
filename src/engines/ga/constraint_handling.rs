@@ -8,6 +8,10 @@ const ADAPTIVE_FACTOR: f64 = 1.1;
 const ADAPTIVE_FLOOR: f64 = 0.001;
 /// Highest coefficient that raising goes to: 1.1 per window would reach infinity on a long infeasible run and turn fitness into NaN.
 const ADAPTIVE_CEILING: f64 = 1e12;
+/// Largest offset the feasibility rules take from a violation: its square is finite, so the generation statistics are too.
+const LARGEST_OFFSET: f64 = 1e150;
+/// Fitness values beyond this leave no finite room on the worse side for the infeasible individuals.
+const FEASIBLE_EDGE: f64 = 1.7e308;
 
 impl<U> Ga<U>
 where
@@ -81,10 +85,17 @@ where
 
     /// Deb's feasibility rules over the whole population (D-05).
     ///
-    /// Feasible fitness is never written. An infeasible individual gets the
-    /// worst feasible fitness moved away from the best by its violation, so it
-    /// ranks strictly below every feasible one and infeasible individuals are
-    /// ordered by violation. Applying the rules twice gives the same result.
+    /// An infeasible individual gets the worst feasible fitness moved away from
+    /// the best by its violation, so it ranks strictly below every feasible one.
+    /// Infeasible individuals are strictly ordered by violation: when the
+    /// violation is lost in the rounding of a huge feasible fitness, each
+    /// distinct violation still moves on by one float step. An infinite (or NaN)
+    /// violation counts as 1.0 more than the largest finite one, so every value
+    /// written is finite.
+    ///
+    /// Feasible fitness is not written, except one so far out on the worse side
+    /// (beyond 1.7e308, or infinite) that nothing finite would rank below it: it
+    /// is moved to 1.7e308. Applying the rules twice gives the same result.
     pub(crate) fn apply_feasibility_rules(&mut self) {
         if !self.rules_active() {
             return;
@@ -102,14 +113,40 @@ where
             .map(|c| self.rule_violation(c))
             .collect();
 
+        // The infeasible individuals, lowest violation first.
+        let mut order: Vec<usize> = (0..violations.len())
+            .filter(|&i| violations[i] > 0.0)
+            .collect();
+        if order.is_empty() {
+            return;
+        }
+        order.sort_unstable_by(|&a, &b| violations[a].total_cmp(&violations[b]));
+
         // Worst feasible fitness in the problem's direction (D-06); NaN is ignored.
         let mut worst: Option<f64> = None;
         let mut longest = 0usize;
-        for (c, &v) in self.population.chromosomes.iter().zip(violations.iter()) {
+        for (c, &v) in self
+            .population
+            .chromosomes
+            .iter_mut()
+            .zip(violations.iter())
+        {
             longest = longest.max(c.dna().len());
-            let f = c.fitness();
+            let mut f = c.fitness();
             if v > 0.0 || f.is_nan() {
                 continue;
+            }
+            let (edge, beyond) = match problem_solving {
+                ProblemSolving::Maximization => (-FEASIBLE_EDGE, f < -FEASIBLE_EDGE),
+                ProblemSolving::Minimization => (FEASIBLE_EDGE, f > FEASIBLE_EDGE),
+                ProblemSolving::FixedFitness => (
+                    FEASIBLE_EDGE,
+                    (f - target).abs() > FEASIBLE_EDGE - target.abs(),
+                ),
+            };
+            if beyond {
+                f = edge;
+                c.set_fitness(f);
             }
             worst = Some(match (worst, problem_solving) {
                 (None, _) => f,
@@ -145,21 +182,25 @@ where
         }
 
         let maximising = problem_solving == ProblemSolving::Maximization;
-        for (c, &v) in self
-            .population
-            .chromosomes
-            .iter_mut()
-            .zip(violations.iter())
-        {
-            if v > 0.0 {
-                // A tiny violation must not round to a tie with the feasible group.
-                let value = if maximising {
-                    (base - v).min(base.next_down())
+        let largest = order
+            .iter()
+            .map(|&i| violations[i])
+            .filter(|v| v.is_finite())
+            .fold(0.0, f64::max);
+        let unmeasurable = largest.min(LARGEST_OFFSET) + 1.0;
+        let (mut violation, mut value) = (0.0, base);
+        for i in order {
+            // Equal violations share a value; a higher one always gets a worse value.
+            if violations[i] > violation {
+                violation = violations[i];
+                let offset = violation.min(unmeasurable);
+                value = if maximising {
+                    (base - offset).min(value.next_down())
                 } else {
-                    (base + v).max(base.next_up())
+                    (base + offset).max(value.next_up())
                 };
-                c.set_fitness(value);
             }
+            self.population.chromosomes[i].set_fitness(value);
         }
     }
 
@@ -664,6 +705,72 @@ mod tests {
         assert_eq!(f[0], 1.0);
         assert!(f[1] < 1.0);
         assert!(f[2] < f[1]);
+    }
+
+    /// Violations 1.5, 6, 24, infinite and NaN next to one feasible individual.
+    fn rules_on_five_violations(problem_solving: ProblemSolving, feasible: f64) -> Vec<f64> {
+        fn nan_below_minus_nine(dna: &[RangeGene<f64>]) -> f64 {
+            if dna[0].value < -9.0 {
+                f64::NAN
+            } else {
+                excess(dna)
+            }
+        }
+        let mut ga = ga_with(problem_solving, true).with_constraint_fns(vec![nan_below_minus_nine]);
+        ga.population = Population::new(vec![
+            chrom(25.0, 0.0),
+            chrom(0.5, feasible),
+            chrom(-9.5, 0.0),
+            chrom(2.5, 0.0),
+            chrom(f64::INFINITY, 0.0),
+            chrom(7.0, 0.0),
+        ]);
+        ga.apply_feasibility_rules();
+        let f = fitnesses(&ga);
+        ga.apply_feasibility_rules();
+        assert_eq!(f, fitnesses(&ga), "applying the rules twice moved a value");
+        // feasible, then by violation; the infinite and the NaN one tie
+        vec![f[1], f[3], f[5], f[0], f[4], f[2]]
+    }
+
+    #[test]
+    fn rules_order_stays_strict_and_finite_at_any_feasible_fitness() {
+        for magnitude in [0.0, 1.0, 1e17, 1e30, 1e300, f64::MAX, f64::INFINITY] {
+            for ps in [
+                ProblemSolving::Minimization,
+                ProblemSolving::Maximization,
+                ProblemSolving::FixedFitness,
+            ] {
+                // On the worse side of the direction, where the infeasible ones must fit.
+                let feasible = if ps == ProblemSolving::Maximization {
+                    -magnitude
+                } else {
+                    magnitude
+                };
+                let f = rules_on_five_violations(ps, feasible);
+                let context = format!("{ps:?}, feasible {feasible}: {f:?}");
+                assert!(f.iter().all(|v| v.is_finite()), "{context}");
+                for pair in f[..5].windows(2) {
+                    let ordered = match ps {
+                        ProblemSolving::Maximization => pair[0] > pair[1],
+                        _ => pair[0] < pair[1],
+                    };
+                    assert!(ordered, "{context}");
+                }
+                assert_eq!(f[4], f[5], "{context}");
+                if magnitude <= 1e300 {
+                    assert_eq!(f[0], feasible, "a feasible fitness is kept: {context}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn rules_place_an_unmeasurable_violation_just_beyond_the_finite_ones() {
+        let f = rules_on_five_violations(ProblemSolving::Minimization, 3.0);
+        assert_eq!(f, vec![3.0, 4.5, 9.0, 27.0, 28.0, 28.0]);
+        let f = rules_on_five_violations(ProblemSolving::Maximization, 3.0);
+        assert_eq!(f, vec![3.0, 1.5, -3.0, -21.0, -22.0, -22.0]);
     }
 
     #[test]
