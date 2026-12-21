@@ -1798,3 +1798,241 @@ mod adaptive_penalty {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Baldwinian local search with constraint penalties (Phase 91, D-12)
+// ---------------------------------------------------------------------------
+
+mod baldwinian {
+    use super::adaptive_penalty::{adaptive, always_violated, raised};
+    use super::feasibility_rules::cycling;
+    use super::penalty_direction::{builder, excess, sphere, Chrom, Gene, BOTH};
+    use super::*;
+    use genetic_algorithms::configuration::LocalSearchConfiguration;
+    use genetic_algorithms::constraints::ConstraintHandling;
+    use genetic_algorithms::ga::TerminationCause;
+    use genetic_algorithms::operations::local_search::LocalSearchMode;
+    use genetic_algorithms::operations::LocalSearchContext;
+    use genetic_algorithms::population::Population;
+    use genetic_algorithms::stats::GenerationStats;
+    use genetic_algorithms::traits::{ChromosomeLocalSearch, ChromosomeT, LocalSearchConfig};
+    use std::ops::ControlFlow;
+    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    /// Applies a function to every gene value and stores the matching fitness.
+    struct MapGenes(fn(f64) -> f64);
+
+    impl ChromosomeLocalSearch<Chrom> for MapGenes {
+        fn improve(
+            &self,
+            individual: &mut Chrom,
+            fitness_fn: &(dyn Fn(&[Gene]) -> f64 + Sync),
+            _ctx: &mut LocalSearchContext<'_>,
+        ) -> Result<usize, GaError> {
+            for gene in individual.dna_mut() {
+                gene.value = (self.0)(gene.value);
+            }
+            individual.set_fitness(fitness_fn(individual.dna()));
+            Ok(1)
+        }
+    }
+
+    fn mapped(dna: &[Gene], map: fn(f64) -> f64) -> Vec<Gene> {
+        let mut dna = dna.to_vec();
+        for gene in &mut dna {
+            gene.value = map(gene.value);
+        }
+        dna
+    }
+
+    fn clamp(value: f64) -> f64 {
+        value.clamp(-1.0, 1.0)
+    }
+
+    fn ten_plus(dna: &[Gene]) -> f64 {
+        10.0 + sphere(dna)
+    }
+
+    fn minus_ten_plus(dna: &[Gene]) -> f64 {
+        -ten_plus(dna)
+    }
+
+    type Objective = fn(&[Gene]) -> f64;
+
+    /// The direction with an objective that the operators of these tests improve.
+    fn cases() -> [(ProblemSolving, Objective); 2] {
+        [
+            (ProblemSolving::Minimization, ten_plus),
+            (ProblemSolving::Maximization, minus_ten_plus),
+        ]
+    }
+
+    fn with_baldwinian(ga: Ga<Chrom>, map: fn(f64) -> f64) -> Ga<Chrom> {
+        ga.with_local_search_configuration(LocalSearchConfiguration {
+            mode: LocalSearchMode::Baldwinian,
+            ..Default::default()
+        })
+        .with_local_search_operator(Arc::new(MapGenes(map)))
+    }
+
+    /// Runs `ga` and checks everyone, the stored best included, after every generation with
+    /// `check(generation index, chromosome)`, which returns the expected fitness.
+    fn run_checked(ga: Ga<Chrom>, check: impl Fn(usize, &Chrom) -> Option<f64>) -> Ga<Chrom> {
+        let mut ga = ga.build().expect("build");
+        let failure: Mutex<Option<String>> = Mutex::new(None);
+        let checked = AtomicUsize::new(0);
+        let callback = |index: &usize,
+                        population: &Population<Chrom>,
+                        _stats: &GenerationStats,
+                        cause: &TerminationCause| {
+            if *cause != TerminationCause::NotTerminated {
+                return ControlFlow::Continue(());
+            }
+            let everyone = population.chromosomes.iter();
+            for c in everyone.chain(std::iter::once(&population.best_chromosome)) {
+                let Some(want) = check(*index, c) else {
+                    continue;
+                };
+                checked.fetch_add(1, Ordering::SeqCst);
+                if (c.fitness() - want).abs() > want.abs() * 1e-9 {
+                    failure.lock().unwrap().get_or_insert(format!(
+                        "generation {index}: fitness {}, expected {want}",
+                        c.fitness()
+                    ));
+                }
+            }
+            ControlFlow::Continue(())
+        };
+        ga.run_with_callback(Some(callback), 1).expect("run");
+        assert_eq!(*failure.lock().unwrap(), None);
+        assert!(checked.load(Ordering::SeqCst) > 0, "nothing was checked");
+        ga
+    }
+
+    fn sign(problem_solving: ProblemSolving) -> f64 {
+        match problem_solving {
+            ProblemSolving::Maximization => -1.0,
+            _ => 1.0,
+        }
+    }
+
+    /// The refined objective carries the penalty of the individual's own DNA, on
+    /// the current coefficient, in every generation and through every window.
+    #[test]
+    fn adaptive_prices_the_refined_objective_on_the_own_violation() {
+        for (problem_solving, fitness) in cases() {
+            for map in [clamp as fn(f64) -> f64, |v| v * 0.5] {
+                let ga = builder(problem_solving, 9, fitness)
+                    .with_constraint_fns(vec![always_violated])
+                    .with_penalty_strategy(adaptive(4.0, 2));
+                run_checked(with_baldwinian(ga, map), |index, c| {
+                    // Individuals of the initial population (age 0) were never refined.
+                    let raw = if c.age() == 0 {
+                        fitness(c.dna())
+                    } else {
+                        fitness(&mapped(c.dna(), map))
+                    };
+                    let penalty = raised(4.0, 2, index + 1) * always_violated(c.dna());
+                    Some(raw + sign(problem_solving) * penalty)
+                });
+            }
+        }
+    }
+
+    /// The reported case of the review: nobody can score below 10.
+    #[test]
+    fn adaptive_never_goes_past_the_attainable_objective() {
+        for (problem_solving, fitness) in cases() {
+            for _ in 0..5 {
+                let ga =
+                    builder(problem_solving, 60, fitness).with_penalty_strategy(adaptive(5.0, 2));
+                let sign = sign(problem_solving);
+                let ga = run_checked(with_baldwinian(ga, clamp), |_, c| {
+                    Some(sign * (sign * c.fitness()).max(10.0))
+                });
+                let best = &ga.population.best_chromosome;
+                assert!(sign * best.fitness() >= 10.0 - 1e-9);
+            }
+        }
+    }
+
+    #[test]
+    fn adaptive_learning_makes_no_extra_fitness_call() {
+        let calls = Arc::new(AtomicU64::new(0));
+        let counter = calls.clone();
+        let ga = builder(ProblemSolving::Minimization, 5, sphere)
+            .with_fitness_fn(move |dna: &[Gene]| {
+                counter.fetch_add(1, Ordering::SeqCst);
+                ten_plus(dna)
+            })
+            .with_penalty_strategy(adaptive(4.0, 1));
+        let mut ga = with_baldwinian(ga, clamp).build().expect("build");
+        ga.run().expect("run");
+        let applied: u64 = ga
+            .stats()
+            .iter()
+            .map(|s| s.local_search.as_ref().expect("stats").applied)
+            .sum();
+        // Per offspring: its own evaluation, the operator's, and in debug builds the
+        // engine's check for a stale fitness.
+        let per_offspring = if cfg!(debug_assertions) { 3 } else { 2 };
+        assert!(applied > 0);
+        assert_eq!(calls.load(Ordering::SeqCst), 30 + applied * per_offspring);
+    }
+
+    /// Outside the active Adaptive penalty the individual stores what the operator
+    /// found: the penalised fitness of the refined DNA.
+    #[test]
+    fn other_strategies_store_the_operator_fitness() {
+        for (problem_solving, fitness) in cases() {
+            let dynamic = PenaltyStrategy::Dynamic {
+                c: 0.0,
+                alpha: 1.0,
+                beta: 1.0,
+            };
+            for (strategy, coefficient) in [
+                (PenaltyStrategy::Static { coefficient: 2.5 }, 2.5),
+                (dynamic, 0.0),
+            ] {
+                let ga = builder(problem_solving, 5, fitness)
+                    .with_constraint_fns(vec![always_violated])
+                    .with_penalty_strategy(strategy);
+                run_checked(with_baldwinian(ga, clamp), |_, c| {
+                    (c.age() > 0).then(|| {
+                        let refined = mapped(c.dna(), clamp);
+                        fitness(&refined)
+                            + sign(problem_solving) * coefficient * always_violated(&refined)
+                    })
+                });
+            }
+        }
+    }
+
+    /// With the feasibility rules on the coefficient never moves, so nothing is
+    /// re-priced and a feasible individual keeps the operator's fitness.
+    #[test]
+    fn adaptive_under_the_rules_stores_the_operator_fitness() {
+        // Going out to 1.5 costs a violation of 2.5 and gains more than that.
+        fn far_out(dna: &[Gene]) -> f64 {
+            100.0 - 10.0 * sphere(dna)
+        }
+        fn minus_far_out(dna: &[Gene]) -> f64 {
+            -far_out(dna)
+        }
+        for (problem_solving, fitness) in BOTH
+            .into_iter()
+            .zip([far_out as fn(&[Gene]) -> f64, minus_far_out])
+        {
+            let ga = builder(problem_solving, 5, fitness)
+                .with_initialization_fn(cycling(vec![0.5, 0.6, 0.7]))
+                .with_mutation_method(Mutation::Swap)
+                .with_penalty_strategy(adaptive(1.0, 1))
+                .with_constraint_handling(ConstraintHandling::FeasibilityRules);
+            run_checked(with_baldwinian(ga, |_| 1.5), |_, c| {
+                (c.age() > 0 && excess(c.dna()) <= 0.0)
+                    .then(|| fitness(&mapped(c.dna(), |_| 1.5)) + sign(problem_solving) * 2.5)
+            });
+        }
+    }
+}

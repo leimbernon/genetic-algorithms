@@ -92,7 +92,7 @@ Bounds are taken from the gene's `ranges[0]`. Works on `Range<f64>` and `Range<f
 | Variant | Description |
 |---------|-------------|
 | `Lamarckian` | Improved DNA and fitness replace the original. Genetic changes are inherited by offspring. |
-| `Baldwinian` | Only fitness is updated; original DNA is preserved. Learning affects selection but not inheritance. |
+| `Baldwinian` | Only fitness is updated; original DNA is preserved. Learning affects selection but not inheritance. With an Adaptive constraint penalty the individual learns the refined raw objective and keeps the penalty of its own DNA (see [Constraints](constraints.md#things-to-know)). |
 
 ### `LocalSearchApplicationStrategy`
 

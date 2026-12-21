@@ -225,6 +225,52 @@ where
         }
     }
 
+    /// True when Baldwinian local search runs with an Adaptive penalty whose
+    /// coefficient can move: constraint functions are set and the feasibility
+    /// rules are off (with them on, nobody is ever re-priced).
+    pub(crate) fn learns_raw_objective(&self) -> bool {
+        self.constraint_fns.is_some()
+            && !self.rules_active()
+            && matches!(self.penalty_strategy, PenaltyStrategy::Adaptive { .. })
+            && self
+                .configuration
+                .local_search_configuration
+                .as_ref()
+                .is_some_and(|ls| ls.mode == LocalSearchMode::Baldwinian)
+    }
+
+    /// Baldwinian write-back under an Adaptive penalty (D-12): `own` gets the raw
+    /// objective of `refined` plus the penalty of its own DNA, so that a later
+    /// re-pricing by its own violation is consistent.
+    ///
+    /// The raw objective is the refined fitness without the penalty of the
+    /// refined DNA, so the fitness function is not called. `own` keeps its fitness
+    /// when the result is not finite.
+    pub(crate) fn learn_from(&self, own: &mut U, refined: &U) {
+        let (own_violation, refined_violation) = (self.violation(own), self.violation(refined));
+        let mut learned = refined.fitness();
+        if own_violation != refined_violation {
+            let problem_solving = self.configuration.limit_configuration.problem_solving;
+            for (violation, coefficient) in [
+                (refined_violation, -self.penalty_coefficient),
+                (own_violation, self.penalty_coefficient),
+            ] {
+                let strategy = PenaltyStrategy::Static { coefficient };
+                learned = crate::constraints::penalize(
+                    learned,
+                    violation,
+                    &strategy,
+                    0,
+                    0.0,
+                    problem_solving,
+                );
+            }
+        }
+        if learned.is_finite() {
+            own.set_fitness(learned);
+        }
+    }
+
     /// Moves the Adaptive penalty coefficient at the end of a `window_size` window (D-01 to D-04).
     ///
     /// Every generation records whether the generation's best individual is

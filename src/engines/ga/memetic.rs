@@ -135,7 +135,8 @@ where
 /// then reverted when its fitness is not finite or strictly worse than the
 /// original's; a reverted candidate keeps its DNA and fitness. Only then does
 /// Lamarckian mode store the refined clone and Baldwinian mode copy just its
-/// fitness onto the original.
+/// fitness onto the original. (With an active Adaptive penalty
+/// `local_search_step` does the Baldwinian write-back itself, D-12.)
 ///
 /// Returns aggregated `LocalSearchStats` with applied, improved, improvements,
 /// best_delta, evaluations, delta_evaluations, and elapsed time. `improved`
@@ -327,6 +328,10 @@ where
     /// `deadline` is the instant after which no operator call starts; candidates
     /// not yet processed then stay as they were.
     ///
+    /// In Baldwinian mode with an active Adaptive penalty the individuals learn the
+    /// refined raw objective and keep their own penalty (D-12); the statistics
+    /// still describe what the operator achieved on the penalised fitness.
+    ///
     /// Returns `LocalSearchStats` with aggregated metrics, or a zeroed struct
     /// when local search is disabled or no candidates were selected.
     pub(crate) fn local_search_step(
@@ -395,6 +400,23 @@ where
                         problem_solving,
                     )
                 };
+                if self.learns_raw_objective() {
+                    // Refine a copy, so that the refined DNA is still there to take its
+                    // penalty off again (D-12).
+                    let mut refined = offspring.to_vec();
+                    let stats = refine_offspring(
+                        &mut refined,
+                        &candidates,
+                        LocalSearchMode::Lamarckian,
+                        operator,
+                        &penalised_fn,
+                        step,
+                    )?;
+                    for idx in candidates {
+                        self.learn_from(&mut offspring[idx], &refined[idx]);
+                    }
+                    return Ok(stats);
+                }
                 refine_offspring(
                     offspring,
                     &candidates,
@@ -500,6 +522,41 @@ mod tests {
             }
             Halve.improve(individual, fitness_fn, ctx)
         }
+    }
+
+    /// D-12 changes the stored fitness only: the statistics compare the operator's
+    /// result with the penalised fitness, exactly as for a Static penalty.
+    #[test]
+    fn step_adaptive_baldwinian_keeps_the_statistics() {
+        let run = |strategy: PenaltyStrategy| {
+            let mut ga: Ga<Chrom> = Ga::new()
+                .with_fitness_fn(sphere)
+                .with_problem_solving(ProblemSolving::Minimization)
+                .with_constraint_fns(vec![|dna: &[Gene]| dna[0].value])
+                .with_penalty_strategy(strategy)
+                .with_local_search_configuration(crate::configuration::LocalSearchConfiguration {
+                    mode: LocalSearchMode::Baldwinian,
+                    ..Default::default()
+                })
+                .with_local_search_operator(Arc::new(Halve));
+            ga.penalty_coefficient = 2.0;
+            let mut offspring = vec![chromosome(&[2.0, 4.0]), chromosome(&[1.0, 1.0])];
+            ga.penalise(&mut offspring, 1);
+            let mut stats = ga.local_search_step(&mut offspring, 0, 1, None).unwrap();
+            stats.elapsed = 0.0;
+            let fitness: Vec<f64> = offspring.iter().map(|c| c.fitness()).collect();
+            (stats, fitness)
+        };
+        let (adaptive, learned) = run(PenaltyStrategy::Adaptive {
+            initial_coefficient: 2.0,
+            window_size: 5,
+        });
+        let (fixed, stored) = run(PenaltyStrategy::Static { coefficient: 2.0 });
+        assert_eq!(adaptive, fixed);
+        // 20 + 2 * 2 = 24 improves to 5 + 2 * 1 = 7.
+        assert_eq!(adaptive.best_delta, 17.0);
+        assert_eq!(stored, vec![7.0, 1.5]);
+        assert_eq!(learned, vec![9.0, 2.5]);
     }
 
     /// Several random moves drawn from the context stream.

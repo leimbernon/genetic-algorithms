@@ -78,6 +78,8 @@ pub enum PenaltyStrategy {
     /// When the coefficient changes, all current individuals and the best so
     /// far are re-priced on the new coefficient without calling the fitness
     /// function, so the reported best fitness may move at a window boundary.
+    /// Baldwinian local search stores the refined raw objective plus the penalty
+    /// of the individual's own DNA, which keeps that re-pricing consistent.
     /// The coefficient stays at its initial value while
     /// [`ConstraintHandling::FeasibilityRules`] is on. A run resumed from a
     /// checkpoint starts again at the initial coefficient, and the loaded
