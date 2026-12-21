@@ -17,15 +17,15 @@ findings:
     title: "`msrv.yml` coverage and trigger gaps"
   - id: IN-02
     severity: info
-    disposition: open
+    disposition: fixed
     title: "Stale MSRV in `AGENTS.md`"
   - id: IN-03
     severity: info
-    disposition: open
+    disposition: fixed
     title: "Inconsistent `is_multiple_of` adoption"
-open: 5
+open: 3
 total: 5
-recorded: 2026-12-21T13:07:15.031Z
+recorded: 2026-12-21T13:26:40.950Z
 ---
 
 # Phase 90: Code Review Disposition
@@ -35,8 +35,8 @@ recorded: 2026-12-21T13:07:15.031Z
 | WR-01 | warning | open | - |
 | WR-02 | warning | open | - |
 | IN-01 | info | open | - |
-| IN-02 | info | open | - |
-| IN-03 | info | open | - |
+| IN-02 | info | fixed | 90-REVIEW-FIX.md |
+| IN-03 | info | fixed | 90-REVIEW-FIX.md |
 
 Dispositions: `open` (recorded, not yet triaged), `fixed`, `skipped`, `deferred`.
 Set `deferred` by hand and put the reason in the Source cell; both are preserved. A `|` in the reason is kept as prose and escaped on the next run.
