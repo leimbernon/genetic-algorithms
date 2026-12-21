@@ -415,13 +415,14 @@ where
             return Ok(());
         }
 
-        // Bootstrap the Adaptive coefficient: it stays 0.0 until the first run.
+        // The Adaptive coefficient is 0.0 until the first run. A resume starts it again,
+        // also on an engine that has moved it; a plain second run goes on from it.
         if let PenaltyStrategy::Adaptive {
             initial_coefficient,
             ..
         } = self.penalty_strategy
         {
-            if self.penalty_coefficient == 0.0 {
+            if resumed || self.penalty_coefficient == 0.0 {
                 self.penalty_coefficient = initial_coefficient;
             }
         }

@@ -1767,4 +1767,34 @@ mod adaptive_penalty {
             assert!(seen >= 4);
         }
     }
+
+    /// A checkpoint restarts the coefficient and the window also on an engine that
+    /// already moved them; a plain second run keeps the coefficient.
+    #[cfg(feature = "serde")]
+    #[test]
+    fn adaptive_resume_restarts_on_a_used_engine() {
+        for problem_solving in BOTH {
+            let mut ga = always_infeasible(problem_solving, 5)
+                .with_penalty_strategy(adaptive(4.0, 2))
+                .build()
+                .expect("build");
+            // Two raises and one generation into the third window.
+            ga.run().expect("first run");
+            let path = super::resume::save(&format!("used_{problem_solving:?}"), &ga, 5);
+
+            ga = ga.with_max_generations(0);
+            ga.run().expect("second run");
+            assert_eq!(
+                off_coefficient(&ga.population, raised(4.0, 2, 5), problem_solving, false),
+                None,
+                "a second run keeps the coefficient"
+            );
+
+            ga = ga.with_max_generations(3).with_checkpoint(path);
+            let seen = run_checked(&mut ga, 3, problem_solving, false, |index| {
+                raised(4.0, 2, index - 5 + 1)
+            });
+            assert!(seen >= 3);
+        }
+    }
 }
