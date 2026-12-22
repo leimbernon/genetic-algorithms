@@ -333,7 +333,7 @@ Plans:
   - Observer note: no `on_run_end` call site was found in `src/engines/island/` or `src/engines/nsga2/`. Planning confirmed that no run-end hook with a cause existed for the sub-traits; D-07 added one per sub-trait (`on_island_run_terminated`, `on_nsga2_run_terminated`) without removing or bypassing any existing hook (CLAUDE.md observability rule). `IslandNsga2Ga` has no observer.
   - Shares `island/mod.rs`, `island/nsga2.rs` and `nsga2/mod.rs` with Phase 94, so it lands first. May run in parallel with Phases 91 and 93.
 
-**Plans**: 2/3 plans executed
+**Plans**: 3/3 plans executed
 
 Plans:
 **Wave 1**
@@ -343,7 +343,7 @@ Plans:
 - [x] 92-02-PLAN.md — `Nsga2Ga` and `IslandNsga2Ga`: `with_max_duration_secs` on `ga_config`, `run_with_callback` returning `multi_objective::RunOutcome`, `Nsga2Observer::on_nsga2_run_terminated`; always-continue runs proven bit-identical (wave 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 92-03-PLAN.md — CHANGELOG, engine/observer/API/config guides and README; RUN-0x and roadmap wording aligned with D-01 / D-05; standard phase gate (wave 3)
+- [x] 92-03-PLAN.md — CHANGELOG, engine/observer/API/config guides and README; RUN-0x and roadmap wording aligned with D-01 / D-05; standard phase gate (wave 3)
 
 ### Phase 93: Per-Run RNG Context for Ga
 
@@ -397,7 +397,7 @@ Phases execute in numeric order (90 → 91 → 92 → 93 → 94). After Phase 90
 |-------|----------------|--------|-----------|
 | 90. MSRV Raise to 1.95 | 3/3 | In Progress | - |
 | 91. Constraint Handling After Generation 0 | 3/3 | In Progress | - |
-| 92. Wall-Clock Limit & Cooperative Stop for Island and NSGA-II | 2/3 | In Progress | - |
+| 92. Wall-Clock Limit & Cooperative Stop for Island and NSGA-II | 3/3 | In Progress | - |
 | 93. Per-Run RNG Context for Ga | 0/TBD | Not started | - |
 | 94. Per-Run RNG for Island and NSGA-II Engines | 0/TBD | Not started | - |
 
