@@ -1,0 +1,260 @@
+//! Seeded output of the three island and NSGA-II engines, pinned bit for bit.
+//!
+//! # What is pinned
+//!
+//! The constants below are the seeded output of `IslandGa`, `Nsga2Ga` and
+//! `IslandNsga2Ga` as of commit c886516, before Phase 92 added a time limit and
+//! `run_with_callback` to them. Phase 92 must not change a run without a callback
+//! and without a time limit. For `IslandGa`, a callback that always continues, a
+//! `run_with_callback(None, 0)` and an unreached time limit must give the same bits
+//! as `run()`.
+//!
+//! The pins are expected to move in Phase 94, which reworks the RNG of these
+//! engines. Its plan re-pins them deliberately; until then a change here is a bug.
+//!
+//! # Why a dedicated test binary
+//!
+//! `src/rng.rs` keeps its seed and counter in process-global atomics, so any other
+//! seeded test in the same binary would race with this one. A binary with exactly
+//! one test function is the only race-free layout; do not fold this file into an
+//! aggregator such as `tests/test_engines.rs`. Runs are reproducible only on one
+//! thread, so each run happens on a one-thread rayon pool when the `parallel`
+//! feature is on.
+//!
+//! The island engines initialise their populations before they apply the seed of
+//! the configuration, so the test calls `rng::set_seed` itself before every run.
+
+use std::borrow::Cow;
+
+use genetic_algorithms::chromosomes::Binary as BinaryChromosome;
+use genetic_algorithms::configuration::{GaConfiguration, ProblemSolving};
+use genetic_algorithms::genotypes::Binary as BinaryGene;
+use genetic_algorithms::initializers::binary_random_initialization;
+use genetic_algorithms::island::configuration::IslandConfiguration;
+use genetic_algorithms::island::nsga2::IslandNsga2Ga;
+use genetic_algorithms::island::IslandGa;
+use genetic_algorithms::nsga2::configuration::Nsga2Configuration;
+use genetic_algorithms::nsga2::Nsga2Ga;
+use genetic_algorithms::operations::{Crossover, Mutation, Selection, Survivor};
+use genetic_algorithms::traits::{
+    ChromosomeT, ConfigurationT, CrossoverConfig, LinearChromosome, MutationConfig,
+    SelectionConfig, StoppingConfig, VectorFitness,
+};
+
+const SEED: u64 = 42;
+
+/// Seeded `run()` fingerprints recorded at c886516 (built with the main tree's
+/// Cargo.lock). The sequential build (`--no-default-features`) gives the same values.
+const PIN_ISLAND_GA: u64 = 0xaad0513c9bbea7d5;
+const PIN_NSGA2: u64 = 0x40afc6ef52734a25;
+const PIN_ISLAND_NSGA2: u64 = 0xb0f1ebd9faa17125;
+const ISLAND_GENERATIONS: usize = 12;
+
+/// Two-objective binary chromosome: the ones in the first half and the ones in the
+/// second half of the DNA, so the population has several fronts.
+#[derive(Debug, Clone, Default)]
+struct MoBinaryChromosome {
+    dna: Vec<BinaryGene>,
+    fitness: f64,
+    fitness_values: Vec<f64>,
+}
+
+impl ChromosomeT for MoBinaryChromosome {
+    type Gene = BinaryGene;
+    fn fitness(&self) -> f64 {
+        self.fitness
+    }
+    fn set_fitness(&mut self, v: f64) -> &mut Self {
+        self.fitness = v;
+        self
+    }
+    fn set_age(&mut self, _: usize) -> &mut Self {
+        self
+    }
+    fn age(&self) -> usize {
+        0
+    }
+    fn calculate_fitness(&mut self) {
+        let half = self.dna.len() / 2;
+        let first = self.dna[..half].iter().filter(|g| g.value).count() as f64;
+        let second = self.dna[half..].iter().filter(|g| g.value).count() as f64;
+        self.fitness_values = vec![first, second];
+        self.fitness = first + second;
+    }
+}
+impl LinearChromosome for MoBinaryChromosome {
+    fn dna(&self) -> &[Self::Gene] {
+        &self.dna
+    }
+    fn dna_mut(&mut self) -> &mut [Self::Gene] {
+        &mut self.dna
+    }
+    fn set_dna<'a>(&mut self, dna: Cow<'a, [Self::Gene]>) -> &mut Self {
+        self.dna = dna.into_owned();
+        self
+    }
+    fn set_fitness_fn<F>(&mut self, _: F) -> &mut Self
+    where
+        F: Fn(&[Self::Gene]) -> f64 + Send + Sync + 'static,
+    {
+        self
+    }
+}
+impl VectorFitness for MoBinaryChromosome {
+    fn fitness_values(&self) -> &[f64] {
+        &self.fitness_values
+    }
+    fn set_fitness_values(&mut self, v: Vec<f64>) {
+        self.fitness_values = v;
+    }
+}
+impl genetic_algorithms::operations::mutation::ValueMutable for MoBinaryChromosome {}
+impl genetic_algorithms::traits::OperatorCompat for MoBinaryChromosome {}
+impl genetic_algorithms::traits::RealValuedMutation for MoBinaryChromosome {}
+
+/// FNV-1a over 64-bit words.
+fn fnv(words: impl IntoIterator<Item = u64>) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for w in words {
+        for b in w.to_le_bytes() {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    h
+}
+
+fn island_fingerprint(best: &BinaryChromosome) -> u64 {
+    fnv(best
+        .dna()
+        .iter()
+        .map(|g| u64::from(g.value))
+        .chain(std::iter::once(best.fitness().to_bits())))
+}
+
+/// Objective bits and DNA of every individual, in order. `Nsga2Ga` and
+/// `IslandNsga2Ga` return two different `ParetoFront` types, so this takes the pairs.
+fn front_fingerprint<'a>(
+    individuals: impl Iterator<Item = (&'a [f64], &'a MoBinaryChromosome)>,
+) -> u64 {
+    fnv(individuals.flat_map(|(objectives, chromosome)| {
+        objectives
+            .iter()
+            .map(|o| o.to_bits())
+            .chain(chromosome.dna().iter().map(|g| u64::from(g.value)))
+            .collect::<Vec<_>>()
+    }))
+}
+
+/// Runs `f` on a one-thread pool, the only layout where a whole run is reproducible.
+fn on_one_thread<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+    #[cfg(feature = "parallel")]
+    {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(1)
+            .build()
+            .expect("one-thread pool")
+            .install(f)
+    }
+    #[cfg(not(feature = "parallel"))]
+    {
+        f()
+    }
+}
+
+fn island_ga_config() -> GaConfiguration {
+    GaConfiguration::new()
+        .with_population_size(12)
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(16))
+        .with_number_of_couples(6)
+        .with_max_generations(ISLAND_GENERATIONS)
+        .with_selection_method(Selection::Tournament)
+        .with_crossover_method(Crossover::Uniform)
+        .with_mutation_method(Mutation::BitFlip)
+        .with_survivor_method(Survivor::Fitness)
+        .with_problem_solving(ProblemSolving::Maximization)
+        .with_rng_seed(SEED)
+}
+
+fn island_engine() -> IslandGa<BinaryChromosome> {
+    let island_config = IslandConfiguration::new()
+        .with_num_islands(2)
+        .with_migration_interval(3)
+        .with_migration_count(2);
+    IslandGa::<BinaryChromosome>::new(island_config, island_ga_config())
+        .with_initialization_fn(binary_random_initialization)
+        .with_fitness_fn(|dna: &[BinaryGene]| dna.iter().filter(|g| g.value).count() as f64)
+}
+
+fn mo_ga_config() -> GaConfiguration {
+    GaConfiguration::new()
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(16))
+        .with_crossover_method(Crossover::Uniform)
+        .with_mutation_method(Mutation::BitFlip)
+        .with_rng_seed(SEED)
+}
+
+fn mo_config() -> Nsga2Configuration {
+    Nsga2Configuration::new()
+        .with_num_objectives(2)
+        .with_population_size(12)
+        .with_max_generations(10)
+}
+
+fn run_island() -> u64 {
+    genetic_algorithms::rng::set_seed(Some(SEED));
+    let best = island_engine().run().expect("IslandGa run");
+    island_fingerprint(&best)
+}
+
+fn run_nsga2() -> u64 {
+    genetic_algorithms::rng::set_seed(Some(SEED));
+    let front = Nsga2Ga::<MoBinaryChromosome>::new(mo_config(), mo_ga_config())
+        .with_initialization_fn(binary_random_initialization)
+        .run()
+        .expect("Nsga2Ga run");
+    front_fingerprint(
+        front
+            .individuals
+            .iter()
+            .map(|i| (i.objectives.as_slice(), &i.chromosome)),
+    )
+}
+
+fn run_island_nsga2() -> u64 {
+    genetic_algorithms::rng::set_seed(Some(SEED));
+    let island_config = IslandConfiguration::new()
+        .with_num_islands(2)
+        .with_migration_interval(3)
+        .with_migration_count(2);
+    let front =
+        IslandNsga2Ga::<MoBinaryChromosome>::new(island_config, mo_config(), mo_ga_config())
+            .with_initialization_fn(binary_random_initialization)
+            .run()
+            .expect("IslandNsga2Ga run");
+    front_fingerprint(
+        front
+            .individuals
+            .iter()
+            .map(|i| (i.objectives.as_slice(), &i.chromosome)),
+    )
+}
+
+#[test]
+fn seeded_output_is_unchanged_by_run_control() {
+    assert_eq!(
+        on_one_thread(run_island),
+        PIN_ISLAND_GA,
+        "IslandGa::run changed its seeded output"
+    );
+    assert_eq!(
+        on_one_thread(run_nsga2),
+        PIN_NSGA2,
+        "Nsga2Ga::run changed its seeded output"
+    );
+    assert_eq!(
+        on_one_thread(run_island_nsga2),
+        PIN_ISLAND_NSGA2,
+        "IslandNsga2Ga::run changed its seeded output"
+    );
+}
