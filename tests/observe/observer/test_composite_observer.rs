@@ -543,15 +543,60 @@ fn no_ambiguity_between_run_end_hooks() {
     assert_eq!(log.lock().unwrap().len(), 2);
 }
 
+/// Runs `f` with `log` records routed into a `tracing` subscriber that is the
+/// default for this thread only, and returns what it printed. Uses the same
+/// `LogTracer` bridge as `test_tracing_observer`; `LogTracer::init` is global, so
+/// an `AlreadySet` error from an earlier test is ignored.
+#[cfg(feature = "logging")]
+fn capture_log_output(f: impl FnOnce()) -> String {
+    use std::sync::Mutex;
+    use tracing_subscriber::util::SubscriberInitExt;
+
+    #[derive(Clone, Default)]
+    struct Buffer(Arc<Mutex<Vec<u8>>>);
+    impl std::io::Write for Buffer {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let _ = tracing_log::LogTracer::init();
+    let buffer = Buffer::default();
+    let writer = buffer.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing_subscriber::filter::LevelFilter::TRACE)
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    {
+        let _guard = subscriber.set_default();
+        f();
+    }
+    let bytes = buffer.0.lock().unwrap().clone();
+    String::from_utf8(bytes).unwrap()
+}
+
 #[cfg(feature = "logging")]
 #[test]
-fn log_observer_island_run_terminated_returns() {
+fn log_observer_logs_island_run_terminated() {
     use genetic_algorithms::ga::TerminationCause;
-    let obs = LogObserver;
-    IslandGaObserver::<BinaryChromosome>::on_island_run_terminated(
-        &obs,
-        TerminationCause::TimeLimitReached,
-        4,
+    let output = capture_log_output(|| {
+        IslandGaObserver::<BinaryChromosome>::on_island_run_terminated(
+            &LogObserver,
+            TerminationCause::TimeLimitReached,
+            4,
+        );
+    });
+    assert!(
+        output.contains("island_events")
+            && output.contains(
+                "Island model GA terminated: cause=TimeLimitReached, generations_evolved=4"
+            ),
+        "LogObserver did not log on_island_run_terminated: {output:?}"
     );
 }
 
@@ -654,12 +699,19 @@ fn no_ambiguity_between_the_three_run_end_hooks() {
 
 #[cfg(feature = "logging")]
 #[test]
-fn log_observer_nsga2_run_terminated_returns() {
+fn log_observer_logs_nsga2_run_terminated() {
     use genetic_algorithms::ga::TerminationCause;
-    let obs = LogObserver;
-    Nsga2Observer::<BinaryChromosome>::on_nsga2_run_terminated(
-        &obs,
-        TerminationCause::TimeLimitReached,
-        4,
+    let output = capture_log_output(|| {
+        Nsga2Observer::<BinaryChromosome>::on_nsga2_run_terminated(
+            &LogObserver,
+            TerminationCause::CallbackRequested,
+            7,
+        );
+    });
+    assert!(
+        output.contains("nsga2_events")
+            && output
+                .contains("NSGA-II terminated: cause=CallbackRequested, generations_evolved=7"),
+        "LogObserver did not log on_nsga2_run_terminated: {output:?}"
     );
 }
