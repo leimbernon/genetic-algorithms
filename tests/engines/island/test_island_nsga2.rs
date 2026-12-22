@@ -329,14 +329,18 @@ fn island_nsga2_time_limit_bounded_overshoot() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn island_nsga2_run_honours_the_time_limit() {
-    // Calibration: this engine has no observer and run() no callback, so time a run of
-    // initialisation, two generations and the final front.
-    let mut calibration = sleepy_engine::<2000>(2);
-    let start = Instant::now();
-    calibration.run().expect("calibration run");
-    let t2 = start.elapsed();
+    // run() has no callback to time the generations with, and a separate calibration run
+    // can see a different load on the shared rayon pool. So the bound is relative to the
+    // shortest time a run that ignored the limit could take: each island evaluates its
+    // offspring one after another, and a 2 ms sleep never ends early, so 400 generations
+    // of 16 offspring need at least 400 * 16 * 2 ms = 12.8 s however busy the machine is.
+    // Half of that leaves more than 5 s for initialisation, the last generation and the
+    // final front, and still fails whenever the limit is ignored.
+    const GENERATIONS: u32 = 400;
+    const OFFSPRING_PER_ISLAND: u32 = 16;
+    let unlimited_floor = Duration::from_micros(2000) * OFFSPRING_PER_ISLAND * GENERATIONS;
 
-    let mut engine = sleepy_engine::<2000>(400).with_max_duration_secs(1.0);
+    let mut engine = sleepy_engine::<2000>(GENERATIONS as usize).with_max_duration_secs(1.0);
     assert_eq!(engine.ga_config.max_duration_secs(), Some(1.0));
     let before = Instant::now();
     let front = engine.run().expect("run");
@@ -344,8 +348,11 @@ fn island_nsga2_run_honours_the_time_limit() {
 
     assert!(!front.individuals.is_empty());
     assert!(wall >= Duration::from_secs(1), "stopped early: {wall:?}");
-    let bound = Duration::from_secs(1) + 2 * t2 + Duration::from_millis(500);
-    assert!(wall <= bound, "overshoot: wall {wall:?} > bound {bound:?}");
+    let bound = unlimited_floor / 2;
+    assert!(
+        wall < bound,
+        "limit not honoured: wall {wall:?} >= {bound:?} (a run ignoring it needs >= {unlimited_floor:?})"
+    );
 }
 
 #[test]
