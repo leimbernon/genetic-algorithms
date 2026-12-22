@@ -10,13 +10,13 @@ Minor release — additive APIs only. `run()` signatures unchanged. Every item c
 
 ### Run control (#300)
 
-- [ ] **RUN-01**: `IslandGa` honours `limit_configuration.max_duration_secs`, checked once per generation; with a 1 s limit it returns within ~one generation of it (check gated off on wasm32)
-- [ ] **RUN-02**: `Nsga2Ga` accepts an optional wall-clock limit (new `Option` config field + builder, default `None`), checked once per generation
-- [ ] **RUN-03**: Island NSGA-II honours the same wall-clock limit
-- [ ] **RUN-04**: `IslandGa::run_with_callback` — a callback returning `ControlFlow::Break(())` stops the run before the next generation
-- [ ] **RUN-05**: `Nsga2Ga::run_with_callback` and the island NSGA-II equivalent, same semantics as RUN-04
-- [ ] **RUN-06**: `generations_evolved()` and `termination_cause()` accessors on `IslandGa`, `Nsga2Ga` and island NSGA-II, reporting existing `TerminationCause` variants (`TimeLimitReached`, `CallbackRequested`, `FitnessTargetReached`, `GenerationLimitReached`)
-- [ ] **RUN-07**: Existing observer notification points preserved; `on_run_end` receives the real termination cause
+- [x] **RUN-01**: `IslandGa` honours `GaConfiguration::max_duration_secs` of its first island configuration, checked once per generation; with a 1 s limit it returns within ~one generation of it (check gated off on wasm32)
+- [x] **RUN-02**: `Nsga2Ga` honours the same wall-clock limit, `GaConfiguration::max_duration_secs` of its `ga_config`, settable with a new `with_max_duration_secs(f64)` builder (default `None`; no new `Nsga2Configuration` field, Phase 92 D-01), checked once per generation
+- [x] **RUN-03**: Island NSGA-II honours the same wall-clock limit and builder
+- [x] **RUN-04**: `IslandGa::run_with_callback` — a callback returning `ControlFlow::Break(())` stops the run before the next generation
+- [x] **RUN-05**: `Nsga2Ga::run_with_callback` and the island NSGA-II equivalent, same semantics as RUN-04
+- [x] **RUN-06**: `IslandGa` gets `generations_evolved()` and `termination_cause()` accessors; `Nsga2Ga` and island NSGA-II report the same two values through the `RunOutcome` returned by their `run_with_callback` (no new fields, Phase 92 D-05); all use existing `TerminationCause` variants (`TimeLimitReached`, `CallbackRequested`, `FitnessTargetReached`, `GenerationLimitReached`)
+- [x] **RUN-07**: Existing observer notification points preserved; the new run-end hooks `IslandGaObserver::on_island_run_terminated` and `Nsga2Observer::on_nsga2_run_terminated` receive the real termination cause and the generation count (Phase 92 D-07)
 
 ### Reproducible seeding (#300)
 
@@ -49,7 +49,7 @@ Minor release — additive APIs only. `run()` signatures unchanged. Every item c
 
 | Feature | Reason |
 |---------|--------|
-| New return types for `run()` | Breaking change; accessors (RUN-06) cover the need |
+| New return types for `run()` | Breaking change; `IslandGa` accessors and the `RunOutcome` of `run_with_callback` (RUN-06) cover the need |
 | Removing `rng::set_seed` / global RNG | Breaking; kept as compatibility shim |
 | New `TerminationCause` variants | Not needed — `TimeLimitReached` / `CallbackRequested` exist; adding variants breaks exhaustive matches |
 | Re-doing #294/#295/#296 | Shipped in v3.1.0; issues closed |
@@ -65,13 +65,13 @@ Minor release — additive APIs only. `run()` signatures unchanged. Every item c
 | CON-02 | Phase 91 | Complete |
 | CON-03 | Phase 91 | Complete |
 | CON-04 | Phase 91 | Complete |
-| RUN-01 | Phase 92 | Pending |
-| RUN-02 | Phase 92 | Pending |
-| RUN-03 | Phase 92 | Pending |
-| RUN-04 | Phase 92 | Pending |
-| RUN-05 | Phase 92 | Pending |
-| RUN-06 | Phase 92 | Pending |
-| RUN-07 | Phase 92 | Pending |
+| RUN-01 | Phase 92 | Complete |
+| RUN-02 | Phase 92 | Complete |
+| RUN-03 | Phase 92 | Complete |
+| RUN-04 | Phase 92 | Complete |
+| RUN-05 | Phase 92 | Complete |
+| RUN-06 | Phase 92 | Complete |
+| RUN-07 | Phase 92 | Complete |
 | RNG-01 | Phase 93 | Pending |
 | RNG-02 | Phase 93 | Pending |
 | RNG-05 | Phase 93 | Pending |

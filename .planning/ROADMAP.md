@@ -223,18 +223,18 @@ Full archive: `.planning/milestones/v3.1.0-ROADMAP.md`
 
 | # | Decision | Req |
 |---|----------|-----|
-| 1 | Run outcome is exposed through `generations_evolved()` / `termination_cause()` accessors; `run()` signatures stay unchanged | RUN-06 |
+| 1 | Run outcome is exposed through `generations_evolved()` / `termination_cause()` accessors; `run()` signatures stay unchanged (superseded for the NSGA-II engines by Phase 92 D-05: outcome returned in `RunOutcome`) | RUN-06 |
 | 2 | Reuse existing `TerminationCause` variants; no new variants (they would break exhaustive matches) | RUN-06 |
 | 3 | `rng::set_seed` / `rng::make_rng` stay as a compatibility shim; unseeded behaviour is unchanged | RNG-06 |
 | 4 | Per-run RNG is owned by the engine, shared by `Ga` / `IslandGa` / `Nsga2Ga`, and builds on `rng::make_rng_stream(seed, generation, index)` | RNG-01, RNG-03, RNG-04 |
-| 5 | Wall-clock limit for `Nsga2Ga` and island NSGA-II is a new `Option` config field plus builder, default `None` | RUN-02, RUN-03 |
+| 5 | Wall-clock limit for `Nsga2Ga` and island NSGA-II is a new `Option` config field plus builder, default `None` (superseded by Phase 92 D-01: reuses `GaConfiguration::max_duration_secs` on `ga_config` plus a builder) | RUN-02, RUN-03 |
 | 6 | Scope fence: run control for NSGA-III / MOEA/D / SPEA2 / SMS-EMOA / IBEA (#301) and per-run RNG for DE, Scatter, Cellular, ALPS, CMA-ES, PSO, EDA and the other MO engines stay out of v3.2.0 | — |
 
 **Settle during phase planning** (not locked)
 - How the per-run context reaches the roughly 92 `make_rng()` call sites (selection, crossover, mutation, initializers, engines) without changing the operator trait signatures — Phase 93 research.
 - Stream-domain separation between the new per-individual streams and the v3.1.0 local-search streams, which already use `make_rng_stream(seed, generation, index)` — Phase 93 planning.
-- What the `run_with_callback` closure receives for `Nsga2Ga` and island NSGA-II (population / front / stats) — Phase 92 planning.
-- Whether `on_run_end` (or an equivalent run-end notification) fires today for the island / NSGA-II sub-trait observers — Phase 92 planning.
+- What the `run_with_callback` closure receives for `Nsga2Ga` and island NSGA-II (population / front / stats) — Phase 92 planning. Settled: the generation index and the current first front.
+- Whether `on_run_end` (or an equivalent run-end notification) fires today for the island / NSGA-II sub-trait observers — Phase 92 planning. Settled: no run-end hook with a cause existed; Phase 92 D-07 added one per sub-trait (`on_island_run_terminated`, `on_nsga2_run_terminated`).
 
 **GitHub issue sync:** #299 → Phase 90, #297 → Phase 91. #300 spans Phases 92, 93 and 94 — close it only after Phase 94 is verified, not after Phase 92 or 93. #301 (run control for the other MO engines) stays open.
 
@@ -320,17 +320,17 @@ Plans:
 **Requirements**: RUN-01, RUN-02, RUN-03, RUN-04, RUN-05, RUN-06, RUN-07
 **GitHub issue**: #300 (part 1 of 3 — do not close until Phase 94 is verified)
 **Success Criteria** (what must be TRUE):
-  1. With a 1 s wall-clock limit — `limit_configuration.max_duration_secs` for `IslandGa`, a new optional limit (default `None`, unchanged behaviour) for `Nsga2Ga` and island NSGA-II — each engine returns within about one generation of the limit instead of running to the generation limit; the check compiles away on `wasm32-unknown-unknown`.
+  1. With a 1 s wall-clock limit — `GaConfiguration::max_duration_secs` of the first island configuration for `IslandGa`, and the same field on `ga_config`, set through the new `with_max_duration_secs` builder (default `None`, unchanged behaviour), for `Nsga2Ga` and island NSGA-II (D-01) — each engine returns within about one generation of the limit instead of running to the generation limit; the check compiles away on `wasm32-unknown-unknown`.
   2. On each of the three engines, `run_with_callback` with a callback returning `ControlFlow::Break(())` stops the run before the next generation (a generation-counting test sees no further generations), and a callback that always continues behaves exactly like `run()`.
-  3. After `run()` or `run_with_callback`, `generations_evolved()` returns the number of generations actually executed and `termination_cause()` returns the real cause — `TimeLimitReached`, `CallbackRequested`, `FitnessTargetReached` or `GenerationLimitReached` — on all three engines.
-  4. Existing observer notification points still fire (existing observer tests pass unchanged), and the run-end notification receives the real termination cause rather than a fixed value.
+  3. After `run()` or `run_with_callback`, `IslandGa`'s `generations_evolved()` returns the number of generations actually executed and `termination_cause()` returns the real cause; `Nsga2Ga` and island NSGA-II return the same two values, with the front, in the `RunOutcome` of `run_with_callback` (D-05). The causes are `TimeLimitReached`, `CallbackRequested`, `FitnessTargetReached` or `GenerationLimitReached`.
+  4. Existing observer notification points still fire (existing observer tests pass unchanged), and the run-end notification, the new `on_island_run_terminated` / `on_nsga2_run_terminated` hook, receives the real termination cause rather than a fixed value.
 
 **Phase gate**: standard gate (see Milestone Notes), plus a test with a short time limit on each engine that asserts a bounded overshoot.
 **Notes**:
   - Mirror `Ga::run_with_callback` (`src/engines/ga/mod.rs:1333`) and its `ControlFlow<()>` semantics; `run()` delegates to it. Reuse `TerminationCause` as-is — no new variants (locked decisions 1-2).
   - Check the limit and the callback once per generation, at a generation boundary. Gate `Instant::now()` / `.elapsed()` with `#[cfg(not(target_arch = "wasm32"))]`; the type annotation may stay un-gated.
-  - The `Nsga2Ga` limit is a new `Option` field plus builder, default `None`; match the type of the existing `limit_configuration.max_duration_secs`. Island NSGA-II shares the same field.
-  - Observer note: no `on_run_end` call site was found in `src/engines/island/` or `src/engines/nsga2/`. Planning must confirm what run-end notification the `IslandGaObserver` / `Nsga2Observer` sub-traits get today and wire the real cause (RUN-07) without removing or bypassing any existing hook (CLAUDE.md observability rule).
+  - The `Nsga2Ga` limit is the existing `ga_config` field `max_duration_secs`, with a `with_max_duration_secs` builder on each NSGA-II engine and no `Nsga2Configuration` change (D-01). Island NSGA-II shares the same field.
+  - Observer note: no `on_run_end` call site was found in `src/engines/island/` or `src/engines/nsga2/`. Planning confirmed that no run-end hook with a cause existed for the sub-traits; D-07 added one per sub-trait (`on_island_run_terminated`, `on_nsga2_run_terminated`) without removing or bypassing any existing hook (CLAUDE.md observability rule). `IslandNsga2Ga` has no observer.
   - Shares `island/mod.rs`, `island/nsga2.rs` and `nsga2/mod.rs` with Phase 94, so it lands first. May run in parallel with Phases 91 and 93.
 
 **Plans**: 2/3 plans executed
