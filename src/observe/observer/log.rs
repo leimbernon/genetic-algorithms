@@ -236,6 +236,9 @@ impl<U: ChromosomeT> Nsga2Observer<U> for LogObserver {
     fn on_crowding_distance_calculated(&self, generation: usize, duration_ms: f64) {
         log::debug!(target: "nsga2_events", "Crowding distance calculated at generation {} ({:.2}ms)", generation, duration_ms);
     }
+    fn on_nsga2_run_terminated(&self, cause: TerminationCause, generations_evolved: usize) {
+        log::info!(target: "nsga2_events", "NSGA-II terminated: cause={:?}, generations_evolved={}", cause, generations_evolved);
+    }
 }
 
 impl<U: ChromosomeT> Nsga3Observer<U> for LogObserver {

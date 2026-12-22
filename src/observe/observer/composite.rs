@@ -252,7 +252,7 @@ impl<U: ChromosomeT> IslandGaObserver<U> for CompositeObserver<U> {
 }
 
 // ---------------------------------------------------------------------------
-// Nsga2Observer — 3 hooks
+// Nsga2Observer
 // ---------------------------------------------------------------------------
 
 impl<U: ChromosomeT> Nsga2Observer<U> for CompositeObserver<U> {
@@ -276,6 +276,12 @@ impl<U: ChromosomeT> Nsga2Observer<U> for CompositeObserver<U> {
     fn on_crowding_distance_calculated(&self, generation: usize, duration_ms: f64) {
         for obs in &self.observers {
             obs.on_crowding_distance_calculated(generation, duration_ms);
+        }
+    }
+
+    fn on_nsga2_run_terminated(&self, cause: TerminationCause, generations_evolved: usize) {
+        for obs in &self.observers {
+            obs.on_nsga2_run_terminated(cause, generations_evolved);
         }
     }
 }
