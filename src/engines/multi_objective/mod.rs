@@ -49,7 +49,7 @@
 pub mod indicators;
 pub mod non_dominated_sort;
 pub mod pareto;
-pub mod run_outcome;
+mod run_outcome;
 
 pub use run_outcome::RunOutcome;
 
