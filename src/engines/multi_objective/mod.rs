@@ -40,6 +40,7 @@
 //! | [`ObjectiveFn<G>`] | Closure signature `fn(&[G]) -> f64` for one objective. |
 //! | [`ParetoIndividual<U>`](pareto::ParetoIndividual) | Chromosome + objective vector + rank + crowd + violation. |
 //! | [`ParetoFront<U>`](pareto::ParetoFront) | Ordered collection of non-dominated individuals. |
+//! | [`RunOutcome<F>`] | Front plus generations evolved and termination cause, returned by the NSGA-II `run_with_callback`. |
 //!
 //! NSGA-II re-exports these symbols via `pub use crate::multi_objective::*`
 //! for full backward compatibility — existing user code that uses paths like
@@ -48,6 +49,9 @@
 pub mod indicators;
 pub mod non_dominated_sort;
 pub mod pareto;
+pub mod run_outcome;
+
+pub use run_outcome::RunOutcome;
 
 /// Direction of optimization for a single objective.
 ///

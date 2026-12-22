@@ -262,6 +262,19 @@ pub trait Nsga2Observer<U: ChromosomeT>: Send + Sync {
     fn on_non_dominated_sort_complete(&self, _generation: usize, _duration_ms: f64) {}
     /// Called after crowding distance calculation completes.
     fn on_crowding_distance_calculated(&self, _generation: usize, _duration_ms: f64) {}
+    /// Called once at the end of every [`Nsga2Ga`](crate::nsga2::Nsga2Ga) run that
+    /// returns `Ok`, after every per-generation hook.
+    ///
+    /// `cause` and `generations_evolved` are the values of the returned
+    /// [`RunOutcome`](crate::multi_objective::RunOutcome): the real reason the run
+    /// stopped and the number of generations fully executed. It is not called when the
+    /// run returns an error.
+    ///
+    /// The name differs from [`GaObserver::on_run_end`] and
+    /// [`IslandGaObserver::on_island_run_terminated`] on purpose, so that a type
+    /// implementing several observer traits can call each hook in method syntax
+    /// without ambiguity.
+    fn on_nsga2_run_terminated(&self, _cause: TerminationCause, _generations_evolved: usize) {}
 }
 
 /// Observer for [`Nsga3Ga<U>`](crate::nsga3::Nsga3Ga) engine-specific events.
