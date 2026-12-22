@@ -131,9 +131,10 @@ use crate::island::migration::migrate;
 use crate::observer::IslandGaObserver;
 use crate::operations::mutation;
 use crate::population::Population;
-use crate::run_control::RunClock;
+use crate::run_control::{CallbackCadence, RunClock};
 use crate::stats::GenerationStats;
 use crate::traits::{FitnessFn, InitializationFn, LinearChromosome, MutationOperator};
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 /// Island Model Genetic Algorithm orchestrator.
@@ -492,6 +493,78 @@ where
     ///
     /// Returns `GaError` if validation, initialization, or migration fails.
     pub fn run(&mut self) -> Result<U, GaError> {
+        self.run_with_callback(None::<fn(&usize, &U) -> ControlFlow<()>>, 0)
+    }
+
+    /// Runs the island model GA like [`run`](Self::run) and calls `callback` every
+    /// `generations_to_callback` generations.
+    ///
+    /// The callback receives the 0-based index of the generation just completed and the
+    /// global best chromosome across all islands. It is called every
+    /// `generations_to_callback` generations and never when that is 0. The best is built
+    /// only when a call is due, so a run without a callback does no extra work.
+    ///
+    /// `ControlFlow::Break(())` ends the run before the next generation and before that
+    /// generation's migration, with `TerminationCause::CallbackRequested`. When several
+    /// stops fall on the same generation the cause follows `Ga`: callback, then fitness
+    /// target, then time limit. Unlike `Ga`, the callback is not called again when
+    /// another criterion stops the run (it receives no cause); read the cause from
+    /// [`termination_cause`](Self::termination_cause). A callback that always continues
+    /// gives the same result as [`run`](Self::run), which equals
+    /// `run_with_callback(None, 0)`.
+    ///
+    /// # Examples
+    ///
+    /// Stopping a run from another thread:
+    ///
+    /// ```rust,no_run
+    /// use std::ops::ControlFlow;
+    /// use std::sync::atomic::{AtomicBool, Ordering};
+    /// use std::sync::Arc;
+    /// use genetic_algorithms::chromosomes::Binary;
+    /// use genetic_algorithms::configuration::GaConfiguration;
+    /// use genetic_algorithms::initializers::binary_random_initialization;
+    /// use genetic_algorithms::island::configuration::IslandConfiguration;
+    /// use genetic_algorithms::island::IslandGa;
+    ///
+    /// let cancel = Arc::new(AtomicBool::new(false));
+    /// let flag = Arc::clone(&cancel);
+    ///
+    /// let mut engine = IslandGa::<Binary>::new(
+    ///     IslandConfiguration::new().with_num_islands(2),
+    ///     GaConfiguration::default(),
+    /// )
+    /// .with_initialization_fn(binary_random_initialization)
+    /// .with_fitness_fn(|dna| dna.iter().filter(|g| g.value).count() as f64);
+    ///
+    /// // Another thread sets `cancel` to true to stop the run at the next generation.
+    /// engine
+    ///     .run_with_callback(
+    ///         Some(move |_generation: &usize, _best: &Binary| {
+    ///             if flag.load(Ordering::Relaxed) {
+    ///                 ControlFlow::Break(())
+    ///             } else {
+    ///                 ControlFlow::Continue(())
+    ///             }
+    ///         }),
+    ///         1,
+    ///     )
+    ///     .unwrap();
+    /// println!("stopped after {} generations", engine.generations_evolved());
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns `GaError` if validation, initialization, or migration fails. No run-end
+    /// hook fires then, and the accessors keep the generations completed before the error.
+    pub fn run_with_callback<F>(
+        &mut self,
+        callback: Option<F>,
+        generations_to_callback: usize,
+    ) -> Result<U, GaError>
+    where
+        F: Fn(&usize, &U) -> ControlFlow<()>,
+    {
         self.generations_evolved = 0;
         self.termination_cause = TerminationCause::NotTerminated;
 
@@ -509,6 +582,7 @@ where
         let max_duration_secs = base_config.max_duration_secs();
 
         let clock = RunClock::start(max_duration_secs);
+        let mut cadence = CallbackCadence::new(generations_to_callback);
 
         self.notify(|obs| obs.on_island_run_start(0));
 
@@ -516,6 +590,17 @@ where
             // Evolve each island for one generation
             self.evolve_islands_one_generation(gen, problem_solving)?;
             self.generations_evolved = gen + 1;
+
+            // Periodic callback: the global best is built only when a call is due
+            if let Some(func) = &callback {
+                if cadence.due() {
+                    let best = self.global_best(problem_solving);
+                    if func(&gen, &best).is_break() {
+                        self.termination_cause = TerminationCause::CallbackRequested;
+                        break;
+                    }
+                }
+            }
 
             // Check fitness target
             if let Some(target) = fitness_target {

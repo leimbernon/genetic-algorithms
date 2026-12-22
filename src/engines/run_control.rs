@@ -2,7 +2,8 @@
 //!
 //! [`RunClock`] holds the wall-clock limit (`max_duration_secs`) and is the only
 //! place in these engines that reads the clock, so the `wasm32` gate lives in one
-//! file.
+//! file. [`CallbackCadence`] is the schedule of `Ga::run_with_callback`: a callback is
+//! due every N generations and never when N is 0.
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
@@ -55,6 +56,32 @@ impl RunClock {
     }
 }
 
+/// The callback schedule of `Ga::run_with_callback`: due every `every` calls of
+/// [`due`](Self::due), never when `every` is 0.
+pub(crate) struct CallbackCadence {
+    every: usize,
+    count: usize,
+}
+
+impl CallbackCadence {
+    /// A schedule that fires every `every` generations (0 = never).
+    pub(crate) fn new(every: usize) -> Self {
+        CallbackCadence { every, count: 0 }
+    }
+
+    /// Call once per generation. Returns `true` when the callback is due and
+    /// restarts the count; otherwise counts the generation and returns `false`.
+    pub(crate) fn due(&mut self) -> bool {
+        if (self.count + 1) == self.every {
+            self.count = 0;
+            true
+        } else {
+            self.count += 1;
+            false
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -82,5 +109,24 @@ mod tests {
     #[test]
     fn long_limit_does_not_expire() {
         assert!(!RunClock::start(Some(3600.0)).expired());
+    }
+
+    #[test]
+    fn cadence_every_one_is_due_on_every_call() {
+        let mut c = CallbackCadence::new(1);
+        assert!((0..5).all(|_| c.due()));
+    }
+
+    #[test]
+    fn cadence_every_three_is_due_on_calls_three_and_six() {
+        let mut c = CallbackCadence::new(3);
+        let due: Vec<usize> = (1..=6).filter(|_| c.due()).collect();
+        assert_eq!(due, vec![3, 6]);
+    }
+
+    #[test]
+    fn cadence_every_zero_is_never_due() {
+        let mut c = CallbackCadence::new(0);
+        assert!(!(0..10).any(|_| c.due()));
     }
 }
