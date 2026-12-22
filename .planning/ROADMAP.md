@@ -333,7 +333,17 @@ Plans:
   - Observer note: no `on_run_end` call site was found in `src/engines/island/` or `src/engines/nsga2/`. Planning must confirm what run-end notification the `IslandGaObserver` / `Nsga2Observer` sub-traits get today and wire the real cause (RUN-07) without removing or bypassing any existing hook (CLAUDE.md observability rule).
   - Shares `island/mod.rs`, `island/nsga2.rs` and `nsga2/mod.rs` with Phase 94, so it lands first. May run in parallel with Phases 91 and 93.
 
-**Plans**: TBD
+**Plans**: 3 plans
+
+Plans:
+**Wave 1**
+- [ ] 92-01-PLAN.md — Tracer: `IslandGa` honours the first island config's `max_duration_secs` through a new crate-private `run_control.rs`; `run_with_callback`, `generations_evolved()` / `termination_cause()`, `IslandGaObserver::on_island_run_terminated` with composite and log forwarding; c886516 determinism pins for all three engines (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 92-02-PLAN.md — `Nsga2Ga` and `IslandNsga2Ga`: `with_max_duration_secs` on `ga_config`, `run_with_callback` returning `multi_objective::RunOutcome`, `Nsga2Observer::on_nsga2_run_terminated`; always-continue runs proven bit-identical (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 92-03-PLAN.md — CHANGELOG, engine/observer/API/config guides and README; RUN-0x and roadmap wording aligned with D-01 / D-05; standard phase gate (wave 3)
 
 ### Phase 93: Per-Run RNG Context for Ga
 
