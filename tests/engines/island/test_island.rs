@@ -12,8 +12,10 @@ use genetic_algorithms::observer::IslandGaObserver;
 use genetic_algorithms::operations::{Crossover, Mutation, Selection, Survivor};
 use genetic_algorithms::stats::GenerationStats;
 use genetic_algorithms::traits::{
-    CrossoverConfig, MutationConfig, SelectionConfig, StoppingConfig,
+    ChromosomeT, CrossoverConfig, LinearChromosome, MutationConfig, SelectionConfig, StoppingConfig,
 };
+use std::cell::{Cell, RefCell};
+use std::ops::ControlFlow;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -138,6 +140,16 @@ impl Recorder {
             .iter()
             .filter_map(|e| match e {
                 Ev::Terminated(c, g) => Some((*c, *g)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn migrations(&self) -> Vec<usize> {
+        self.events()
+            .iter()
+            .filter_map(|e| match e {
+                Ev::Migration { generation, .. } => Some(*generation),
                 _ => None,
             })
             .collect()
@@ -322,4 +334,249 @@ fn island_time_limit_comes_from_the_first_config() {
         TerminationCause::GenerationLimitReached
     );
     assert_eq!(ga.generations_evolved(), 5);
+}
+
+/// Builds the engine of `island_engine`, but with a constant fitness of 1.0 so a
+/// fitness target of 1.0 is reached in generation 0.
+fn constant_fitness_engine(configs: Vec<GaConfiguration>, rec: &Arc<Recorder>) -> IslandGa<Binary> {
+    let island_config = IslandConfiguration::new()
+        .with_num_islands(2)
+        .with_migration_interval(2)
+        .with_migration_count(1);
+    IslandGa::<Binary>::with_heterogeneous_configs(island_config, configs)
+        .with_initialization_fn(binary_random_initialization)
+        .with_fitness_fn(|_: &[BinaryGene]| 1.0)
+        .with_observer(Arc::clone(rec) as Arc<dyn IslandGaObserver<Binary> + Send + Sync>)
+        .build()
+        .expect("IslandGa configuration should be valid")
+}
+
+type Cb = fn(&usize, &Binary) -> ControlFlow<()>;
+
+#[test]
+fn island_break_at_generation_k() {
+    let rec = Arc::new(Recorder::default());
+    let mut ga = island_engine(vec![island_cfg(10)], 0, &rec);
+    let calls = RefCell::new(Vec::new());
+
+    ga.run_with_callback(
+        Some(|gen: &usize, _best: &Binary| {
+            calls.borrow_mut().push(*gen);
+            if *gen == 4 {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        }),
+        1,
+    )
+    .expect("run should succeed");
+
+    assert_eq!(*calls.borrow(), vec![0, 1, 2, 3, 4]);
+    // No generation after 4 ran: one generation end per island, for 0..=4 only.
+    assert_eq!(rec.generations_seen(), vec![0, 1, 2, 3, 4]);
+    let gen_ends = rec
+        .events()
+        .iter()
+        .filter(|e| matches!(e, Ev::GenEnd { .. }))
+        .count();
+    assert_eq!(gen_ends, 5 * 2);
+    // Migration interval 2: generation 2 migrates, generation 4 stopped first.
+    assert_eq!(rec.migrations(), vec![2]);
+    assert_eq!(ga.termination_cause(), TerminationCause::CallbackRequested);
+    assert_eq!(ga.generations_evolved(), 5);
+    assert_eq!(
+        rec.terminated(),
+        vec![(TerminationCause::CallbackRequested, 5)]
+    );
+    assert_event_order(&rec, TerminationCause::CallbackRequested, 5);
+}
+
+#[test]
+fn island_callback_cadence() {
+    // Every 3 generations, Break on the second call: calls on generations 2 and 5.
+    let rec = Arc::new(Recorder::default());
+    let mut ga = island_engine(vec![island_cfg(10)], 0, &rec);
+    let calls = RefCell::new(Vec::new());
+    ga.run_with_callback(
+        Some(|gen: &usize, _best: &Binary| {
+            calls.borrow_mut().push(*gen);
+            if calls.borrow().len() == 2 {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        }),
+        3,
+    )
+    .expect("run should succeed");
+    assert_eq!(*calls.borrow(), vec![2, 5]);
+    assert_eq!(ga.generations_evolved(), 6);
+    assert_eq!(ga.termination_cause(), TerminationCause::CallbackRequested);
+    assert_event_order(&rec, TerminationCause::CallbackRequested, 6);
+
+    // generations_to_callback == 0: the callback is never called.
+    let rec = Arc::new(Recorder::default());
+    let mut ga = island_engine(vec![island_cfg(7)], 0, &rec);
+    let called = Cell::new(0usize);
+    ga.run_with_callback(
+        Some(|_: &usize, _: &Binary| {
+            called.set(called.get() + 1);
+            ControlFlow::Break(())
+        }),
+        0,
+    )
+    .expect("run should succeed");
+    assert_eq!(called.get(), 0);
+    assert_eq!(
+        ga.termination_cause(),
+        TerminationCause::GenerationLimitReached
+    );
+    assert_eq!(ga.generations_evolved(), 7);
+    assert_event_order(&rec, TerminationCause::GenerationLimitReached, 7);
+}
+
+#[test]
+fn island_callback_sees_the_returned_best() {
+    let rec = Arc::new(Recorder::default());
+    let mut ga = island_engine(vec![island_cfg(10)], 0, &rec);
+    let seen: RefCell<Option<(Vec<bool>, u64)>> = RefCell::new(None);
+    let calls = Cell::new(0usize);
+
+    let best = ga
+        .run_with_callback(
+            Some(|_: &usize, best: &Binary| {
+                calls.set(calls.get() + 1);
+                if calls.get() == 3 {
+                    *seen.borrow_mut() = Some((
+                        best.dna().iter().map(|g| g.value).collect(),
+                        best.fitness().to_bits(),
+                    ));
+                    ControlFlow::Break(())
+                } else {
+                    ControlFlow::Continue(())
+                }
+            }),
+            1,
+        )
+        .expect("run should succeed");
+
+    let returned: (Vec<bool>, u64) = (
+        best.dna().iter().map(|g| g.value).collect(),
+        best.fitness().to_bits(),
+    );
+    assert_eq!(seen.borrow().as_ref(), Some(&returned));
+    assert_eq!(ga.generations_evolved(), 3);
+}
+
+#[test]
+fn island_fitness_target_cause() {
+    let target_cfg = || island_cfg(10).with_fitness_target(1.0);
+
+    // Through run()
+    let rec = Arc::new(Recorder::default());
+    let mut ga = constant_fitness_engine(vec![target_cfg()], &rec);
+    ga.run().expect("run should succeed");
+    assert_eq!(
+        ga.termination_cause(),
+        TerminationCause::FitnessTargetReached
+    );
+    assert_eq!(ga.generations_evolved(), 1);
+    assert_eq!(
+        rec.terminated(),
+        vec![(TerminationCause::FitnessTargetReached, 1)]
+    );
+    assert_event_order(&rec, TerminationCause::FitnessTargetReached, 1);
+
+    // Through run_with_callback with a callback that always continues
+    let rec = Arc::new(Recorder::default());
+    let mut ga = constant_fitness_engine(vec![target_cfg()], &rec);
+    ga.run_with_callback(Some(|_: &usize, _: &Binary| ControlFlow::Continue(())), 1)
+        .expect("run should succeed");
+    assert_eq!(
+        ga.termination_cause(),
+        TerminationCause::FitnessTargetReached
+    );
+    assert_eq!(ga.generations_evolved(), 1);
+    assert_event_order(&rec, TerminationCause::FitnessTargetReached, 1);
+}
+
+#[test]
+fn island_cause_precedence_follows_ga() {
+    // Callback beats the fitness target on the same generation.
+    let rec = Arc::new(Recorder::default());
+    let mut ga = constant_fitness_engine(vec![island_cfg(10).with_fitness_target(1.0)], &rec);
+    ga.run_with_callback(Some(|_: &usize, _: &Binary| ControlFlow::Break(())), 1)
+        .expect("run should succeed");
+    assert_eq!(ga.termination_cause(), TerminationCause::CallbackRequested);
+    assert_eq!(ga.generations_evolved(), 1);
+
+    // The fitness target beats the time limit on the same generation.
+    let rec = Arc::new(Recorder::default());
+    let cfg = island_cfg(10)
+        .with_fitness_target(1.0)
+        .with_max_duration_secs(0.0);
+    let mut ga = constant_fitness_engine(vec![cfg], &rec);
+    ga.run().expect("run should succeed");
+    assert_eq!(
+        ga.termination_cause(),
+        TerminationCause::FitnessTargetReached
+    );
+
+    // Callback beats the time limit on the same generation.
+    let rec = Arc::new(Recorder::default());
+    let mut ga = island_engine(vec![island_cfg(10).with_max_duration_secs(0.0)], 0, &rec);
+    ga.run_with_callback(Some(|_: &usize, _: &Binary| ControlFlow::Break(())), 1)
+        .expect("run should succeed");
+    assert_eq!(ga.termination_cause(), TerminationCause::CallbackRequested);
+}
+
+#[test]
+fn island_accessors_reset_per_run() {
+    let rec = Arc::new(Recorder::default());
+    let mut ga = island_engine(vec![island_cfg(6)], 0, &rec);
+
+    ga.run_with_callback(
+        Some(|gen: &usize, _: &Binary| {
+            if *gen == 1 {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        }),
+        1,
+    )
+    .expect("run should succeed");
+    assert_eq!(ga.termination_cause(), TerminationCause::CallbackRequested);
+    assert_eq!(ga.generations_evolved(), 2);
+
+    ga.run().expect("run should succeed");
+    assert_eq!(
+        ga.termination_cause(),
+        TerminationCause::GenerationLimitReached
+    );
+    assert_eq!(ga.generations_evolved(), 6);
+    // Each run reported once.
+    assert_eq!(
+        rec.terminated(),
+        vec![
+            (TerminationCause::CallbackRequested, 2),
+            (TerminationCause::GenerationLimitReached, 6)
+        ]
+    );
+}
+
+#[test]
+fn island_error_run_fires_no_end_hook() {
+    // A zero-island configuration fails validation: no hook, accessors untouched.
+    let rec = Arc::new(Recorder::default());
+    let island_config = IslandConfiguration::new().with_num_islands(0);
+    let mut ga = IslandGa::<Binary>::new(island_config, island_cfg(3))
+        .with_initialization_fn(binary_random_initialization)
+        .with_fitness_fn(|_: &[BinaryGene]| 1.0)
+        .with_observer(Arc::clone(&rec) as Arc<dyn IslandGaObserver<Binary> + Send + Sync>);
+    assert!(ga.run_with_callback(None::<Cb>, 0).is_err());
+    assert!(rec.events().is_empty());
+    assert_eq!(ga.termination_cause(), TerminationCause::NotTerminated);
+    assert_eq!(ga.generations_evolved(), 0);
 }

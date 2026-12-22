@@ -25,9 +25,11 @@
 //! the configuration, so the test calls `rng::set_seed` itself before every run.
 
 use std::borrow::Cow;
+use std::ops::ControlFlow;
 
 use genetic_algorithms::chromosomes::Binary as BinaryChromosome;
 use genetic_algorithms::configuration::{GaConfiguration, ProblemSolving};
+use genetic_algorithms::ga::TerminationCause;
 use genetic_algorithms::genotypes::Binary as BinaryGene;
 use genetic_algorithms::initializers::binary_random_initialization;
 use genetic_algorithms::island::configuration::IslandConfiguration;
@@ -177,13 +179,55 @@ fn island_ga_config() -> GaConfiguration {
 }
 
 fn island_engine() -> IslandGa<BinaryChromosome> {
+    island_engine_with(island_ga_config())
+}
+
+fn island_engine_with(ga_config: GaConfiguration) -> IslandGa<BinaryChromosome> {
     let island_config = IslandConfiguration::new()
         .with_num_islands(2)
         .with_migration_interval(3)
         .with_migration_count(2);
-    IslandGa::<BinaryChromosome>::new(island_config, island_ga_config())
+    IslandGa::<BinaryChromosome>::new(island_config, ga_config)
         .with_initialization_fn(binary_random_initialization)
         .with_fitness_fn(|dna: &[BinaryGene]| dna.iter().filter(|g| g.value).count() as f64)
+}
+
+/// The ways to run the island engine that must all give the bits of `run()`.
+#[derive(Clone, Copy)]
+enum IslandVariant {
+    /// `run_with_callback(None, 0)`.
+    NoCallback,
+    /// A callback that always continues, called every `n` generations.
+    AlwaysContinue(usize),
+    /// `run()` with a time limit that is never reached.
+    UnreachedLimit,
+}
+
+/// Fingerprint, cause and generation count of one seeded run of `variant`.
+fn run_island_variant(variant: IslandVariant) -> (u64, TerminationCause, usize) {
+    genetic_algorithms::rng::set_seed(Some(SEED));
+    let mut engine = match variant {
+        IslandVariant::UnreachedLimit => {
+            island_engine_with(island_ga_config().with_max_duration_secs(3600.0))
+        }
+        _ => island_engine(),
+    };
+    let best = match variant {
+        IslandVariant::NoCallback => {
+            engine.run_with_callback(None::<fn(&usize, &BinaryChromosome) -> ControlFlow<()>>, 0)
+        }
+        IslandVariant::AlwaysContinue(every) => engine.run_with_callback(
+            Some(|_: &usize, _: &BinaryChromosome| ControlFlow::Continue(())),
+            every,
+        ),
+        IslandVariant::UnreachedLimit => engine.run(),
+    }
+    .expect("IslandGa run");
+    (
+        island_fingerprint(&best),
+        engine.termination_cause(),
+        engine.generations_evolved(),
+    )
 }
 
 fn mo_ga_config() -> GaConfiguration {
@@ -247,6 +291,20 @@ fn seeded_output_is_unchanged_by_run_control() {
         PIN_ISLAND_GA,
         "IslandGa::run changed its seeded output"
     );
+    for variant in [
+        IslandVariant::NoCallback,
+        IslandVariant::AlwaysContinue(1),
+        IslandVariant::AlwaysContinue(3),
+        IslandVariant::UnreachedLimit,
+    ] {
+        let (fingerprint, cause, generations) = on_one_thread(move || run_island_variant(variant));
+        assert_eq!(
+            fingerprint, PIN_ISLAND_GA,
+            "an IslandGa variant changed the bits"
+        );
+        assert_eq!(cause, TerminationCause::GenerationLimitReached);
+        assert_eq!(generations, ISLAND_GENERATIONS);
+    }
     assert_eq!(
         on_one_thread(run_nsga2),
         PIN_NSGA2,
