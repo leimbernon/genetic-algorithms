@@ -201,9 +201,13 @@ where
     /// Sets a wall-clock limit for [`run`](Self::run) and
     /// [`run_with_callback`](Self::run_with_callback), in seconds.
     ///
-    /// This is the same field and the same semantics as `Ga`'s builder: the elapsed time
-    /// is checked once per generation, so a run overshoots the limit by at most one
-    /// generation, and the run then ends with `TerminationCause::TimeLimitReached`. It is
+    /// This is the same field and the same semantics as `Ga`'s builder. The clock starts
+    /// once the initial population has been evaluated, as in `Ga`, so initialisation time
+    /// is not counted against the limit. The elapsed time is checked at the end of every
+    /// generation (after that generation's callback), so the generations stop at most one
+    /// generation after the limit, and the run then ends with
+    /// `TerminationCause::TimeLimitReached`. The call as a whole takes the initialisation,
+    /// the limit, up to one generation and the extraction of the returned front. It is
     /// ignored on wasm32, which has no clock. Setting `max_duration_secs` on the
     /// `GaConfiguration` passed to [`new`](Self::new) is equivalent. A NaN limit never
     /// fires; zero or a negative value stops the run after the first generation.

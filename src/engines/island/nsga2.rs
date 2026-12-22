@@ -147,12 +147,17 @@ where
     /// Sets a wall-clock limit for [`run`](Self::run) and
     /// [`run_with_callback`](Self::run_with_callback), in seconds.
     ///
-    /// This is the same field and the same semantics as `Ga`'s builder: the elapsed time
-    /// is checked once per generation, so a run overshoots the limit by at most one
-    /// generation, and the run then ends with `TerminationCause::TimeLimitReached`. It is
-    /// ignored on wasm32, which has no clock. Setting `max_duration_secs` on the
-    /// `GaConfiguration` passed to [`new`](Self::new) is equivalent. A NaN limit never
-    /// fires; zero or a negative value stops the run after the first generation.
+    /// This is the same field and the same semantics as `Ga`'s builder. The clock starts
+    /// once every island's initial population has been evaluated and ranked, as in `Ga`,
+    /// so initialisation time is not counted against the limit. The elapsed time is
+    /// checked at the end of every generation (after that generation's callback), so the
+    /// generations stop at most one generation after the limit, and the run then ends
+    /// with `TerminationCause::TimeLimitReached`. The call as a whole takes the
+    /// initialisation, the limit, up to one generation and the final merge and sort of
+    /// all islands into the returned global front. It is ignored on wasm32, which has no
+    /// clock. Setting `max_duration_secs` on the `GaConfiguration` passed to
+    /// [`new`](Self::new) is equivalent. A NaN limit never fires; zero or a negative value
+    /// stops the run after the first generation.
     pub fn with_max_duration_secs(mut self, secs: f64) -> Self {
         self.ga_config.max_duration_secs = Some(secs);
         self

@@ -97,8 +97,11 @@ with one per island (the last entry repeats for the remaining islands).
 target or the time limit is reached. The time limit is the `max_duration_secs` of the **first**
 island configuration (set it with `with_max_duration_secs` from the `StoppingConfig` trait on the
 `GaConfiguration`); limits on later island
-configurations are ignored. The elapsed time is checked once per generation, so a run overshoots
-the limit by at most one generation. The check is skipped on wasm32, which has no clock.
+configurations are ignored. The clock starts once every island's initial population has been
+evaluated, as in `Ga`, so initialisation time is not counted against the limit. The elapsed time is
+checked at the end of every generation, so the generations stop at most one generation after the
+limit, and a call takes the initialisation, the limit, up to one generation and the scan for the
+global best it returns. The check is skipped on wasm32, which has no clock.
 
 `run_with_callback(callback, generations_to_callback)` adds a cooperative stop:
 
@@ -365,8 +368,12 @@ Chromosomes must implement `VectorFitness` and return their objective vector fro
 `Nsga2Ga::run()` stops after `max_generations` generations, or earlier when a wall-clock limit is
 reached. The limit is the `max_duration_secs` setting of the engine's `GaConfiguration`; set it on
 that configuration (`StoppingConfig::with_max_duration_secs`) or with `Nsga2Ga::with_max_duration_secs(secs)`. The default is no limit and
-`Nsga2Configuration` has no new field. The elapsed time is checked once per generation, so a run
-overshoots the limit by at most one generation, and it is skipped on wasm32, which has no clock.
+`Nsga2Configuration` has no new field. The clock starts once the initial population has been
+evaluated, as in `Ga`, so initialisation time is not counted against the limit. The
+elapsed time is checked at the end of every generation (after that generation's callback), so the
+generations stop at most one generation after the limit, and a call takes the initialisation, the
+limit, up to one generation and the extraction of the returned front. The check is skipped on
+wasm32, which has no clock.
 
 `run_with_callback(callback, generations_to_callback)` adds a cooperative stop and reports how the
 run ended:
@@ -425,7 +432,9 @@ println!(
 ```
 
 `IslandNsga2Ga` has the same `with_max_duration_secs` and `run_with_callback`, and returns the same
-kind of `RunOutcome` (around its own `ParetoFront` type). Its callback receives the global first
+kind of `RunOutcome` (around its own `ParetoFront` type). Its clock starts once every island has been
+evaluated and ranked, and the returned global front is built after the last check by merging and
+sorting every island, so that merge comes on top of the limit. Its callback receives the global first
 front across all islands. That front is built only when a call is due, by merging and sorting every
 island, so a callback after every generation adds that cost to each generation: choose
 `generations_to_callback` accordingly. `IslandNsga2Ga` has no observer, so the outcome is the only

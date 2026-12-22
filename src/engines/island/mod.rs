@@ -481,10 +481,14 @@ where
     ///
     /// The run stops at the first generation boundary where the generation limit, the
     /// fitness target or the time limit is reached. The time limit is the first island
-    /// configuration's `max_duration_secs`, checked once per generation and ignored on
-    /// wasm32. The number of generations run and the reason the run stopped are
-    /// readable afterwards through [`generations_evolved`](Self::generations_evolved)
-    /// and [`termination_cause`](Self::termination_cause).
+    /// configuration's `max_duration_secs`, checked at the end of every generation and
+    /// ignored on wasm32. Its clock starts once every island's initial population has
+    /// been evaluated, as in `Ga`, so initialisation time is not counted against the
+    /// limit and the call takes the initialisation, the limit, up to one generation and
+    /// the scan for the global best it returns. The number of generations run and the
+    /// reason the run stopped are readable afterwards through
+    /// [`generations_evolved`](Self::generations_evolved) and
+    /// [`termination_cause`](Self::termination_cause).
     ///
     /// # Returns
     ///
