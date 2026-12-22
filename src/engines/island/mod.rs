@@ -436,8 +436,9 @@ where
         self.generations_evolved
     }
 
-    /// Returns why the last run stopped: `GenerationLimitReached`, `FitnessTargetReached`
-    /// or `TimeLimitReached`.
+    /// Returns why the last run stopped: `GenerationLimitReached`, `FitnessTargetReached`,
+    /// `TimeLimitReached` or `CallbackRequested` (only from
+    /// [`run_with_callback`](Self::run_with_callback)).
     ///
     /// The value is reset at the start of every run and is `NotTerminated` before the
     /// first one and when a run returned an error.
