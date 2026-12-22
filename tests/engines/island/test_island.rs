@@ -580,3 +580,24 @@ fn island_error_run_fires_no_end_hook() {
     assert_eq!(ga.termination_cause(), TerminationCause::NotTerminated);
     assert_eq!(ga.generations_evolved(), 0);
 }
+
+#[test]
+fn island_error_run_after_a_successful_run_resets_the_accessors() {
+    // The reset must happen before validation: an engine that already ran reports
+    // `NotTerminated` / 0 after a run that fails validation, not the last run's values.
+    let rec = Arc::new(Recorder::default());
+    let mut ga = island_engine(vec![island_cfg(3)], 0, &rec);
+    ga.run().unwrap();
+    assert_eq!(
+        ga.termination_cause(),
+        TerminationCause::GenerationLimitReached
+    );
+    assert_eq!(ga.generations_evolved(), 3);
+    let events_after_ok_run = rec.events().len();
+
+    ga.island_config.num_islands = 0;
+    assert!(ga.run().is_err());
+    assert_eq!(ga.termination_cause(), TerminationCause::NotTerminated);
+    assert_eq!(ga.generations_evolved(), 0);
+    assert_eq!(rec.events().len(), events_after_ok_run, "no hook on Err");
+}
