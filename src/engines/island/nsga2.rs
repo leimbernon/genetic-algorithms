@@ -46,17 +46,21 @@
 
 use crate::configuration::GaConfiguration;
 use crate::error::GaError;
+use crate::ga::TerminationCause;
 use crate::island::configuration::IslandConfiguration;
 use crate::island::migration::migrate_pareto;
+use crate::multi_objective::RunOutcome;
 use crate::nsga2::configuration::Nsga2Configuration;
 use crate::nsga2::crowding_distance::assign_crowding_distance;
 use crate::nsga2::non_dominated_sort::{assign_ranks, non_dominated_sort};
 use crate::nsga2::pareto::{ParetoFront, ParetoIndividual};
 use crate::operations::mutation;
+use crate::run_control::{CallbackCadence, RunClock};
 use crate::traits::{InitializationFn, LinearChromosome, MutationOperator, VectorFitness};
 use rand::Rng;
 #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
 use rayon::prelude::*;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 /// Island Model + NSGA-II multi-objective genetic algorithm orchestrator.
@@ -137,6 +141,20 @@ where
         F: Fn(usize, Option<&[U::Gene]>) -> Vec<U::Gene> + Send + Sync + 'static,
     {
         self.initialization_fn = Some(Arc::new(f));
+        self
+    }
+
+    /// Sets a wall-clock limit for [`run`](Self::run) and
+    /// [`run_with_callback`](Self::run_with_callback), in seconds.
+    ///
+    /// This is the same field and the same semantics as `Ga`'s builder: the elapsed time
+    /// is checked once per generation, so a run overshoots the limit by at most one
+    /// generation, and the run then ends with `TerminationCause::TimeLimitReached`. It is
+    /// ignored on wasm32, which has no clock. Setting `max_duration_secs` on the
+    /// `GaConfiguration` passed to [`new`](Self::new) is equivalent. A NaN limit never
+    /// fires; zero or a negative value stops the run after the first generation.
+    pub fn with_max_duration_secs(mut self, secs: f64) -> Self {
+        self.ga_config.max_duration_secs = Some(secs);
         self
     }
 
@@ -315,6 +333,10 @@ where
     /// 3. At migration intervals, performs Pareto-aware migration between islands.
     /// 4. Returns the global Pareto front (rank-0 individuals across all islands).
     ///
+    /// Equal to [`run_with_callback`](Self::run_with_callback) with no callback, keeping
+    /// only the front. It honours `max_duration_secs` (see
+    /// [`with_max_duration_secs`](Self::with_max_duration_secs)).
+    ///
     /// # Returns
     ///
     /// `Ok(ParetoFront<U>)` containing the global non-dominated solutions.
@@ -323,6 +345,50 @@ where
     ///
     /// Returns `GaError` on validation, initialization, operator, or migration failure.
     pub fn run(&mut self) -> Result<ParetoFront<U>, GaError> {
+        self.run_with_callback(
+            None::<fn(&usize, &[ParetoIndividual<U>]) -> ControlFlow<()>>,
+            0,
+        )
+        .map(RunOutcome::into_front)
+    }
+
+    /// Runs the Island-NSGA-II algorithm like [`run`](Self::run), calls `callback` every
+    /// `generations_to_callback` generations and reports how the run ended.
+    ///
+    /// The callback receives the 0-based index of the generation just completed and the
+    /// global first Pareto front across all islands, the front this run returns if it
+    /// stops at that generation. That front is built only when a call is due, by merging
+    /// and re-sorting every island, so a callback every generation adds that cost to each
+    /// generation; choose `generations_to_callback` accordingly. The callback is called
+    /// every `generations_to_callback` generations and never when that is 0.
+    ///
+    /// `ControlFlow::Break(())` ends the run before the next generation and before that
+    /// generation's migration, with `TerminationCause::CallbackRequested`. When the
+    /// callback and the time limit fall on the same generation the callback is asked
+    /// first, as in `Ga`. Unlike `Ga`, the callback is not called again when the time
+    /// limit or the generation limit ends the run (it receives no cause). This engine has
+    /// no observer; read the cause from the returned [`RunOutcome`]. A callback that
+    /// always continues gives the same result as [`run`](Self::run), which equals
+    /// `run_with_callback(None, 0)`.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(RunOutcome)` with the global front, the number of generations fully executed
+    /// and the cause: `GenerationLimitReached`, `TimeLimitReached` or
+    /// `CallbackRequested`. With `max_generations` 0 the outcome is
+    /// `GenerationLimitReached` with 0 generations.
+    ///
+    /// # Errors
+    ///
+    /// Returns `GaError` on validation, initialization, operator, or migration failure.
+    pub fn run_with_callback<F>(
+        &mut self,
+        callback: Option<F>,
+        generations_to_callback: usize,
+    ) -> Result<RunOutcome<ParetoFront<U>>, GaError>
+    where
+        F: Fn(&usize, &[ParetoIndividual<U>]) -> ControlFlow<()>,
+    {
         self.validate()?;
         self.initialize_islands()?;
 
@@ -368,9 +434,32 @@ where
                 .for_each(|island| Self::rank_and_crowd(island));
         }
 
+        let clock = RunClock::start(self.ga_config.max_duration_secs());
+        let mut cadence = CallbackCadence::new(generations_to_callback);
+        let mut generations = 0usize;
+        let mut cause = TerminationCause::NotTerminated;
+
         for gen in 0..max_gens {
             // Evolve each island one NSGA-II generation
             self.evolve_islands_one_generation(pop_size)?;
+            generations = gen + 1;
+
+            // Periodic callback: the global front is built only when a call is due
+            if let Some(func) = &callback {
+                if cadence.due() {
+                    let front = self.global_pareto_front();
+                    if func(&gen, &front.individuals).is_break() {
+                        cause = TerminationCause::CallbackRequested;
+                        break;
+                    }
+                }
+            }
+
+            // Time limit (a no-op on wasm32)
+            if clock.expired() {
+                cause = TerminationCause::TimeLimitReached;
+                break;
+            }
 
             // Migration at configured intervals
             if gen > 0
@@ -385,8 +474,16 @@ where
             }
         }
 
+        if cause == TerminationCause::NotTerminated {
+            cause = TerminationCause::GenerationLimitReached;
+        }
+
         // Build global Pareto front: merge all islands, re-sort, extract rank 0
-        Ok(self.global_pareto_front())
+        Ok(RunOutcome::new(
+            self.global_pareto_front(),
+            generations,
+            cause,
+        ))
     }
 
     /// Evolves each island for one NSGA-II generation.
