@@ -911,3 +911,24 @@ What to check after upgrading:
 - An `initial_coefficient` that you tuned for the old constant behaviour of the Adaptive penalty. It is now only the starting value.
 
 See [docs/constraints.md](docs/constraints.md) for the rules, the window behaviour and the limits.
+
+## `IslandGa` now applies `max_duration_secs`
+
+**Who is affected:** `IslandGa` runs whose first island configuration sets `max_duration_secs`, for example with `GaConfiguration::with_max_duration_secs`. Until now the island engine ignored that setting. Now the run stops at the first generation boundary after the limit and reports `TerminationCause::TimeLimitReached`. The check is skipped on wasm32. Limits set on island configurations after the first one are still ignored. No code change is needed.
+
+To keep the old behaviour, remove the setting or raise it above the run time you expect.
+
+**New and opt-in, no change needed:**
+
+- `run_with_callback(callback, generations_to_callback)` on `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga`. It stops a run early when the callback returns `ControlFlow::Break(())`.
+- `with_max_duration_secs` on `Nsga2Ga` and `IslandNsga2Ga`. The default is no limit. A limit set on the `GaConfiguration` you pass to these engines is honoured too.
+- `IslandGa::generations_evolved()` and `IslandGa::termination_cause()`, and `multi_objective::RunOutcome`, which `run_with_callback` returns on the two NSGA-II engines.
+- The observer hooks `on_island_run_terminated` and `on_nsga2_run_terminated`. They have default bodies, so existing observer implementations compile unchanged.
+
+**Unchanged:** every `run()` signature, and the seeded results of runs that set no time limit and use no callback.
+
+What to check after upgrading:
+
+- `IslandGa` runs that set `max_duration_secs` on an island configuration. They can now end earlier than before.
+
+See the Run control sections of [docs/engines.md](docs/engines.md) for the details.

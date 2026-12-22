@@ -77,15 +77,91 @@ according to the configured topology.
 
 ### Key configuration fields
 
+`IslandConfiguration` holds the island-model settings:
+
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `number_of_islands` | `usize` | — | Number of parallel sub-populations |
+| `num_islands` | `usize` | `4` | Number of parallel sub-populations |
 | `migration_interval` | `usize` | `10` | Generations between migration events |
-| `migration_size` | `usize` | `2` | Individuals migrating per island per event |
-| `topology` | `IslandTopology` | `Ring` | `Ring`, `FullyConnected`, `Random` |
+| `migration_count` | `usize` | `1` | Individuals migrating from each island per event |
+| `topology` | `MigrationTopology` | `Ring` | Which islands exchange individuals |
+| `migration_policy` | `MigrationPolicy` | `BestReplaceWorst` | How migrants are chosen and placed |
 
-Each island uses the same `GaConfiguration` as a standard `Ga<U>`. Set the inner config
-via `IslandConfiguration::with_ga_configuration(...)`.
+Each island evolves with a `GaConfiguration`, the same one as a standard `Ga<U>`. `IslandGa::new`
+takes one `GaConfiguration` for all islands; `IslandGa::with_heterogeneous_configs` takes a list
+with one per island (the last entry repeats for the remaining islands).
+
+### Run control
+
+`IslandGa::run()` stops at the first generation boundary where the generation limit, the fitness
+target or the time limit is reached. The time limit is the `max_duration_secs` of the **first**
+island configuration (`with_max_duration_secs` on the `GaConfiguration`); limits on later island
+configurations are ignored. The elapsed time is checked once per generation, so a run overshoots
+the limit by at most one generation. The check is skipped on wasm32, which has no clock.
+
+`run_with_callback(callback, generations_to_callback)` adds a cooperative stop:
+
+- The callback is called every `generations_to_callback` generations, and never when that is `0`.
+- It receives the 0-based index of the generation just completed and a clone of the best
+  chromosome across all islands. The clone is made only when a call is due.
+- Returning `ControlFlow::Break(())` ends the run before the next generation and before that
+  generation's migration.
+- When several stops fall on the same generation, the order is callback, then fitness target,
+  then time limit. The callback is not called again when another criterion ends the run.
+- `run()` is the same as `run_with_callback(None, 0)`. A callback that always continues gives the
+  same result as `run()`.
+
+After either method, read how the run ended from the engine:
+
+- `generations_evolved()` is the number of generations fully executed.
+- `termination_cause()` is `GenerationLimitReached`, `FitnessTargetReached`, `TimeLimitReached` or
+  `CallbackRequested`.
+
+Both are reset at the start of every run. An observer that implements `IslandGaObserver` also gets
+`on_island_run_terminated(cause, generations_evolved)` once at the end of every run that returns
+`Ok`, after `on_island_run_end`.
+
+```rust,no_run
+use std::ops::ControlFlow;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use genetic_algorithms::chromosomes::Binary;
+use genetic_algorithms::configuration::GaConfiguration;
+use genetic_algorithms::initializers::binary_random_initialization;
+use genetic_algorithms::island::configuration::IslandConfiguration;
+use genetic_algorithms::island::IslandGa;
+
+// Another thread sets this flag to ask the run to stop.
+let cancel = Arc::new(AtomicBool::new(false));
+let flag = Arc::clone(&cancel);
+
+let mut engine = IslandGa::<Binary>::new(
+    IslandConfiguration::new().with_num_islands(4),
+    GaConfiguration::default(),
+)
+.with_initialization_fn(binary_random_initialization)
+.with_fitness_fn(|dna| dna.iter().filter(|g| g.value).count() as f64);
+
+let best = engine
+    .run_with_callback(
+        Some(move |_generation: &usize, _best: &Binary| {
+            if flag.load(Ordering::Relaxed) {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        }),
+        1, // look at the flag after every generation
+    )
+    .expect("island run");
+
+println!(
+    "{:?} after {} generations, best fitness {}",
+    engine.termination_cause(),
+    engine.generations_evolved(),
+    best.fitness
+);
+```
 
 ---
 
@@ -280,8 +356,79 @@ Pareto front rather than a single best chromosome.
 
 **Entry point:** `src/engines/nsga2/`
 
-Chromosomes must return a `Vec<f64>` objective vector from `get_fitness_objectives()`. The
-engine does not use the scalar `get_fitness()` value.
+Chromosomes must implement `VectorFitness` and return their objective vector from
+`fitness_values()`. The engine does not use the scalar `fitness()` value.
+
+### Run control
+
+`Nsga2Ga::run()` stops after `max_generations` generations, or earlier when a wall-clock limit is
+reached. The limit is the `max_duration_secs` field of the engine's `GaConfiguration`; set it on
+that configuration or with `Nsga2Ga::with_max_duration_secs(secs)`. The default is no limit and
+`Nsga2Configuration` has no new field. The elapsed time is checked once per generation, so a run
+overshoots the limit by at most one generation, and it is skipped on wasm32, which has no clock.
+
+`run_with_callback(callback, generations_to_callback)` adds a cooperative stop and reports how the
+run ended:
+
+- The callback is called every `generations_to_callback` generations, and never when that is `0`.
+- It receives the 0-based index of the generation just completed and the current first Pareto
+  front as a slice borrowed from the population, with no copy. It is the front the run returns if
+  it stops at that generation.
+- Returning `ControlFlow::Break(())` ends the run before the next generation.
+- The callback is asked before the time limit is checked, and it is not called again when the
+  time limit or the generation limit ends the run.
+- It returns `RunOutcome` (module `multi_objective`) instead of a bare front: `front()` or
+  `into_front()` for the Pareto front, `generations_evolved()` for the generations fully executed
+  and `termination_cause()` (`GenerationLimitReached`, `TimeLimitReached` or `CallbackRequested`).
+- `run()` is `run_with_callback(None, 0)` keeping only the front, and a callback that always
+  continues gives the same result.
+
+An observer that implements `Nsga2Observer` also gets `on_nsga2_run_terminated(cause,
+generations_evolved)` once at the end of every run that returns `Ok`, after every per-generation hook.
+
+```rust,no_run
+use std::ops::ControlFlow;
+use genetic_algorithms::chromosomes::Range as RangeChromosome;
+use genetic_algorithms::configuration::GaConfiguration;
+use genetic_algorithms::ga::TerminationCause;
+use genetic_algorithms::multi_objective::pareto::ParetoIndividual;
+use genetic_algorithms::nsga2::configuration::Nsga2Configuration;
+use genetic_algorithms::nsga2::Nsga2Ga;
+
+let mut engine = Nsga2Ga::<RangeChromosome<f64>>::new(
+    Nsga2Configuration::new().with_num_objectives(2),
+    GaConfiguration::default(),
+)
+.with_max_duration_secs(30.0); // optional wall-clock limit
+
+// Stop after 10 generations, looking at the front after every generation.
+let outcome = engine
+    .run_with_callback(
+        Some(|generation: &usize, _front: &[ParetoIndividual<RangeChromosome<f64>>]| {
+            if *generation >= 9 {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        }),
+        1,
+    )
+    .expect("NSGA-II run");
+
+assert_eq!(outcome.termination_cause(), TerminationCause::CallbackRequested);
+println!(
+    "{} generations, {} solutions",
+    outcome.generations_evolved(),
+    outcome.front().individuals.len()
+);
+```
+
+`IslandNsga2Ga` has the same `with_max_duration_secs` and `run_with_callback`, and returns the same
+kind of `RunOutcome` (around its own `ParetoFront` type). Its callback receives the global first
+front across all islands. That front is built only when a call is due, by merging and sorting every
+island, so a callback after every generation adds that cost to each generation: choose
+`generations_to_callback` accordingly. `IslandNsga2Ga` has no observer, so the outcome is the only
+way to read how the run ended. After a stop, that generation's migration is skipped.
 
 ---
 

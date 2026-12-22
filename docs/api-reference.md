@@ -489,12 +489,20 @@ crossover modes. Supports JADE and L-SHADE adaptive parameter control.
 Island model. Runs multiple independent sub-populations (islands) in parallel, periodically
 exchanging migrants according to a configurable topology and migration policy.
 
+`run_with_callback(callback, generations_to_callback)` stops the run cooperatively, and the engine
+honours `max_duration_secs` of its first island configuration. After a run, read
+`generations_evolved()` and `termination_cause()` from the engine.
+
 See `IslandConfiguration` in `configuration.md` for full parameter documentation.
 
 #### `engines::nsga2::Nsga2Ga`
 
 NSGA-II multi-objective optimisation. Ranks the population into Pareto fronts, uses
 crowding-distance tie-breaking, and returns a Pareto-front set rather than a single best.
+
+`with_max_duration_secs` sets a wall-clock limit, and `run_with_callback(callback, generations_to_callback)`
+stops the run cooperatively and returns a `multi_objective::RunOutcome` holding the front, the
+generations fully executed and the termination cause. `IslandNsga2Ga` has the same two methods.
 
 See `Nsga2Configuration` in `configuration.md` for full parameter documentation.
 
@@ -571,8 +579,8 @@ Attach an observer via `.with_observer(Arc<dyn GaObserver<U>>)` on the `Ga` buil
 
 | Trait                 | Description                                                          |
 |-----------------------|----------------------------------------------------------------------|
-| `IslandGaObserver<U>` | Island-specific hooks: `on_island_run_start/end`, `on_migration_triggered`. |
-| `Nsga2Observer<U>`    | NSGA-II hooks: `on_pareto_front_assigned`, sort/crowding timing.     |
+| `IslandGaObserver<U>` | Island-specific hooks: `on_island_run_start/end`, `on_island_generation_end`, `on_migration_triggered`, `on_island_run_terminated`. |
+| `Nsga2Observer<U>`    | NSGA-II hooks: `on_pareto_front_assigned`, sort/crowding timing, `on_nsga2_run_terminated`. |
 | `AllObserver<U>`      | Supertrait combining `GaObserver`, `IslandGaObserver`, `Nsga2Observer`. Used by `CompositeObserver`. |
 
 ---

@@ -45,13 +45,15 @@ Engine-specific sub-traits exist for `IslandGaObserver`, `Nsga2Observer`, `Nsga3
 
 Each multi-objective engine defines its own observer sub-trait for engine-specific hooks:
 
-- `Nsga2Observer<U>` — `on_non_dominated_sort_complete`, `on_pareto_front_assigned`
+- `Nsga2Observer<U>` — `on_pareto_front_assigned`, `on_non_dominated_sort_complete`, `on_crowding_distance_calculated`, `on_nsga2_run_terminated`
 - `Nsga3Observer<U>` — `on_non_dominated_sort_complete`, `on_pareto_front_assigned`
 - `MoeaDObserver<U>` — `on_non_dominated_sort_complete`, `on_pareto_front_assigned`
 - `Spea2Observer<U>` — Engine-specific hooks
 - `SmsEmoaObserver<U>` — Engine-specific hooks
 - `IbeaObserver<U>` — Engine-specific hooks
-- `IslandGaObserver<U>` — `on_migration_complete`
+- `IslandGaObserver<U>` — `on_island_run_start`, `on_island_run_end`, `on_island_generation_end`, `on_migration_triggered`, `on_island_run_terminated`
+
+`on_island_run_terminated` and `on_nsga2_run_terminated` are called once at the end of every run that returns `Ok`, with the real termination cause and the number of generations fully executed. They have empty default bodies, so existing observers compile unchanged, and they have their own names so a type that implements several observer traits can call each hook without ambiguity. `CompositeObserver` forwards them and `LogObserver` logs them. `IslandNsga2Ga` has no observer; read its outcome from `run_with_callback`.
 
 ### GP Engine Observers
 
