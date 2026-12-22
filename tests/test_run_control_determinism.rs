@@ -5,9 +5,9 @@
 //! The constants below are the seeded output of `IslandGa`, `Nsga2Ga` and
 //! `IslandNsga2Ga` as of commit c886516, before Phase 92 added a time limit and
 //! `run_with_callback` to them. Phase 92 must not change a run without a callback
-//! and without a time limit. For `IslandGa`, a callback that always continues, a
-//! `run_with_callback(None, 0)` and an unreached time limit must give the same bits
-//! as `run()`.
+//! and without a time limit. For each of the three engines, a callback that always
+//! continues, a `run_with_callback(None, 0)` and an unreached time limit must give
+//! the same bits as `run()`.
 //!
 //! The pins are expected to move in Phase 94, which reworks the RNG of these
 //! engines. Its plan re-pins them deliberately; until then a change here is a bug.
@@ -35,7 +35,9 @@ use genetic_algorithms::initializers::binary_random_initialization;
 use genetic_algorithms::island::configuration::IslandConfiguration;
 use genetic_algorithms::island::nsga2::IslandNsga2Ga;
 use genetic_algorithms::island::IslandGa;
+use genetic_algorithms::multi_objective::pareto::ParetoIndividual as MoParetoIndividual;
 use genetic_algorithms::nsga2::configuration::Nsga2Configuration;
+use genetic_algorithms::nsga2::pareto::ParetoIndividual as IslandParetoIndividual;
 use genetic_algorithms::nsga2::Nsga2Ga;
 use genetic_algorithms::operations::{Crossover, Mutation, Selection, Survivor};
 use genetic_algorithms::traits::{
@@ -251,6 +253,132 @@ fn run_island() -> u64 {
     island_fingerprint(&best)
 }
 
+/// The ways to run an NSGA-II engine that must all give the bits of `run()`.
+#[derive(Clone, Copy)]
+enum MoVariant {
+    /// `run_with_callback(None, 0)`.
+    NoCallback,
+    /// A callback that always continues, called every `n` generations.
+    AlwaysContinue(usize),
+    /// `run()` with a time limit that is never reached.
+    UnreachedLimit,
+}
+
+const MO_VARIANTS: [MoVariant; 4] = [
+    MoVariant::NoCallback,
+    MoVariant::AlwaysContinue(1),
+    MoVariant::AlwaysContinue(3),
+    MoVariant::UnreachedLimit,
+];
+
+fn nsga2_engine() -> Nsga2Ga<MoBinaryChromosome> {
+    Nsga2Ga::<MoBinaryChromosome>::new(mo_config(), mo_ga_config())
+        .with_initialization_fn(binary_random_initialization)
+}
+
+/// Fingerprint, cause and generation count of one seeded `Nsga2Ga` run of `variant`.
+fn run_nsga2_variant(variant: MoVariant) -> (u64, TerminationCause, usize) {
+    genetic_algorithms::rng::set_seed(Some(SEED));
+    let outcome = match variant {
+        MoVariant::NoCallback => nsga2_engine().run_with_callback(
+            None::<fn(&usize, &[MoParetoIndividual<MoBinaryChromosome>]) -> ControlFlow<()>>,
+            0,
+        ),
+        MoVariant::AlwaysContinue(every) => nsga2_engine().run_with_callback(
+            Some(|_: &usize, _: &[MoParetoIndividual<MoBinaryChromosome>]| {
+                ControlFlow::Continue(())
+            }),
+            every,
+        ),
+        MoVariant::UnreachedLimit => {
+            let front = nsga2_engine()
+                .with_max_duration_secs(3600.0)
+                .run()
+                .expect("Nsga2Ga run");
+            return (
+                front_fingerprint(
+                    front
+                        .individuals
+                        .iter()
+                        .map(|i| (i.objectives.as_slice(), &i.chromosome)),
+                ),
+                TerminationCause::GenerationLimitReached,
+                mo_config().max_generations,
+            );
+        }
+    }
+    .expect("Nsga2Ga run");
+    let (cause, generations) = (outcome.termination_cause(), outcome.generations_evolved());
+    let front = outcome.into_front();
+    (
+        front_fingerprint(
+            front
+                .individuals
+                .iter()
+                .map(|i| (i.objectives.as_slice(), &i.chromosome)),
+        ),
+        cause,
+        generations,
+    )
+}
+
+fn island_nsga2_engine() -> IslandNsga2Ga<MoBinaryChromosome> {
+    let island_config = IslandConfiguration::new()
+        .with_num_islands(2)
+        .with_migration_interval(3)
+        .with_migration_count(2);
+    IslandNsga2Ga::<MoBinaryChromosome>::new(island_config, mo_config(), mo_ga_config())
+        .with_initialization_fn(binary_random_initialization)
+}
+
+/// Fingerprint, cause and generation count of one seeded `IslandNsga2Ga` run of `variant`.
+fn run_island_nsga2_variant(variant: MoVariant) -> (u64, TerminationCause, usize) {
+    genetic_algorithms::rng::set_seed(Some(SEED));
+    let outcome = match variant {
+        MoVariant::NoCallback => island_nsga2_engine().run_with_callback(
+            None::<fn(&usize, &[IslandParetoIndividual<MoBinaryChromosome>]) -> ControlFlow<()>>,
+            0,
+        ),
+        MoVariant::AlwaysContinue(every) => island_nsga2_engine().run_with_callback(
+            Some(
+                |_: &usize, _: &[IslandParetoIndividual<MoBinaryChromosome>]| {
+                    ControlFlow::Continue(())
+                },
+            ),
+            every,
+        ),
+        MoVariant::UnreachedLimit => {
+            let front = island_nsga2_engine()
+                .with_max_duration_secs(3600.0)
+                .run()
+                .expect("IslandNsga2Ga run");
+            return (
+                front_fingerprint(
+                    front
+                        .individuals
+                        .iter()
+                        .map(|i| (i.objectives.as_slice(), &i.chromosome)),
+                ),
+                TerminationCause::GenerationLimitReached,
+                mo_config().max_generations,
+            );
+        }
+    }
+    .expect("IslandNsga2Ga run");
+    let (cause, generations) = (outcome.termination_cause(), outcome.generations_evolved());
+    let front = outcome.into_front();
+    (
+        front_fingerprint(
+            front
+                .individuals
+                .iter()
+                .map(|i| (i.objectives.as_slice(), &i.chromosome)),
+        ),
+        cause,
+        generations,
+    )
+}
+
 fn run_nsga2() -> u64 {
     genetic_algorithms::rng::set_seed(Some(SEED));
     let front = Nsga2Ga::<MoBinaryChromosome>::new(mo_config(), mo_ga_config())
@@ -315,4 +443,23 @@ fn seeded_output_is_unchanged_by_run_control() {
         PIN_ISLAND_NSGA2,
         "IslandNsga2Ga::run changed its seeded output"
     );
+    for variant in MO_VARIANTS {
+        let (fingerprint, cause, generations) = on_one_thread(move || run_nsga2_variant(variant));
+        assert_eq!(
+            fingerprint, PIN_NSGA2,
+            "an Nsga2Ga variant changed the bits"
+        );
+        assert_eq!(cause, TerminationCause::GenerationLimitReached);
+        assert_eq!(generations, mo_config().max_generations);
+    }
+    for variant in MO_VARIANTS {
+        let (fingerprint, cause, generations) =
+            on_one_thread(move || run_island_nsga2_variant(variant));
+        assert_eq!(
+            fingerprint, PIN_ISLAND_NSGA2,
+            "an IslandNsga2Ga variant changed the bits"
+        );
+        assert_eq!(cause, TerminationCause::GenerationLimitReached);
+        assert_eq!(generations, mo_config().max_generations);
+    }
 }
