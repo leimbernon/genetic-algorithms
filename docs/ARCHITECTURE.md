@@ -163,13 +163,15 @@ src/
 │   ├── sms_emoa/      # SMS-EMOA hypervolume-based engine
 │   ├── ibea/          # IBEA indicator-based engine
 │   ├── multi_objective/ # Shared MO utilities (dominance, indicators, reference points)
+│   │   └── run_outcome.rs # RunOutcome<F>: front + generations evolved + termination cause, returned by the NSGA-II run_with_callback
 │   ├── island/        # Island model (multi-population + migration)
 │   │   └── nsga2.rs   # Island + NSGA-II engine (IslandNsga2Ga<U>)
 │   ├── de/            # Differential Evolution engine
 │   ├── cellular/      # Cellular GA engine
 │   ├── alps/          # Age-Layered Population Structure engine
 │   ├── scatter/       # Scatter Search engine
-│   └── gp/            # Genetic Programming engine (GpGa<N>, GpChromosome<N>, GpNode, Node<N>, MathNode, BoolNode)
+│   ├── gp/            # Genetic Programming engine (GpGa<N>, GpChromosome<N>, GpNode, Node<N>, MathNode, BoolNode)
+│   └── run_control.rs # Crate-private wall-clock limit and callback schedule shared by the island and NSGA-II run loops
 ├── operations/        # Operator implementations and dispatch factories
 │   ├── selection/     # Selection operator implementations
 │   ├── crossover/     # Crossover operator implementations

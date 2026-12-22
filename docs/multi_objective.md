@@ -16,6 +16,7 @@ Every multi-objective engine re-exports these symbols for backward compatibility
 | `ObjectiveFn<G>` | Closure signature `fn(&[G]) -> f64` for one objective. |
 | `ParetoIndividual<U>` | Chromosome + objective vector + rank + crowding distance + constraint violation. |
 | `ParetoFront<U>` | Ordered collection of non-dominated individuals. |
+| `RunOutcome<F>` | A Pareto front `F` plus the generations fully executed and the termination cause. Returned by `run_with_callback` of `Nsga2Ga` and `IslandNsga2Ga`. |
 
 ## Non-Dominated Sorting
 

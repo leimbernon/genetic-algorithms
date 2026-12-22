@@ -95,7 +95,8 @@ with one per island (the last entry repeats for the remaining islands).
 
 `IslandGa::run()` stops at the first generation boundary where the generation limit, the fitness
 target or the time limit is reached. The time limit is the `max_duration_secs` of the **first**
-island configuration (`with_max_duration_secs` on the `GaConfiguration`); limits on later island
+island configuration (set it with `with_max_duration_secs` from the `StoppingConfig` trait on the
+`GaConfiguration`); limits on later island
 configurations are ignored. The elapsed time is checked once per generation, so a run overshoots
 the limit by at most one generation. The check is skipped on wasm32, which has no clock.
 
@@ -362,8 +363,8 @@ Chromosomes must implement `VectorFitness` and return their objective vector fro
 ### Run control
 
 `Nsga2Ga::run()` stops after `max_generations` generations, or earlier when a wall-clock limit is
-reached. The limit is the `max_duration_secs` field of the engine's `GaConfiguration`; set it on
-that configuration or with `Nsga2Ga::with_max_duration_secs(secs)`. The default is no limit and
+reached. The limit is the `max_duration_secs` setting of the engine's `GaConfiguration`; set it on
+that configuration (`StoppingConfig::with_max_duration_secs`) or with `Nsga2Ga::with_max_duration_secs(secs)`. The default is no limit and
 `Nsga2Configuration` has no new field. The elapsed time is checked once per generation, so a run
 overshoots the limit by at most one generation, and it is skipped on wasm32, which has no clock.
 

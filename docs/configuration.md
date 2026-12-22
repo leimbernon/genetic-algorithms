@@ -361,6 +361,11 @@ Set via `with_stopping_criteria(StoppingCriteria { ... })`:
 | `convergence_threshold` | `Option<f64>` | `None` | Stop when fitness std dev drops below this value |
 | `max_duration_secs` | `Option<f64>` | `None` | Stop after this many seconds |
 
+`max_duration_secs` is honoured by `Ga`, by `IslandGa` (read from the first island configuration; later
+ones are ignored), and by `Nsga2Ga` and `IslandNsga2Ga` (read from their `ga_config`, also settable through
+their own `with_max_duration_secs`). The elapsed time is checked once per generation, so a run overshoots
+the limit by at most one generation, and the check is skipped on wasm32.
+
 ```rust
 use genetic_algorithms::configuration::StoppingCriteria;
 use genetic_algorithms::traits::StoppingConfig;

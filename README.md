@@ -350,8 +350,8 @@ Attach a lifecycle observer via `.with_observer(Arc::new(my_observer))`. All hoo
 
 #### Engine-specific sub-traits
 
-- `IslandGaObserver<U>` — additional hooks for island migration events; attach via `island::IslandGa::with_observer`.
-- `Nsga2Observer<U>` — additional hooks for NSGA-II pareto-front and crowding events; attach via `nsga2::Nsga2::with_observer`.
+- `IslandGaObserver<U>` — additional hooks for island migration events and the end of a run (`on_island_run_terminated`); attach via `island::IslandGa::with_observer`.
+- `Nsga2Observer<U>` — additional hooks for NSGA-II pareto-front and crowding events and the end of a run (`on_nsga2_run_terminated`); attach via `nsga2::Nsga2Ga::with_observer`.
 - `Nsga3Observer<U>` — additional hooks for NSGA-III reference-point and normalization events.
 - `MoeaDObserver<U>` — additional hooks for MOEA/D subproblem and neighborhood updates.
 - `Spea2Observer<U>` — additional hooks for SPEA2 archive and fitness assignment events.
@@ -472,7 +472,7 @@ cargo run --example rastrigin --features visualization -- --plot
 - **Survivor:** `survivor`.
 - **Elitism:** `elitism_count` — preserve the top N individuals unchanged across generations.
 - **Extension:** configure via `with_extension_method()`, `with_extension_diversity_threshold()`, `with_extension_survival_rate()`, `with_extension_mutation_rounds()`, `with_extension_elite_count()`.
-- **Stopping criteria:** `StoppingCriteria` with `stagnation_generations`, `convergence_threshold`, `max_duration_secs`. The GA stops when any enabled criterion is met.
+- **Stopping criteria:** `StoppingCriteria` with `stagnation_generations`, `convergence_threshold`, `max_duration_secs`. The GA stops when any enabled criterion is met. The island and NSGA-II engines (`IslandGa`, `Nsga2Ga`, `IslandNsga2Ga`) honour `max_duration_secs` too, and their `run_with_callback` gives a cooperative stop (see [docs/engines.md](docs/engines.md)).
 - **Infra:** `adaptive_ga`, `number_of_threads`.
 
 ### Adaptive GA
