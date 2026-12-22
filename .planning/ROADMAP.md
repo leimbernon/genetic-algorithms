@@ -184,7 +184,7 @@ Full archive: `.planning/milestones/v3.1.0-ROADMAP.md`
 
 - [ ] **Phase 90: MSRV Raise to 1.95** — `rust-version = "1.95"`; CI job pinned to 1.95; new stable warnings fixed; README/CHANGELOG call out the change (#299)
 - [x] **Phase 91: Constraint Handling After Generation 0** — `FeasibilityRules` applied to offspring every generation in both run loops; direction-aware `worst_feasible`; Adaptive penalty actually adapts (#297) (completed 2026-12-22)
-- [ ] **Phase 92: Wall-Clock Limit & Cooperative Stop for Island and NSGA-II** — `max_duration_secs`, `run_with_callback` (`ControlFlow`), `generations_evolved()` / `termination_cause()` on `IslandGa`, `Nsga2Ga`, island NSGA-II; observer points preserved (#300, part 1 of 3)
+- [x] **Phase 92: Wall-Clock Limit & Cooperative Stop for Island and NSGA-II** — `max_duration_secs`, `run_with_callback` (`ControlFlow`), `generations_evolved()` / `termination_cause()` on `IslandGa`, `Nsga2Ga`, island NSGA-II; observer points preserved (#300, part 1 of 3) (completed 2026-12-22)
 - [ ] **Phase 93: Per-Run RNG Context for Ga** — Engine-owned RNG keyed by generation/individual; same seed → same result at any `with_threads`; no cross-run interference; `rng::set_seed` kept as shim; fingerprints re-pinned (#300, part 2 of 3)
 - [ ] **Phase 94: Per-Run RNG for Island and NSGA-II Engines** — Per-island and migration streams; `Nsga2Ga` and island NSGA-II on the per-run context; thread-count independent seeded runs (#300, part 3 of 3)
 
