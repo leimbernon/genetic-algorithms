@@ -5,16 +5,16 @@ milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 90
 current_phase_name: MSRV Raise to 1.95
 status: verifying
-stopped_at: Completed 92-01-PLAN.md
-last_updated: "2026-12-22T10:07:50.627Z"
+stopped_at: Completed 92-02-PLAN.md
+last_updated: "2026-12-22T10:17:09.787Z"
 last_activity: 2026-12-22
 last_activity_desc: Phase 91 complete, transitioned to Phase 90
-state_head: a2eaa4f44980ab5f76bd79f954ae8ee621c4f505
+state_head: 9d4338e72829a2c7fa04490fb0238134608c9127
 progress:
   total_phases: 3
   completed_phases: 1
   total_plans: 9
-  completed_plans: 7
+  completed_plans: 8
   percent: 33
 ---
 
@@ -115,8 +115,8 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-22T10:07:50.578Z
-Stopped at: Completed 92-01-PLAN.md
+Last session: 2026-12-22T10:17:09.737Z
+Stopped at: Completed 92-02-PLAN.md
 Resume file: None
 
 Next: `/gsd-plan-phase 90`
@@ -132,6 +132,7 @@ Next: `/gsd-plan-phase 90`
 | Phase 91 P02 | 12min | 3 tasks | 5 files |
 | Phase 91 P03 | 25min | 2 tasks | 6 files |
 | Phase 92 P01 | 7min | 3 tasks | 9 files |
+| Phase 92 P02 | 8min | 3 tasks | 11 files |
 
 ## Decisions
 
@@ -143,3 +144,5 @@ Next: `/gsd-plan-phase 90`
 - [Phase 91]: 91-03: guide, CHANGELOG and MIGRATION describe what a user sees, with no internal helper names; docs/ARCHITECTURE.md history line keeps 11 and notes the two later submodules
 - [Phase 92]: IslandGa checks callback, fitness target, time limit, then migration per generation (Ga's order); Break at a coinciding stop reports CallbackRequested and no final callback call is made
 - [Phase 92]: on_island_run_terminated(cause, generations_evolved) is the IslandGaObserver run-end hook; run_control.rs (RunClock, CallbackCadence) is crate-private and shared with the NSGA-II engines
+- [Phase 92]: RunOutcome<F> returned by the NSGA-II run_with_callback; generic over the two distinct ParetoFront types, private fields plus accessors (92-02)
+- [Phase 92]: NSGA-II run order per generation: callback, time limit, then migration; no final callback call on other stops; hook on_nsga2_run_terminated (92-02)
