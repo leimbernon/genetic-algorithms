@@ -35,8 +35,8 @@ use crate::traits::ChromosomeT;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Fan-out observer that dispatches all 20 lifecycle hooks to every inner
-/// observer in insertion order.
+/// Fan-out observer that dispatches every hook of [`GaObserver`], [`IslandGaObserver`]
+/// and [`Nsga2Observer`] to every inner observer in insertion order.
 ///
 /// Build with [`CompositeObserver::new()`] and chain [`CompositeObserver::register()`]
 /// calls to register inner observers. The composite itself satisfies
@@ -211,7 +211,7 @@ impl<U: ChromosomeT> GaObserver<U> for CompositeObserver<U> {
 }
 
 // ---------------------------------------------------------------------------
-// IslandGaObserver — 4 hooks
+// IslandGaObserver
 // ---------------------------------------------------------------------------
 
 impl<U: ChromosomeT> IslandGaObserver<U> for CompositeObserver<U> {
@@ -241,6 +241,12 @@ impl<U: ChromosomeT> IslandGaObserver<U> for CompositeObserver<U> {
     fn on_migration_triggered(&self, generation: usize, migration_count: usize) {
         for obs in &self.observers {
             obs.on_migration_triggered(generation, migration_count);
+        }
+    }
+
+    fn on_island_run_terminated(&self, cause: TerminationCause, generations_evolved: usize) {
+        for obs in &self.observers {
+            obs.on_island_run_terminated(cause, generations_evolved);
         }
     }
 }
