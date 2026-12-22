@@ -365,7 +365,18 @@ struct TerminationRecorder {
 }
 
 impl GaObserver<BinaryChromosome> for TerminationRecorder {}
-impl Nsga2Observer<BinaryChromosome> for TerminationRecorder {}
+impl Nsga2Observer<BinaryChromosome> for TerminationRecorder {
+    fn on_nsga2_run_terminated(
+        &self,
+        cause: genetic_algorithms::ga::TerminationCause,
+        generations_evolved: usize,
+    ) {
+        self.log
+            .lock()
+            .unwrap()
+            .push((self.id, cause, generations_evolved));
+    }
+}
 impl IslandGaObserver<BinaryChromosome> for TerminationRecorder {
     fn on_island_run_terminated(
         &self,
@@ -393,6 +404,45 @@ fn two_recorders() -> (
         log: Arc::clone(&log),
     });
     let b = Arc::new(TerminationRecorder {
+        id: 2,
+        log: Arc::clone(&log),
+    });
+    (log, a, b)
+}
+
+/// Like `TerminationRecorder`, for `MoBinaryChromosome`. A separate type: a second
+/// `GaObserver` impl on `TerminationRecorder` would make `a.on_run_end(..)` ambiguous.
+struct MoTerminationRecorder {
+    id: usize,
+    log: TerminationLog,
+}
+
+impl GaObserver<MoBinaryChromosome> for MoTerminationRecorder {}
+impl IslandGaObserver<MoBinaryChromosome> for MoTerminationRecorder {}
+impl Nsga2Observer<MoBinaryChromosome> for MoTerminationRecorder {
+    fn on_nsga2_run_terminated(
+        &self,
+        cause: genetic_algorithms::ga::TerminationCause,
+        generations_evolved: usize,
+    ) {
+        self.log
+            .lock()
+            .unwrap()
+            .push((self.id, cause, generations_evolved));
+    }
+}
+
+fn two_mo_recorders() -> (
+    TerminationLog,
+    Arc<MoTerminationRecorder>,
+    Arc<MoTerminationRecorder>,
+) {
+    let log: TerminationLog = Arc::default();
+    let a = Arc::new(MoTerminationRecorder {
+        id: 1,
+        log: Arc::clone(&log),
+    });
+    let b = Arc::new(MoTerminationRecorder {
         id: 2,
         log: Arc::clone(&log),
     });
@@ -499,6 +549,115 @@ fn log_observer_island_run_terminated_returns() {
     use genetic_algorithms::ga::TerminationCause;
     let obs = LogObserver;
     IslandGaObserver::<BinaryChromosome>::on_island_run_terminated(
+        &obs,
+        TerminationCause::TimeLimitReached,
+        4,
+    );
+}
+
+// ============================================================================
+// Phase 92: on_nsga2_run_terminated fans out like every other hook
+// ============================================================================
+
+#[test]
+fn composite_forwards_nsga2_run_terminated() {
+    use genetic_algorithms::ga::TerminationCause;
+    let (log, a, b) = two_mo_recorders();
+    let composite = CompositeObserver::<MoBinaryChromosome>::new()
+        .register(a as Arc<dyn AllObserver<MoBinaryChromosome> + Send + Sync>)
+        .register(b as Arc<dyn AllObserver<MoBinaryChromosome> + Send + Sync>);
+
+    composite.on_nsga2_run_terminated(TerminationCause::TimeLimitReached, 9);
+
+    assert_eq!(
+        *log.lock().unwrap(),
+        vec![
+            (1, TerminationCause::TimeLimitReached, 9),
+            (2, TerminationCause::TimeLimitReached, 9)
+        ],
+        "both inner observers, in insertion order"
+    );
+}
+
+#[test]
+fn composite_nsga2_run_terminated_from_a_real_run() {
+    use genetic_algorithms::ga::TerminationCause;
+    use genetic_algorithms::multi_objective::pareto::ParetoIndividual;
+    use std::ops::ControlFlow;
+
+    let (log, a, b) = two_mo_recorders();
+    let composite = CompositeObserver::<MoBinaryChromosome>::new()
+        .register(a as Arc<dyn AllObserver<MoBinaryChromosome> + Send + Sync>)
+        .register(b as Arc<dyn AllObserver<MoBinaryChromosome> + Send + Sync>);
+
+    let nsga2_config = Nsga2Configuration::new()
+        .with_num_objectives(2)
+        .with_population_size(10)
+        .with_max_generations(20);
+    let ga_config = GaConfiguration::default()
+        .with_crossover_method(Crossover::Uniform)
+        .with_mutation_method(Mutation::BitFlip);
+
+    let mut nsga2 = Nsga2Ga::<MoBinaryChromosome>::new(nsga2_config, ga_config)
+        .with_initialization_fn(binary_random_initialization)
+        .with_observer(
+            Arc::new(composite) as Arc<dyn Nsga2Observer<MoBinaryChromosome> + Send + Sync>
+        );
+
+    let outcome = nsga2
+        .run_with_callback(
+            Some(
+                |gen: &usize, _front: &[ParetoIndividual<MoBinaryChromosome>]| {
+                    if *gen == 1 {
+                        ControlFlow::Break(())
+                    } else {
+                        ControlFlow::Continue(())
+                    }
+                },
+            ),
+            1,
+        )
+        .expect("Nsga2Ga run should succeed");
+
+    assert_eq!(
+        outcome.termination_cause(),
+        TerminationCause::CallbackRequested
+    );
+    assert_eq!(
+        *log.lock().unwrap(),
+        vec![
+            (1, TerminationCause::CallbackRequested, 2),
+            (2, TerminationCause::CallbackRequested, 2)
+        ]
+    );
+}
+
+/// With the three observer traits imported, `on_run_end`, `on_island_run_terminated`
+/// and `on_nsga2_run_terminated` are all callable in method syntax on one composite.
+#[test]
+fn no_ambiguity_between_the_three_run_end_hooks() {
+    use genetic_algorithms::ga::TerminationCause;
+    let (log, a, _b) = two_recorders();
+    let composite = CompositeObserver::<BinaryChromosome>::new()
+        .register(a as Arc<dyn AllObserver<BinaryChromosome> + Send + Sync>);
+    composite.on_run_end(TerminationCause::GenerationLimitReached, &[]);
+    composite.on_island_run_terminated(TerminationCause::GenerationLimitReached, 1);
+    composite.on_nsga2_run_terminated(TerminationCause::GenerationLimitReached, 2);
+    assert_eq!(
+        *log.lock().unwrap(),
+        vec![
+            (1, TerminationCause::GenerationLimitReached, 1),
+            (1, TerminationCause::GenerationLimitReached, 2)
+        ]
+    );
+}
+
+#[cfg(feature = "logging")]
+#[test]
+fn log_observer_nsga2_run_terminated_returns() {
+    use genetic_algorithms::ga::TerminationCause;
+    let obs = LogObserver;
+    Nsga2Observer::<BinaryChromosome>::on_nsga2_run_terminated(
         &obs,
         TerminationCause::TimeLimitReached,
         4,
