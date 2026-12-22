@@ -142,16 +142,6 @@ impl Recorder {
             })
             .collect()
     }
-
-    fn migrations(&self) -> Vec<usize> {
-        self.events()
-            .iter()
-            .filter_map(|e| match e {
-                Ev::Migration { generation, .. } => Some(*generation),
-                _ => None,
-            })
-            .collect()
-    }
 }
 
 impl IslandGaObserver<Binary> for Recorder {

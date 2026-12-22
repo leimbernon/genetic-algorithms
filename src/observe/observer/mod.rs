@@ -216,6 +216,18 @@ pub trait IslandGaObserver<U: ChromosomeT>: Send + Sync {
     }
     /// Called when migration is triggered between islands.
     fn on_migration_triggered(&self, _generation: usize, _migration_count: usize) {}
+    /// Called once at the end of every [`IslandGa`](crate::island::IslandGa) run that
+    /// returns `Ok`, right after [`on_island_run_end`](Self::on_island_run_end).
+    ///
+    /// `cause` is the real reason the run stopped and `generations_evolved` the number of
+    /// generations fully executed: the same values
+    /// [`IslandGa::termination_cause`](crate::island::IslandGa::termination_cause) and
+    /// [`IslandGa::generations_evolved`](crate::island::IslandGa::generations_evolved) return.
+    /// It is not called when the run returns an error.
+    ///
+    /// The name differs from [`GaObserver::on_run_end`] on purpose, so that a type
+    /// implementing both traits can call either hook in method syntax without ambiguity.
+    fn on_island_run_terminated(&self, _cause: TerminationCause, _generations_evolved: usize) {}
 }
 
 /// Observer for [`Nsga2Ga<U>`](crate::nsga2::Nsga2Ga) engine-specific events.

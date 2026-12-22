@@ -125,11 +125,13 @@ pub mod topology;
 
 use crate::configuration::{GaConfiguration, ProblemSolving};
 use crate::error::GaError;
+use crate::ga::TerminationCause;
 use crate::island::configuration::IslandConfiguration;
 use crate::island::migration::migrate;
 use crate::observer::IslandGaObserver;
 use crate::operations::mutation;
 use crate::population::Population;
+use crate::run_control::RunClock;
 use crate::stats::GenerationStats;
 use crate::traits::{FitnessFn, InitializationFn, LinearChromosome, MutationOperator};
 use std::sync::Arc;
@@ -182,6 +184,10 @@ where
     pub fitness_fn: Option<Arc<FitnessFn<U::Gene>>>,
     /// Optional lifecycle observer for island-specific events.
     observer: Option<Arc<dyn IslandGaObserver<U> + Send + Sync>>,
+    /// Generations fully executed by the last run.
+    generations_evolved: usize,
+    /// Why the last run stopped.
+    termination_cause: TerminationCause,
 }
 
 impl<U> IslandGa<U>
@@ -207,6 +213,8 @@ where
             initialization_fn: None,
             fitness_fn: None,
             observer: None,
+            generations_evolved: 0,
+            termination_cause: TerminationCause::NotTerminated,
         }
     }
 
@@ -236,6 +244,8 @@ where
             initialization_fn: None,
             fitness_fn: None,
             observer: None,
+            generations_evolved: 0,
+            termination_cause: TerminationCause::NotTerminated,
         }
     }
 
@@ -416,6 +426,24 @@ where
         Ok(())
     }
 
+    /// Returns the number of generations fully executed by the last run.
+    ///
+    /// The value is reset at the start of every run and is 0 before the first one.
+    /// A generation counts once all islands have evolved it, so a run stopped by the
+    /// time limit or a fitness target reports the generation it stopped after.
+    pub fn generations_evolved(&self) -> usize {
+        self.generations_evolved
+    }
+
+    /// Returns why the last run stopped: `GenerationLimitReached`, `FitnessTargetReached`
+    /// or `TimeLimitReached`.
+    ///
+    /// The value is reset at the start of every run and is `NotTerminated` before the
+    /// first one and when a run returned an error.
+    pub fn termination_cause(&self) -> TerminationCause {
+        self.termination_cause
+    }
+
     /// Returns the best chromosome across all islands.
     fn global_best(&self, problem_solving: ProblemSolving) -> U {
         let mut best: Option<&U> = None;
@@ -449,6 +477,13 @@ where
 {
     /// Runs the island model GA and returns the best chromosome found across all islands.
     ///
+    /// The run stops at the first generation boundary where the generation limit, the
+    /// fitness target or the time limit is reached. The time limit is the first island
+    /// configuration's `max_duration_secs`, checked once per generation and ignored on
+    /// wasm32. The number of generations run and the reason the run stopped are
+    /// readable afterwards through [`generations_evolved`](Self::generations_evolved)
+    /// and [`termination_cause`](Self::termination_cause).
+    ///
     /// # Returns
     ///
     /// `Ok(U)` - The best chromosome found across all islands.
@@ -457,6 +492,9 @@ where
     ///
     /// Returns `GaError` if validation, initialization, or migration fails.
     pub fn run(&mut self) -> Result<U, GaError> {
+        self.generations_evolved = 0;
+        self.termination_cause = TerminationCause::NotTerminated;
+
         self.validate()?;
         self.initialize()?;
 
@@ -468,21 +506,31 @@ where
         let max_generations = base_config.limit_configuration.max_generations;
         let problem_solving = base_config.limit_configuration.problem_solving;
         let fitness_target = base_config.limit_configuration.fitness_target;
+        let max_duration_secs = base_config.max_duration_secs();
+
+        let clock = RunClock::start(max_duration_secs);
 
         self.notify(|obs| obs.on_island_run_start(0));
 
         for gen in 0..max_generations {
             // Evolve each island for one generation
             self.evolve_islands_one_generation(gen, problem_solving)?;
+            self.generations_evolved = gen + 1;
 
             // Check fitness target
             if let Some(target) = fitness_target {
                 let best = self.global_best(problem_solving);
                 let dist = (best.fitness() - target).abs();
                 if dist < 1e-10 {
-                    self.notify(|obs| obs.on_island_run_end(0));
-                    return Ok(best);
+                    self.termination_cause = TerminationCause::FitnessTargetReached;
+                    break;
                 }
+            }
+
+            // Time limit (a no-op on wasm32)
+            if clock.expired() {
+                self.termination_cause = TerminationCause::TimeLimitReached;
+                break;
             }
 
             // Migration
@@ -496,7 +544,13 @@ where
             }
         }
 
+        if self.termination_cause == TerminationCause::NotTerminated {
+            self.termination_cause = TerminationCause::GenerationLimitReached;
+        }
+
         self.notify(|obs| obs.on_island_run_end(0));
+        let (cause, generations) = (self.termination_cause, self.generations_evolved);
+        self.notify(|obs| obs.on_island_run_terminated(cause, generations));
         Ok(self.global_best(problem_solving))
     }
 

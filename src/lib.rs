@@ -368,6 +368,8 @@ pub mod nsga2;
 pub mod nsga3;
 #[path = "engines/permutate/mod.rs"]
 pub mod permutate;
+#[path = "engines/run_control.rs"]
+pub(crate) mod run_control;
 #[path = "engines/scatter/mod.rs"]
 pub mod scatter;
 
