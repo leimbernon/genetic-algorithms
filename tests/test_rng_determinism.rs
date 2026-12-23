@@ -9,19 +9,32 @@
 //! RNG-05. Tests that touch the legacy global seed live in `tests/test_rng_isolation.rs`
 //! (Plan 93-04).
 
+use genetic_algorithms::chromosomes::Binary as BinaryChromosome;
 use genetic_algorithms::chromosomes::Range as RangeChromosome;
-use genetic_algorithms::configuration::ProblemSolving;
+use genetic_algorithms::chromosomes::UniqueChromosome;
+use genetic_algorithms::configuration::{LocalSearchConfiguration, ProblemSolving};
+use genetic_algorithms::error::GaError;
 use genetic_algorithms::ga::Ga;
+use genetic_algorithms::genotypes::Binary as BinaryGene;
 use genetic_algorithms::genotypes::Range as RangeGene;
+use genetic_algorithms::genotypes::UniqueGenotype;
+use genetic_algorithms::initializers::{
+    binary_random_initialization, unique_random_initialization,
+};
 use genetic_algorithms::operations::{
-    AlignmentStrategy, Crossover, GaussianParams, Mutation, Selection, Survivor,
+    AlignmentStrategy, Crossover, Extension, GaussianParams, LocalSearch,
+    LocalSearchApplicationStrategy, LocalSearchContext, LocalSearchMode, Mutation,
+    PolynomialParams, Selection, Survivor,
 };
 use genetic_algorithms::population::Population;
 use genetic_algorithms::traits::{
-    ConfigurationT, CrossoverConfig, LinearChromosome, MutationConfig, SelectionConfig,
-    StoppingConfig,
+    ChromosomeLocalSearch, ChromosomeT, ConfigurationT, CrossoverConfig, ElitismConfig,
+    ExtensionConfig, LinearChromosome, LocalSearchConfig, MutationConfig, NichingConfig,
+    SelectionConfig, StoppingConfig,
 };
+use genetic_algorithms::{BatchFitnessEvaluator, SurrogateModel};
 use rand::Rng;
+use std::sync::Arc;
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -296,4 +309,265 @@ fn with_threads_1_vs_4() {
         on_pool_1_threads_1, global_threads_4,
         "global pool, with_threads(4)"
     );
+}
+
+// ─── Steps after offspring creation (Plan 93-02) ─────────────────────────────
+
+fn range_alleles() -> Vec<RangeGene<f64>> {
+    vec![RangeGene::new(0, vec![(-5.0_f64, 5.0_f64)], 0.0)]
+}
+
+/// The standard-loop configuration of the tracer, before `build()`, without a
+/// fitness function so that each test picks its own evaluation path.
+fn range_base(seed: u64, generations: usize) -> Ga<RangeChromosome<f64>> {
+    Ga::new()
+        .with_population_size(40)
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(8))
+        .with_max_generations(generations)
+        .with_problem_solving(ProblemSolving::Minimization)
+        .with_selection_method(Selection::Random)
+        .with_crossover_method(Crossover::Uniform)
+        .with_mutation_method(Mutation::Gaussian(GaussianParams { sigma: None }))
+        .with_survivor_method(Survivor::Fitness)
+        .with_alleles(range_alleles())
+        .with_initialization_fn(
+            genetic_algorithms::initializers::range_random_initialization::<f64>,
+        )
+        .with_rng_seed(seed)
+}
+
+fn run_range(ga: Ga<RangeChromosome<f64>>) -> u64 {
+    let mut ga = ga.build().expect("GA build should succeed");
+    let population = ga.run().expect("GA run should succeed");
+    fingerprint(population, range_bits)
+}
+
+/// Elitism, niching, and a repair operator that draws from `make_rng()`.
+fn repair_run(seed: u64) -> u64 {
+    let ga = range_base(seed, 12)
+        .with_elitism(2)
+        .with_niching_enabled(true)
+        .with_niching_sigma_share(3.0)
+        .with_niching_alpha(1.0)
+        .with_fitness_fn(sphere)
+        .with_repair_operator(|c: &mut RangeChromosome<f64>| {
+            let mut rng = genetic_algorithms::rng::make_rng();
+            let len = c.dna().len();
+            let j = rng.random_range(0..len);
+            c.dna_mut()[j].value = rng.random_range(-5.0..5.0);
+            for g in c.dna_mut() {
+                g.value = g.value.clamp(-5.0, 5.0);
+            }
+            Ok(())
+        });
+    run_range(ga)
+}
+
+/// A batch evaluator that draws from `make_rng()`.
+struct NoisyBatch;
+
+impl BatchFitnessEvaluator<RangeChromosome<f64>> for NoisyBatch {
+    fn evaluate_batch(&self, chromosomes: &[RangeChromosome<f64>]) -> Vec<f64> {
+        chromosomes
+            .iter()
+            .map(|c| sphere(c.dna()) + 1e-3 * genetic_algorithms::rng::make_rng().random::<f64>())
+            .collect()
+    }
+}
+
+fn batch_run(seed: u64) -> u64 {
+    run_range(range_base(seed, 12).with_batch_evaluator(Arc::new(NoisyBatch)))
+}
+
+/// A surrogate whose prediction carries noise from `make_rng()`.
+struct NoisySurrogate;
+
+impl SurrogateModel<RangeChromosome<f64>> for NoisySurrogate {
+    fn predict(&self, chromosome: &RangeChromosome<f64>) -> f64 {
+        -sphere(chromosome.dna()) + 1e-2 * genetic_algorithms::rng::make_rng().random::<f64>()
+    }
+}
+
+fn surrogate_run(seed: u64) -> u64 {
+    run_range(
+        range_base(seed, 12)
+            .with_fitness_fn(sphere)
+            .with_surrogate(Arc::new(NoisySurrogate), 0.5),
+    )
+}
+
+#[test]
+fn post_offspring_stages_thread_count_independent() {
+    assert_same_on_pools("elitism, niching, repair", || repair_run(42));
+    assert_same_on_pools("batch evaluator", || batch_run(42));
+    assert_same_on_pools("surrogate", || surrogate_run(42));
+}
+
+/// Random hill climbing that draws every number from `make_rng()` inside `improve`.
+struct MakeRngClimb;
+
+impl ChromosomeLocalSearch<RangeChromosome<f64>> for MakeRngClimb {
+    fn improve(
+        &self,
+        individual: &mut RangeChromosome<f64>,
+        fitness_fn: &(dyn Fn(&[RangeGene<f64>]) -> f64 + Sync),
+        ctx: &mut LocalSearchContext<'_>,
+    ) -> Result<usize, GaError> {
+        let mut rng = genetic_algorithms::rng::make_rng();
+        let mut improvements = 0;
+        for _ in 0..6 {
+            let j = rng.random_range(0..individual.dna().len());
+            let delta = (rng.random::<f64>() - 0.5) * 0.4;
+            let before = individual.fitness();
+            individual.dna_mut()[j].value += delta;
+            let after = fitness_fn(individual.dna());
+            if ctx.is_better(after, before) {
+                individual.set_fitness(after);
+                improvements += 1;
+            } else {
+                individual.dna_mut()[j].value -= delta;
+            }
+        }
+        Ok(improvements)
+    }
+}
+
+fn local_search_run(custom: bool, seed: u64) -> u64 {
+    let mut ga = range_base(seed, 10)
+        .with_fitness_fn(sphere)
+        .with_local_search(LocalSearch::HillClimbing)
+        .with_local_search_configuration(LocalSearchConfiguration {
+            application_strategy: LocalSearchApplicationStrategy::Probabilistic {
+                probability: 0.5,
+            },
+            mode: LocalSearchMode::Lamarckian,
+            ..Default::default()
+        });
+    if custom {
+        ga = ga.with_local_search_operator(Arc::new(MakeRngClimb));
+    }
+    run_range(ga)
+}
+
+#[test]
+fn local_search_thread_count_independent() {
+    assert_same_on_pools("HillClimbing, Probabilistic", || {
+        local_search_run(false, 42)
+    });
+    assert_same_on_pools("custom operator drawing from make_rng", || {
+        local_search_run(true, 42)
+    });
+}
+
+/// A variable-length run whose extension fires every generation and regrows the
+/// population, with a fitness that draws.
+fn extension_run(method: Extension, seed: u64) -> u64 {
+    let ga = Ga::<RangeChromosome<f64>>::new()
+        .with_population_size(30)
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Variable { min: 3, max: 9 })
+        .with_max_generations(8)
+        .with_problem_solving(ProblemSolving::Minimization)
+        .with_selection_method(Selection::Random)
+        .with_crossover_method(Crossover::VariableLength(AlignmentStrategy::Trim))
+        .with_mutation_method(Mutation::Gaussian(GaussianParams { sigma: None }))
+        .with_survivor_method(Survivor::Fitness)
+        .with_extension_method(method)
+        .with_extension_diversity_threshold(1e9)
+        .with_extension_survival_rate(0.5)
+        .with_alleles(range_alleles())
+        .with_initialization_fn(
+            genetic_algorithms::initializers::range_random_initialization::<f64>,
+        )
+        .with_fitness_fn(|dna: &[RangeGene<f64>]| {
+            sphere(dna) + 1e-3 * genetic_algorithms::rng::make_rng().random::<f64>()
+        })
+        .with_rng_seed(seed);
+    run_range(ga)
+}
+
+#[test]
+fn extension_thread_count_independent() {
+    assert_same_on_pools("MassExtinction", || {
+        extension_run(Extension::MassExtinction, 42)
+    });
+    assert_same_on_pools("MassDegeneration", || {
+        extension_run(Extension::MassDegeneration, 42)
+    });
+}
+
+fn crossover_run(crossover: Crossover, seed: u64) -> u64 {
+    let ga = range_base(seed, 10)
+        .with_crossover_method(crossover)
+        .with_crossover_number_of_points(2)
+        .with_mutation_method(Mutation::Polynomial(PolynomialParams::default()))
+        .with_fitness_fn(sphere);
+    run_range(ga)
+}
+
+fn bitflip_run(crossover: Crossover, seed: u64) -> u64 {
+    let mut ga: Ga<BinaryChromosome> = Ga::new()
+        .with_population_size(40)
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(24))
+        .with_max_generations(10)
+        .with_problem_solving(ProblemSolving::Maximization)
+        .with_selection_method(Selection::Random)
+        .with_crossover_method(crossover)
+        .with_crossover_number_of_points(2)
+        .with_mutation_method(Mutation::BitFlip)
+        .with_survivor_method(Survivor::Fitness)
+        .with_initialization_fn(binary_random_initialization)
+        .with_fitness_fn(|genes: &[BinaryGene]| genes.iter().filter(|g| g.value).count() as f64)
+        .with_rng_seed(seed)
+        .build()
+        .expect("GA build should succeed");
+    let population = ga.run().expect("GA run should succeed");
+    fingerprint(population, |g| u64::from(g.value))
+}
+
+fn swap_run(seed: u64) -> u64 {
+    let alphabet: Vec<i32> = (0..10).collect();
+    let mut ga: Ga<UniqueChromosome<i32>> = Ga::new()
+        .with_population_size(40)
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(10))
+        .with_max_generations(10)
+        .with_problem_solving(ProblemSolving::Maximization)
+        .with_selection_method(Selection::Random)
+        .with_crossover_method(Crossover::Pmx)
+        .with_mutation_method(Mutation::Swap)
+        .with_survivor_method(Survivor::Fitness)
+        .with_initialization_fn(move |_n, _| unique_random_initialization(&alphabet))
+        .with_fitness_fn(|dna: &[UniqueGenotype<i32>]| {
+            dna.iter()
+                .enumerate()
+                .filter(|(i, g)| *i as i32 == g.value)
+                .count() as f64
+        })
+        .with_rng_seed(seed)
+        .build()
+        .expect("GA build should succeed");
+    let population = ga.run().expect("GA run should succeed");
+    fingerprint(population, |g| g.value as u64)
+}
+
+#[test]
+fn operator_families_thread_count_independent() {
+    let range_crossovers = [
+        (Crossover::SinglePoint, "SinglePoint"),
+        (Crossover::MultiPoint, "MultiPoint"),
+        (Crossover::Sbx, "Sbx"),
+        (Crossover::BlendAlpha, "BlendAlpha"),
+        (Crossover::Undx { num_parents: 3 }, "Undx"),
+    ];
+    for (crossover, name) in range_crossovers {
+        assert_same_on_pools(&format!("{name} + Polynomial"), || {
+            crossover_run(crossover, 42)
+        });
+    }
+    assert_same_on_pools("SinglePoint + BitFlip", || {
+        bitflip_run(Crossover::SinglePoint, 42)
+    });
+    assert_same_on_pools("MultiPoint + BitFlip", || {
+        bitflip_run(Crossover::MultiPoint, 42)
+    });
+    assert_same_on_pools("Pmx + Swap on a permutation", || swap_run(42));
 }
