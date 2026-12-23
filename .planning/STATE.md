@@ -2,20 +2,20 @@
 gsd_state_version: "1.0"
 milestone: v3.2.0
 milestone_name: Run Control, Reproducibility & Constraint Fixes
-current_phase: 90
-current_phase_name: MSRV Raise to 1.95
-status: verifying
+current_phase: 93
+current_phase_name: Per-Run RNG Context for Ga
+status: executing
 stopped_at: Phase 92 complete, ready to verify Phase 90
-last_updated: "2026-12-22T10:55:19.249Z"
+last_updated: "2026-12-23T23:27:25.354Z"
 last_activity: 2026-12-22
 last_activity_desc: Phase 92 complete, transitioned to Phase 90
-state_head: a4d647197acf4ce3e0bdca6519ba5984a556c2c3
+state_head: 0820f711277d8787e640791c272d4f7ad1acf2d8
 progress:
-  total_phases: 3
+  total_phases: 4
   completed_phases: 2
-  total_plans: 9
+  total_plans: 15
   completed_plans: 9
-  percent: 67
+  percent: 50
 ---
 
 # Project State
@@ -29,12 +29,12 @@ See: .planning/PROJECT.md (updated 2026-12-20)
 
 ## Current Position
 
-Phase: 90 — MSRV Raise to 1.95
+Phase: 93 (Per-Run RNG Context for Ga) — READY TO EXECUTE
 Plan: 3
-Status: Phase complete — ready for verification
+Status: Ready to execute
 Last activity: 2026-12-22 — Phase 92 complete, transitioned to Phase 90
 
-Progress: [███████░░░] 67%
+Progress: [█████░░░░░] 50%
 Also planned: Phase 91 (Constraint Handling After Generation 0) — 3 plans
 
 ## Accumulated Context

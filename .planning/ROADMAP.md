@@ -365,7 +365,24 @@ Plans:
   - Re-pin `tests/test_f64_fingerprint.rs` (enforced on macos-aarch64) and the seeded cases in `tests/golden/` deliberately and once, in their own commit, with the CHANGELOG/MIGRATION entry (RNG-06). `SmallRng` output still differs between wasm32 and native; document it.
   - Edits the Ga run loops, so it follows Phase 91. May run in parallel with Phase 92. Phase 94 reuses this phase's context.
 
-**Plans**: TBD
+**Plans**: 6 plans
+
+Plans:
+**Wave 1**
+- [ ] 93-01-PLAN.md — Tracer: crate-private stream context in `src/rng.rs` (guards, fork, item streams, `RunStreams`, legacy body moved verbatim); run barrier plus Init, InitBatch, InitScore, Selection and Offspring stages in the standard loop; forks in the couple, initial population, tournament and fitness loops; new `tests/test_rng_determinism.rs` with pool 1/4/8 tests (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 93-02-PLAN.md — Surrogate, Batch, Repair, LsPick, LocalSearch, Extension and Regrowth stages, memetic and regrowth forks, and the whole lexicase loop; every drawing step of both loops thread-count independent (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 93-03-PLAN.md — Stable survivor sorts (D-07) with a OneMax cross-build pin, AOS operator choice and rewards in couple order (D-08), ERX tie-break by smallest id (D-10) (wave 3)
+- [ ] 93-04-PLAN.md — New serialized `tests/test_rng_isolation.rs`: concurrent, foreign-job and nested runs, no leak after a run or a panic, unseeded runs, second-run keys, legacy formula; `make_rng_stream` pinned at 0820f71; unseeded overhead against 0820f71 (wave 3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 93-05-PLAN.md — One re-pin commit with CHANGELOG and MIGRATION (rastrigin golden on the default pool, local search baseline, `PIN_ISLAND_GA`, `Ga` case in the f64 fingerprints); memetic examples on the default pool with the memetic docs and reference table (wave 4)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 93-06-PLAN.md — `with_threads` rustdoc and reproducibility docs (README, configuration, traits, AOS, architecture); phase gate on stable and 1.95 with no skipped test and an unchanged public API (wave 5)
 
 ### Phase 94: Per-Run RNG for Island and NSGA-II Engines
 
@@ -398,7 +415,7 @@ Phases execute in numeric order (90 → 91 → 92 → 93 → 94). After Phase 90
 | 90. MSRV Raise to 1.95 | 3/3 | In Progress | - |
 | 91. Constraint Handling After Generation 0 | 3/3 | In Progress | - |
 | 92. Wall-Clock Limit & Cooperative Stop for Island and NSGA-II | 3/3 | In Progress | - |
-| 93. Per-Run RNG Context for Ga | 0/TBD | Not started | - |
+| 93. Per-Run RNG Context for Ga | 0/5 | Planned | - |
 | 94. Per-Run RNG for Island and NSGA-II Engines | 0/TBD | Not started | - |
 
 *Progress for shipped milestones is preserved in `.planning/milestones/` (v3.1.0: `v3.1.0-ROADMAP.md`; Phases 1-84: `v3.0.0-ROADMAP.md`).*

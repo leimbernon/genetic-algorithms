@@ -46,14 +46,18 @@ Filled in by the planner and executor from the requirement → test map in `93-R
 | RNG-01 | Lexicase loop identical across pool(1)/pool(4) | integration | `cargo test --test test_rng_determinism lexicase_thread_count_independent` | ❌ W0 | ⬜ pending |
 | RNG-02 | `with_threads(1)` in pool(1) == `with_threads(4)` in pool(4) | integration | `cargo test --test test_rng_determinism with_threads_1_vs_4` | ❌ W0 | ⬜ pending |
 | RNG-02 / D-04 | `parallel` off == on (cross-build pin) | integration | `cargo test --test test_rng_determinism cross_build_pin` and `cargo test --no-default-features --test test_rng_determinism cross_build_pin` | ❌ W0 | ⬜ pending |
-| RNG-05 | Concurrent seeded/unseeded/legacy-noise runs isolated | integration | `cargo test --test test_rng_determinism concurrent_runs_isolated` | ❌ W0 | ⬜ pending |
-| RNG-05 | Worker-caller isolation inside `pool.install` | integration | `cargo test --test test_rng_determinism worker_caller_isolated` | ❌ W0 | ⬜ pending |
-| RNG-06 | Legacy `set_seed`/`make_rng` formula pin | unit | `cargo test --test test_rng` | ✅ extend | ⬜ pending |
-| RNG-06 | No context leak after run / after panic | integration | `cargo test --test test_rng_determinism no_context_leak` | ❌ W0 | ⬜ pending |
-| RNG-06 | Unseeded runs differ; no measurable overhead | integration + bench | `cargo test --test test_rng_determinism unseeded_runs_differ`; `cargo bench --bench ga_run` | ❌ W0 / ✅ | ⬜ pending |
-| D-06 | Second `run()` restarts from the same keys | integration | `cargo test --test test_rng_determinism second_run_same_keys` | ❌ W0 | ⬜ pending |
-| RNG-06 | `make_rng_stream` values unchanged | unit | `cargo test --test test_rng` | ✅ extend | ⬜ pending |
-| — | Guard nesting, fork determinism, `Legacy` passthrough | unit | `cargo test --lib rng::` | ✅ extend | ⬜ pending |
+| RNG-01 / D-07 | Survivor ties ordered identically in pool(1)/pool(4)/pool(8) (93-03) | integration | `cargo test --test test_rng_determinism survivor_ties_thread_count_independent` | ❌ W0 | ⬜ pending |
+| RNG-01 / D-08 | AOS portfolios identical in pool(1)/pool(4)/pool(8) (93-03) | integration | `cargo test --test test_rng_determinism aos_thread_count_independent` | ❌ W0 | ⬜ pending |
+| RNG-01 / D-10 | ERX tie-break by smallest id; same child under the same stream (93-03) | unit + integration | `cargo test --lib operations::crossover::edge_recombination` and `cargo test --test test_rng_determinism erx_thread_count_independent` | ❌ W0 | ⬜ pending |
+| RNG-05 | Concurrent seeded/unseeded/empty/legacy-noise runs isolated, start order rotated (93-04) | integration | `cargo test --test test_rng_isolation concurrent_runs_isolated` | ❌ W0 | ⬜ pending |
+| RNG-05 | Worker-caller isolation inside `pool.install`; nested run inside a fitness function (93-04) | integration | `cargo test --test test_rng_isolation worker_caller_isolated` and `cargo test --test test_rng_isolation nested_run_isolated` | ❌ W0 | ⬜ pending |
+| RNG-06 | Legacy `set_seed`/`make_rng` formula pin (serialized binary, 93-04) | integration | `cargo test --test test_rng_isolation legacy_shim_formula` | ❌ W0 | ⬜ pending |
+| RNG-06 | No context leak after run / after panic, caller and every worker (93-04) | integration | `cargo test --test test_rng_isolation no_context_leak` | ❌ W0 | ⬜ pending |
+| RNG-06 | Unseeded runs differ; no measurable overhead against 0820f71 (93-04) | integration + bench | `cargo test --test test_rng_isolation unseeded_runs_differ`; `cargo bench --bench ga_run` | ❌ W0 / ✅ | ⬜ pending |
+| D-06 | Second `run()` restarts from the same keys (93-04) | integration | `cargo test --test test_rng_isolation second_run_same_keys` | ❌ W0 | ⬜ pending |
+| RNG-06 | `make_rng_stream` values unchanged since 0820f71 (93-04) | unit | `cargo test --test test_rng make_rng_stream_values_pinned` | ✅ extend | ⬜ pending |
+| — | Guard nesting, fork determinism, `Legacy` passthrough, domain separation (93-01) | unit | `cargo test --lib rng::` | ✅ extend | ⬜ pending |
+| RNG-06 / D-05 | Re-pinned golden and baselines; rastrigin golden equal at 1 and 8 threads (93-05) | integration | `cargo test --test golden_tests` and `cargo test --test test_f64_fingerprint --test test_local_search_baseline --test test_run_control_determinism` | ✅ | ⬜ pending |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 
@@ -62,7 +66,8 @@ Filled in by the planner and executor from the requirement → test map in `93-R
 ## Wave 0 Requirements
 
 - [ ] `tests/test_rng_determinism.rs` — new top-level test binary; helpers `on_pool(n, f)`, `fingerprint(&Population<_>)`
-- [ ] `tests/test_rng.rs` — legacy-formula pin and `make_rng_stream` value pin
+- [ ] `tests/test_rng_isolation.rs` — new top-level test binary, every test serialized by one static lock; legacy-formula pin and isolation tests (93-04)
+- [ ] `tests/test_rng.rs` — `make_rng_stream` value pin captured at 0820f71 (93-04)
 - [ ] `src/rng.rs` `#[cfg(test)]` — guard and fork semantics
 
 ---
