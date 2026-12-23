@@ -145,10 +145,14 @@ where
     U: LinearChromosome,
     U::Gene: GeneT,
 {
+    // One stream per individual, keyed by its position, so the result does not depend on
+    // which thread builds which individual. Outside a seeded `Ga` run this is a no-op.
+    let (items, _fork) = crate::rng::fork();
     #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
     let result = (0..count)
         .into_par_iter()
-        .map(|_| {
+        .map(|index| {
+            let _item = items.enter(index);
             build_one_chromosome(
                 genes_per_chromosome,
                 alleles,
@@ -161,7 +165,8 @@ where
     #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
     let result = (0..count)
         .into_iter()
-        .map(|_| {
+        .map(|index| {
+            let _item = items.enter(index);
             build_one_chromosome(
                 genes_per_chromosome,
                 alleles,

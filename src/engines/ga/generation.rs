@@ -377,11 +377,29 @@ where
         Ok(vec![child_1, child_2])
     };
 
+    // One stream per couple, keyed by its position in `parents`, so the draws of a couple do
+    // not depend on which thread processes it. Outside a seeded run this is a no-op.
+    let (items, _fork) = crate::rng::fork();
+
     // Use rayon to process parent pairs in parallel (sequential fallback on wasm32 or parallel=off)
     #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
-    let results: Vec<Result<Vec<U>, GaError>> = parents.par_iter().map(process_pair).collect();
+    let results: Vec<Result<Vec<U>, GaError>> = parents
+        .par_iter()
+        .enumerate()
+        .map(|(p, group)| {
+            let _item = items.enter(p);
+            process_pair(group)
+        })
+        .collect();
     #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
-    let results: Vec<Result<Vec<U>, GaError>> = parents.iter().map(process_pair).collect();
+    let results: Vec<Result<Vec<U>, GaError>> = parents
+        .iter()
+        .enumerate()
+        .map(|(p, group)| {
+            let _item = items.enter(p);
+            process_pair(group)
+        })
+        .collect();
 
     // Check for any errors and extend the output buffer (D-09)
     for result in results {

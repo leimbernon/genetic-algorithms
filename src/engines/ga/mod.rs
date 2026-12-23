@@ -151,6 +151,7 @@ use crate::constraints::{ConstraintHandling, PenaltyStrategy};
 use crate::error::GaError;
 use crate::hall_of_fame::{HallOfFame, HallOfFameConfig};
 use crate::observer::{ExtensionEvent, GaObserver};
+use crate::rng::{EngineTag, RunStreams, Stage};
 use crate::stats::GenerationStats;
 use crate::traits::{FitnessFn, InitializationFn, MutationOperator};
 use crate::validators::validator_factory as ValidatorFactory;
@@ -440,6 +441,14 @@ where
     /// Returns a read-only reference to the current configuration.
     pub fn configuration(&self) -> &GaConfiguration {
         &self.configuration
+    }
+
+    /// The per-run stream root of this engine, from the configured seed (Phase 93).
+    ///
+    /// Stateless: the streams of every stage are pure functions of the seed, the
+    /// generation and the stage, so a stage can be entered from any method.
+    fn rng_streams(&self) -> RunStreams {
+        RunStreams::new(self.configuration.rng_seed, EngineTag::Ga)
     }
 }
 
@@ -1386,6 +1395,9 @@ where
 
         // Apply RNG seed if configured (must be done before any random operations)
         crate::rng::set_seed(self.configuration.rng_seed);
+        // Run barrier: start on the legacy path whatever context the caller was in, and
+        // return to it when the run ends. Between stages the thread stays on the legacy path.
+        let _run = crate::rng::suspend();
 
         // Checkpoint resumption: load checkpoint if configured
         // `checkpoint_generation` is only mutated inside the `#[cfg(feature = "serde")]` block.
@@ -1581,12 +1593,15 @@ where
                 | crate::operations::Crossover::Pcx { num_parents } => num_parents,
                 _ => 2,
             };
-            let parents = selection::factory(
-                &self.population.chromosomes,
-                self.configuration.selection_configuration,
-                self.configuration.number_of_threads,
-                num_parents,
-            )?;
+            let parents = {
+                let _g = self.rng_streams().stage(i, Stage::Selection);
+                selection::factory(
+                    &self.population.chromosomes,
+                    self.configuration.selection_configuration,
+                    self.configuration.number_of_threads,
+                    num_parents,
+                )?
+            };
             if let Some(t) = t_sel {
                 self.notify(|obs| obs.on_selection_complete(i, t.elapsed(), parents.len()));
             }
@@ -1616,26 +1631,29 @@ where
             } else {
                 self.fitness_fn.clone()
             };
-            generation::parent_crossover(
-                &parents,
-                &self.population.chromosomes,
-                &self.configuration,
-                generation::ParentCrossoverParams {
-                    age,
-                    f_max: self.population.f_max,
-                    f_avg: self.population.f_avg,
-                    dynamic_mutation_prob: dynamic_prob,
-                    generation: i,
-                    best_fitness: best_fitness_so_far,
-                    is_maximization,
-                    fitness_fn: crossover_fitness_fn,
-                    crossover_portfolio: self.configuration.crossover_portfolio.as_ref(),
-                    mutation_portfolio: self.configuration.mutation_portfolio.as_ref(),
-                    aos_crossover_state: self.aos_crossover.as_ref(),
-                    aos_mutation_state: self.aos_mutation.as_ref(),
-                },
-                &mut offspring_buf,
-            )?;
+            {
+                let _g = self.rng_streams().stage(i, Stage::Offspring);
+                generation::parent_crossover(
+                    &parents,
+                    &self.population.chromosomes,
+                    &self.configuration,
+                    generation::ParentCrossoverParams {
+                        age,
+                        f_max: self.population.f_max,
+                        f_avg: self.population.f_avg,
+                        dynamic_mutation_prob: dynamic_prob,
+                        generation: i,
+                        best_fitness: best_fitness_so_far,
+                        is_maximization,
+                        fitness_fn: crossover_fitness_fn,
+                        crossover_portfolio: self.configuration.crossover_portfolio.as_ref(),
+                        mutation_portfolio: self.configuration.mutation_portfolio.as_ref(),
+                        aos_crossover_state: self.aos_crossover.as_ref(),
+                        aos_mutation_state: self.aos_mutation.as_ref(),
+                    },
+                    &mut offspring_buf,
+                )?;
+            }
             // D-08: surrogate prescreening — runs BEFORE cache/batch/repair/constraints (Pitfall 1).
             // Retains only the top max(1, floor(n * fraction)) offspring by predicted score.
             // Rejected offspring are dropped permanently (D-04) and never evaluated further.

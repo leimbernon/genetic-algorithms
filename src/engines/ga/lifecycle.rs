@@ -36,18 +36,25 @@ where
         // Validate configuration
         ValidatorFactory::validate::<U>(Some(&self.configuration), None, Some(&self.alleles))?;
 
-        // Delegate to seed-aware or standard init
-        if self.seeds.is_some() {
-            self.initialize_with_seeds()?;
-        } else {
-            self.initialize_random()?;
-        }
+        // Every draw of the initial population and its repair comes from the stream of
+        // generation 0, stage Init. The method is public, so a caller who runs it outside
+        // `run()` gets the same seeded streams.
+        {
+            let _g = self.rng_streams().stage(0, Stage::Init);
 
-        // Apply repair operator to initial population if configured
-        if let Some(ref repair_op) = self.repair_operator {
-            for c in self.population.chromosomes.iter_mut() {
-                repair_op(c)?;
-                c.calculate_fitness();
+            // Delegate to seed-aware or standard init
+            if self.seeds.is_some() {
+                self.initialize_with_seeds()?;
+            } else {
+                self.initialize_random()?;
+            }
+
+            // Apply repair operator to initial population if configured
+            if let Some(ref repair_op) = self.repair_operator {
+                for c in self.population.chromosomes.iter_mut() {
+                    repair_op(c)?;
+                    c.calculate_fitness();
+                }
             }
         }
 
