@@ -36,6 +36,10 @@ use genetic_algorithms::{BatchFitnessEvaluator, SurrogateModel};
 use rand::Rng;
 use std::sync::Arc;
 
+// The multi-case fixture of the engine tests, for the lexicase loop.
+#[allow(dead_code)]
+mod structures;
+
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 const FNV_OFFSET: u64 = 0xcbf29ce484222325;
@@ -570,4 +574,44 @@ fn operator_families_thread_count_independent() {
         bitflip_run(Crossover::MultiPoint, 42)
     });
     assert_same_on_pools("Pmx + Swap on a permutation", || swap_run(42));
+}
+
+// ─── The lexicase loop (Plan 93-02) ───────────────────────────────────────────
+
+fn lexicase_run(selection: Selection, extension: bool, seed: u64) -> u64 {
+    use structures::{Gene, MultiCaseChromosome};
+    let alleles: Vec<Gene> = (1..=8).map(|id| Gene { id }).collect();
+    let mut ga = Ga::<MultiCaseChromosome>::new()
+        .with_rng_seed(seed)
+        .with_selection_method(selection)
+        .with_epsilon_lexicase(0.5)
+        .with_number_of_couples(10)
+        .with_population_size(20)
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(4))
+        .with_alleles(alleles)
+        .with_max_generations(12)
+        .with_fitness_fn(|_dna: &[Gene]| 0.0)
+        .with_initialization_fn(
+            genetic_algorithms::initializers::generic_random_initialization::<MultiCaseChromosome>,
+        );
+    if extension {
+        ga = ga
+            .with_extension_method(Extension::MassExtinction)
+            .with_extension_diversity_threshold(1e9)
+            .with_extension_survival_rate(0.5);
+    }
+    let mut ga = ga.build().expect("GA build should succeed");
+    let population = ga.run_lexicase().expect("run_lexicase should succeed");
+    fingerprint(population, |g| g.id as u64)
+}
+
+#[test]
+fn lexicase_thread_count_independent() {
+    assert_same_on_pools("Lexicase", || lexicase_run(Selection::Lexicase, false, 42));
+    assert_same_on_pools("EpsilonLexicase", || {
+        lexicase_run(Selection::EpsilonLexicase, false, 42)
+    });
+    assert_same_on_pools("Lexicase with MassExtinction", || {
+        lexicase_run(Selection::Lexicase, true, 42)
+    });
 }
