@@ -5,16 +5,16 @@ milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 93
 current_phase_name: Per-Run RNG Context for Ga
 status: executing
-stopped_at: Phase 92 complete, ready to verify Phase 90
-last_updated: "2026-12-23T23:27:25.354Z"
-last_activity: 2026-12-22
-last_activity_desc: Phase 92 complete, transitioned to Phase 90
-state_head: 0820f711277d8787e640791c272d4f7ad1acf2d8
+stopped_at: Completed 93-01-PLAN.md
+last_updated: "2026-12-23T23:40:40.131Z"
+last_activity: 2026-12-24
+last_activity_desc: Phase 93 execution started
+state_head: 297c313aa5b4bbe79010aa1cb3a14d1ded6c4c3b
 progress:
   total_phases: 4
   completed_phases: 2
   total_plans: 15
-  completed_plans: 9
+  completed_plans: 10
   percent: 50
 ---
 
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-20)
 
 **Core value:** Users can solve complex optimization problems with composable, performant genetic algorithms — without fighting the library
-**Current focus:** Phase 90 — MSRV Raise to 1.95
+**Current focus:** Phase 93 — Per-Run RNG Context for Ga
 
 ## Current Position
 
-Phase: 93 (Per-Run RNG Context for Ga) — READY TO EXECUTE
-Plan: 3
+Phase: 93 (Per-Run RNG Context for Ga) — EXECUTING
+Plan: 2 of 6
 Status: Ready to execute
-Last activity: 2026-12-22 — Phase 92 complete, transitioned to Phase 90
+Last activity: 2026-12-24 — Phase 93 execution started
 
 Progress: [█████░░░░░] 50%
 Also planned: Phase 91 (Constraint Handling After Generation 0) — 3 plans
@@ -115,8 +115,8 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-22T10:24:55.100Z
-Stopped at: Phase 92 complete, ready to verify Phase 90
+Last session: 2026-12-23T23:40:40.062Z
+Stopped at: Completed 93-01-PLAN.md
 Resume file: None
 
 Next: `/gsd-plan-phase 90`
@@ -134,6 +134,7 @@ Next: `/gsd-plan-phase 90`
 | Phase 92 P01 | 7min | 3 tasks | 9 files |
 | Phase 92 P02 | 8min | 3 tasks | 11 files |
 | Phase 92 P03 | 17min | 3 tasks | 11 files |
+| Phase 93 P01 | 40 min | 2 tasks | 8 files |
 
 ## Decisions
 
@@ -147,3 +148,5 @@ Next: `/gsd-plan-phase 90`
 - [Phase 92]: on_island_run_terminated(cause, generations_evolved) is the IslandGaObserver run-end hook; run_control.rs (RunClock, CallbackCadence) is crate-private and shared with the NSGA-II engines
 - [Phase 92]: RunOutcome<F> returned by the NSGA-II run_with_callback; generic over the two distinct ParetoFront types, private fields plus accessors (92-02)
 - [Phase 92]: NSGA-II run order per generation: callback, time limit, then migration; no final callback call on other stops; hook on_nsga2_run_terminated (92-02)
+- [Phase 93]: Stream context is crate-private; a fork taken on the legacy path is transparent, so IslandGa/GpGa and direct callers keep 3.1 draws and Phase 92 pins stay put
+- [Phase 93]: Stage values 1-5 (Init, InitBatch, InitScore, Selection, Offspring) are an output contract pinned from the 93-05 re-pin on
