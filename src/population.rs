@@ -138,18 +138,29 @@ where
 
         // Calculate fitness in parallel for chromosomes that have not yet been evaluated.
         // NaN fitness indicates a chromosome whose fitness has never been computed.
+        // One stream per chromosome, keyed by its position, so a fitness function that draws
+        // gives the same result on any thread. Outside a seeded `Ga` run the fork is a no-op.
+        let (items, _fork) = crate::rng::fork();
         #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
-        self.chromosomes.par_iter_mut().for_each(|chromosome| {
-            if chromosome.fitness().is_nan() {
-                chromosome.calculate_fitness();
-            }
-        });
+        self.chromosomes
+            .par_iter_mut()
+            .enumerate()
+            .for_each(|(index, chromosome)| {
+                let _item = items.enter(index);
+                if chromosome.fitness().is_nan() {
+                    chromosome.calculate_fitness();
+                }
+            });
         #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
-        self.chromosomes.iter_mut().for_each(|chromosome| {
-            if chromosome.fitness().is_nan() {
-                chromosome.calculate_fitness();
-            }
-        });
+        self.chromosomes
+            .iter_mut()
+            .enumerate()
+            .for_each(|(index, chromosome)| {
+                let _item = items.enter(index);
+                if chromosome.fitness().is_nan() {
+                    chromosome.calculate_fitness();
+                }
+            });
 
         // Update best chromosome: scan for the best fitness among all
         // chromosomes and clone only the winner (instead of cloning every

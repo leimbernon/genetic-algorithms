@@ -1466,6 +1466,7 @@ where
             // D-02 / Pitfall 4: batch-evaluate initial population when batch mode is active
             if let Some(eval) = self.batch_evaluator.as_ref().map(Arc::clone) {
                 let cache = self.fitness_cache.as_ref().map(Arc::clone);
+                let _g = self.rng_streams().stage(0, Stage::InitBatch);
                 batch::batch_evaluate(eval, cache, &mut self.population.chromosomes)?;
             }
         } else if self.population.size() == 0 && self.initialization_fn.is_none() {
@@ -1510,7 +1511,10 @@ where
         let mut age = 0usize;
 
         //Calculation of the fitness and the best chromosome, and constraint scoring
-        self.score_initial_population(checkpoint_generation.is_some())?;
+        {
+            let _g = self.rng_streams().stage(0, Stage::InitScore);
+            self.score_initial_population(checkpoint_generation.is_some())?;
+        }
 
         // Starting counting the generations for the callback
         let mut generation_callback_count = 0usize;

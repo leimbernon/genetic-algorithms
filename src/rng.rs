@@ -196,10 +196,8 @@ pub(crate) enum Stage {
     /// Initial population (and its repair).
     Init = 1,
     /// Initial batch evaluation.
-    #[allow(dead_code)] // used from the next commit of this plan
     InitBatch = 2,
     /// Initial scoring.
-    #[allow(dead_code)] // used from the next commit of this plan
     InitScore = 3,
     /// Parent selection.
     Selection = 4,

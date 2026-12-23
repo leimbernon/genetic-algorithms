@@ -102,10 +102,15 @@ where
                 // In batch mode fitness_fn is None; ff_opt carries the optional reference
                 let ff = fitness_fn.cloned();
 
+                // One stream per individual, keyed by its index (the length draw, `init_fn` and
+                // the fitness all draw from it). Outside a seeded run the fork is a no-op.
+                let (items, _fork) = crate::rng::fork();
+
                 #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
                 let result: Vec<U> = (0..population_size)
                     .into_par_iter()
-                    .map(|_| {
+                    .map(|index| {
+                        let _item = items.enter(index);
                         let len = {
                             let mut rng = crate::rng::make_rng();
                             rng.random_range(min..=max)
@@ -124,7 +129,8 @@ where
                     .collect();
                 #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
                 let result: Vec<U> = (0..population_size)
-                    .map(|_| {
+                    .map(|index| {
+                        let _item = items.enter(index);
                         let len = {
                             let mut rng = crate::rng::make_rng();
                             rng.random_range(min..=max)
