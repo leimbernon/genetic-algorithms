@@ -158,7 +158,13 @@ where
     #[cfg(not(target_arch = "wasm32"))]
     let start = Instant::now();
 
+    // One item stream per candidate, keyed by its offspring index. It covers the draws that
+    // reach `make_rng()` from inside the operator, the fitness function and the delta hook.
+    // `ctx.rng` keeps its own v3.1.0 key below.
+    let (items, _fork) = crate::rng::fork();
+
     let refine = |idx: usize| -> (usize, Result<Option<U>, GaError>, u64, u64, u64, f64, bool) {
+        let _item = items.enter(idx);
         let original = &source[idx];
         let mut individual = original.clone();
         let mut rng =
@@ -352,12 +358,15 @@ where
             None => ls_config.built_in_operator(),
         };
         let problem_solving = self.configuration.limit_configuration.problem_solving;
-        let candidates = select_candidates(
-            offspring,
-            ls_config.application_strategy,
-            generation,
-            problem_solving,
-        );
+        let candidates = {
+            let _g = self.rng_streams().stage(generation, Stage::LsPick);
+            select_candidates(
+                offspring,
+                ls_config.application_strategy,
+                generation,
+                problem_solving,
+            )
+        };
         // If no candidates selected (e.g., EveryNGenerations off-cycle), return zeroed stats.
         if candidates.is_empty() {
             return Ok(LocalSearchStats::default());
@@ -386,6 +395,7 @@ where
             deadline,
             penalised: penalised.is_some(),
         };
+        let _g = self.rng_streams().stage(generation, Stage::LocalSearch);
         match penalised {
             Some((constraint_fns, strategy)) => {
                 let coefficient = self.penalty_coefficient;

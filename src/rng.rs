@@ -188,8 +188,8 @@ pub(crate) enum EngineTag {
     Ga = 0x8000_0000_0000_4741,
 }
 
-/// Identifies a stage of a generation. The values are an output contract: the golden
-/// outputs pin them, and changing one is a deliberate re-pin.
+/// Identifies a stage of a generation. The values are part of the seeded output: the
+/// golden outputs pin them, and a value changes only with a deliberate re-pin.
 #[repr(u64)]
 #[derive(Clone, Copy)]
 pub(crate) enum Stage {
@@ -203,6 +203,20 @@ pub(crate) enum Stage {
     Selection = 4,
     /// Crossover, mutation and offspring evaluation.
     Offspring = 5,
+    /// Surrogate prescreening of the offspring.
+    Surrogate = 6,
+    /// Per-generation batch evaluation of the offspring.
+    Batch = 7,
+    /// Repair operator over the offspring.
+    Repair = 8,
+    /// Choice of the offspring that receive local search.
+    LsPick = 9,
+    /// The local search operator calls.
+    LocalSearch = 10,
+    /// The extension operator.
+    Extension = 11,
+    /// Regrowth of the population after an extension, and its rescoring.
+    Regrowth = 12,
 }
 
 /// The stateless root of the streams of one engine run. Keys are pure functions of

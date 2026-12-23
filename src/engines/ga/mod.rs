@@ -1662,40 +1662,43 @@ where
             // Retains only the top max(1, floor(n * fraction)) offspring by predicted score.
             // Rejected offspring are dropped permanently (D-04) and never evaluated further.
             // Sequential sort only — unconditionally WASM-safe (no parallelism, no cfg gate).
-            let true_fitness_calls: Option<u64> = if let Some((ref surrogate, fraction)) =
-                self.surrogate
-            {
-                if offspring_buf.is_empty() {
-                    Some(0)
+            let true_fitness_calls: Option<u64> = {
+                let _g = self.rng_streams().stage(i, Stage::Surrogate);
+                if let Some((ref surrogate, fraction)) = self.surrogate {
+                    if offspring_buf.is_empty() {
+                        Some(0)
+                    } else {
+                        let mut scores: Vec<(usize, f64)> = offspring_buf
+                            .iter()
+                            .enumerate()
+                            .map(|(idx, c)| {
+                                let raw = surrogate.predict(c);
+                                let score = if raw.is_nan() { f64::NEG_INFINITY } else { raw };
+                                (idx, score)
+                            })
+                            .collect();
+                        // Sort descending: best-predicted offspring first.
+                        scores.sort_unstable_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+                        // Retain at least 1; floor formula from D-03/SC-1d.
+                        let keep =
+                            ((offspring_buf.len() as f64 * fraction).floor() as usize).max(1);
+                        scores.truncate(keep);
+                        // Restore original index order so downstream code sees a stable slice.
+                        scores.sort_unstable_by_key(|&(idx, _)| idx);
+                        offspring_buf = scores
+                            .into_iter()
+                            .map(|(idx, _)| offspring_buf[idx].clone())
+                            .collect();
+                        Some(offspring_buf.len() as u64)
+                    }
                 } else {
-                    let mut scores: Vec<(usize, f64)> = offspring_buf
-                        .iter()
-                        .enumerate()
-                        .map(|(idx, c)| {
-                            let raw = surrogate.predict(c);
-                            let score = if raw.is_nan() { f64::NEG_INFINITY } else { raw };
-                            (idx, score)
-                        })
-                        .collect();
-                    // Sort descending: best-predicted offspring first.
-                    scores.sort_unstable_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
-                    // Retain at least 1; floor formula from D-03/SC-1d.
-                    let keep = ((offspring_buf.len() as f64 * fraction).floor() as usize).max(1);
-                    scores.truncate(keep);
-                    // Restore original index order so downstream code sees a stable slice.
-                    scores.sort_unstable_by_key(|&(idx, _)| idx);
-                    offspring_buf = scores
-                        .into_iter()
-                        .map(|(idx, _)| offspring_buf[idx].clone())
-                        .collect();
-                    Some(offspring_buf.len() as u64)
+                    None
                 }
-            } else {
-                None
             };
             // D-02: batch-evaluate offspring before merge (replaces calculate_fitness per child)
             if let Some(eval) = self.batch_evaluator.as_ref().map(Arc::clone) {
                 let cache = self.fitness_cache.as_ref().map(Arc::clone);
+                let _g = self.rng_streams().stage(i, Stage::Batch);
                 batch::batch_evaluate(eval, cache, &mut offspring_buf)?;
             }
             if let Some(t) = t_cx {
@@ -1711,6 +1714,7 @@ where
 
             // Apply repair operator to offspring if configured
             if let Some(ref repair_op) = self.repair_operator {
+                let _g = self.rng_streams().stage(i, Stage::Repair);
                 for c in offspring_buf.iter_mut() {
                     repair_op(c)?;
                     c.calculate_fitness();
@@ -1916,13 +1920,16 @@ where
                         &mut self.population.chromosomes,
                         &mut unshared,
                     );
-                    extension_ops::factory(
-                        ext_config.method,
-                        &mut self.population.chromosomes,
-                        initial_population_size,
-                        self.configuration.limit_configuration.problem_solving,
-                        ext_config,
-                    )?;
+                    {
+                        let _g = self.rng_streams().stage(i, Stage::Extension);
+                        extension_ops::factory(
+                            ext_config.method,
+                            &mut self.population.chromosomes,
+                            initial_population_size,
+                            self.configuration.limit_configuration.problem_solving,
+                            ext_config,
+                        )?;
+                    }
                     self.notify(|obs| {
                         obs.on_extension_triggered(ExtensionEvent {
                             generation: i,
@@ -1932,6 +1939,9 @@ where
                         })
                     });
 
+                    // The regrowth, its lengths, initialisation and scoring, share one stage;
+                    // no observer is notified between them.
+                    let _g = self.rng_streams().stage(i, Stage::Regrowth);
                     // Individuals from here on are regrown and still unscored.
                     let kept = self.population.chromosomes.len();
 
@@ -1974,10 +1984,12 @@ where
                                 crate::chromosomes::ChromosomeLength::Fixed(n) => (n, n),
                             };
 
+                            let (items, _fork) = crate::rng::fork();
                             #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
                             let new_chromosomes: Vec<U> = (0..deficit)
                                 .into_par_iter()
-                                .map(|_| {
+                                .map(|k| {
+                                    let _item = items.enter(k);
                                     let len = if min_obs == max_obs {
                                         min_obs
                                     } else {
@@ -1998,7 +2010,8 @@ where
                                 .collect();
                             #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
                             let new_chromosomes: Vec<U> = (0..deficit)
-                                .map(|_| {
+                                .map(|k| {
+                                    let _item = items.enter(k);
                                     let len = if min_obs == max_obs {
                                         min_obs
                                     } else {
@@ -2608,40 +2621,43 @@ where
             // Retains only the top max(1, floor(n * fraction)) offspring by predicted score.
             // Rejected offspring are dropped permanently (D-04) and never evaluated further.
             // Sequential sort only — unconditionally WASM-safe (no parallelism, no cfg gate).
-            let true_fitness_calls: Option<u64> = if let Some((ref surrogate, fraction)) =
-                self.surrogate
-            {
-                if offspring_buf.is_empty() {
-                    Some(0)
+            let true_fitness_calls: Option<u64> = {
+                let _g = self.rng_streams().stage(i, Stage::Surrogate);
+                if let Some((ref surrogate, fraction)) = self.surrogate {
+                    if offspring_buf.is_empty() {
+                        Some(0)
+                    } else {
+                        let mut scores: Vec<(usize, f64)> = offspring_buf
+                            .iter()
+                            .enumerate()
+                            .map(|(idx, c)| {
+                                let raw = surrogate.predict(c);
+                                let score = if raw.is_nan() { f64::NEG_INFINITY } else { raw };
+                                (idx, score)
+                            })
+                            .collect();
+                        // Sort descending: best-predicted offspring first.
+                        scores.sort_unstable_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+                        // Retain at least 1; floor formula from D-03/SC-1d.
+                        let keep =
+                            ((offspring_buf.len() as f64 * fraction).floor() as usize).max(1);
+                        scores.truncate(keep);
+                        // Restore original index order so downstream code sees a stable slice.
+                        scores.sort_unstable_by_key(|&(idx, _)| idx);
+                        offspring_buf = scores
+                            .into_iter()
+                            .map(|(idx, _)| offspring_buf[idx].clone())
+                            .collect();
+                        Some(offspring_buf.len() as u64)
+                    }
                 } else {
-                    let mut scores: Vec<(usize, f64)> = offspring_buf
-                        .iter()
-                        .enumerate()
-                        .map(|(idx, c)| {
-                            let raw = surrogate.predict(c);
-                            let score = if raw.is_nan() { f64::NEG_INFINITY } else { raw };
-                            (idx, score)
-                        })
-                        .collect();
-                    // Sort descending: best-predicted offspring first.
-                    scores.sort_unstable_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
-                    // Retain at least 1; floor formula from D-03/SC-1d.
-                    let keep = ((offspring_buf.len() as f64 * fraction).floor() as usize).max(1);
-                    scores.truncate(keep);
-                    // Restore original index order so downstream code sees a stable slice.
-                    scores.sort_unstable_by_key(|&(idx, _)| idx);
-                    offspring_buf = scores
-                        .into_iter()
-                        .map(|(idx, _)| offspring_buf[idx].clone())
-                        .collect();
-                    Some(offspring_buf.len() as u64)
+                    None
                 }
-            } else {
-                None
             };
             // D-02: batch-evaluate offspring before merge (replaces calculate_fitness per child)
             if let Some(eval) = self.batch_evaluator.as_ref().map(Arc::clone) {
                 let cache = self.fitness_cache.as_ref().map(Arc::clone);
+                let _g = self.rng_streams().stage(i, Stage::Batch);
                 batch::batch_evaluate(eval, cache, &mut offspring_buf)?;
             }
             if let Some(t) = t_cx {
@@ -2657,6 +2673,7 @@ where
 
             // Apply repair operator to offspring if configured
             if let Some(ref repair_op) = self.repair_operator {
+                let _g = self.rng_streams().stage(i, Stage::Repair);
                 for c in offspring_buf.iter_mut() {
                     repair_op(c)?;
                     c.calculate_fitness();
@@ -2860,13 +2877,16 @@ where
                         &mut self.population.chromosomes,
                         &mut unshared,
                     );
-                    extension_ops::factory(
-                        ext_config.method,
-                        &mut self.population.chromosomes,
-                        initial_population_size,
-                        self.configuration.limit_configuration.problem_solving,
-                        ext_config,
-                    )?;
+                    {
+                        let _g = self.rng_streams().stage(i, Stage::Extension);
+                        extension_ops::factory(
+                            ext_config.method,
+                            &mut self.population.chromosomes,
+                            initial_population_size,
+                            self.configuration.limit_configuration.problem_solving,
+                            ext_config,
+                        )?;
+                    }
                     self.notify(|obs| {
                         obs.on_extension_triggered(ExtensionEvent {
                             generation: i,
@@ -2876,6 +2896,9 @@ where
                         })
                     });
 
+                    // The regrowth, its lengths, initialisation and scoring, share one stage;
+                    // no observer is notified between them.
+                    let _g = self.rng_streams().stage(i, Stage::Regrowth);
                     // Individuals from here on are regrown and still unscored.
                     let kept = self.population.chromosomes.len();
 
@@ -2918,10 +2941,12 @@ where
                                 crate::chromosomes::ChromosomeLength::Fixed(n) => (n, n),
                             };
 
+                            let (items, _fork) = crate::rng::fork();
                             #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
                             let new_chromosomes: Vec<U> = (0..deficit)
                                 .into_par_iter()
-                                .map(|_| {
+                                .map(|k| {
+                                    let _item = items.enter(k);
                                     let len = if min_obs == max_obs {
                                         min_obs
                                     } else {
@@ -2942,7 +2967,8 @@ where
                                 .collect();
                             #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
                             let new_chromosomes: Vec<U> = (0..deficit)
-                                .map(|_| {
+                                .map(|k| {
+                                    let _item = items.enter(k);
                                     let len = if min_obs == max_obs {
                                         min_obs
                                     } else {
