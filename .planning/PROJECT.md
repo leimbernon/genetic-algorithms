@@ -123,6 +123,7 @@ Eliminated unnecessary heap allocations, reduced algorithmic complexity, and imp
 - ✓ `LocalSearchStats` on `GenerationStats` + `on_local_search` observer hook — v3.1.0 Phase 88 (#295)
 - ✓ `PermutationHillClimbing` and `SimulatedAnnealing` local search for `UniqueChromosome` (optional `MoveDelta` hook, build-time permutation guard) + TSP memetic example — v3.1.0 Phase 89 (#296, #153)
 - ✓ Per-run RNG context for `Ga`: seeded result independent of `with_threads`, no cross-run interference, `rng::set_seed`/`make_rng` kept as shim, re-pinned goldens documented in CHANGELOG/MIGRATION — v3.2.0 Phase 93 (#300, RNG-01/02/05/06)
+- ✓ Per-run RNG context for `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga`: seeded result independent of thread count, distinct island and migration streams, no cross-run interference — v3.2.0 Phase 94 (#300, RNG-03/04)
 
 ### Active
 
@@ -131,7 +132,6 @@ Eliminated unnecessary heap allocations, reduced algorithmic complexity, and imp
 - [ ] `IslandGa`, `Nsga2Ga` and island NSGA-II honour `max_duration_secs` per generation — #300
 - [ ] `run_with_callback` with `ControlFlow<()>` stop on `IslandGa`, `Nsga2Ga` and island NSGA-II — #300
 - [ ] `generations_evolved()` / `termination_cause()` accessors on those engines (reusing `TerminationCause`) — #300
-- [ ] Per-run RNG context in `IslandGa`, `Nsga2Ga`: thread-count-independent, no cross-run interference — #300 (`Ga` done in Phase 93; RNG-03/04 in Phase 94)
 - [ ] FeasibilityRules on offspring in both run loops, direction-aware `worst_feasible`, Adaptive penalty updates during the run — #297
 - [ ] MSRV raised to 1.95, CI job on the MSRV, CHANGELOG/README updated — #299
 
@@ -179,7 +179,7 @@ Eliminated unnecessary heap allocations, reduced algorithmic complexity, and imp
 | Decision | Rationale | Outcome |
 |----------|-----------|---------|
 | Permutation local search ships with an optional `MoveDelta` hook, always followed by one full re-evaluation; SA default `target_acceptance` 0.3 | Delta hooks make TSP-scale local search affordable; final full eval keeps a wrong hook from corrupting fitness; 0.3 won a 5-seed sweep | ✓ Phase 89 (default may need a larger sweep) |
-| v3.2.0: per-run RNG owned by the engine, shared by Ga/IslandGa/Nsga2Ga; `rng::set_seed` stays as shim | Global SEED/COUNTER makes seeded runs depend on rayon scheduling and on other runs in the process | ✓ Phase 93 for `Ga` (thread-local stream context keyed by stage/generation/index, stable survivor sorts, AOS in couple order); Island/NSGA-II pending Phase 94 |
+| v3.2.0: per-run RNG owned by the engine, shared by Ga/IslandGa/Nsga2Ga; `rng::set_seed` stays as shim | Global SEED/COUNTER makes seeded runs depend on rayon scheduling and on other runs in the process | ✓ Phase 93 for `Ga` (thread-local stream context keyed by stage/generation/index, stable survivor sorts, AOS in couple order); ✓ Phase 94 for Island/NSGA-II |
 | v3.2.0: run outcome exposed via `generations_evolved()` / `termination_cause()` accessors, not new return types | Keeps `run()` signatures unchanged (no breaking change) | — Pending |
 | fitness_std_dev as diversity metric | Simple, allocation-free, one pass over fitness values | ✓ Good — wired cleanly into extension and dynamic mutation |
 | Stats computed once per generation, then passed to subsystems | Eliminates duplicate computation; diversity is authoritative | ✓ Good — removed compute_cardinality call from ga.rs |

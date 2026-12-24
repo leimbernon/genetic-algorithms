@@ -2,14 +2,14 @@
 gsd_state_version: "1.0"
 milestone: v3.2.0
 milestone_name: Run Control, Reproducibility & Constraint Fixes
-current_phase: 94
-current_phase_name: Per-Run RNG for Island and NSGA-II Engines
+current_phase: 90
+current_phase_name: MSRV Raise to 1.95
 status: verifying
-stopped_at: Completed 94-04-PLAN.md
-last_updated: "2026-12-24T11:21:45.232Z"
+stopped_at: Phase 94 complete, ready to verify Phase 90
+last_updated: "2026-12-24T11:58:45.493Z"
 last_activity: 2026-12-24
-last_activity_desc: Phase 94 execution started
-state_head: 1f7bc879cd9f5599906e967a2a04f3c096f6725d
+last_activity_desc: Phase 94 complete, transitioned to Phase 90
+state_head: 43b5e00b8309f5e7da6f18cfdbca4311acbd0350
 progress:
   total_phases: 5
   completed_phases: 2
@@ -29,10 +29,10 @@ See: .planning/PROJECT.md (updated 2026-12-24)
 
 ## Current Position
 
-Phase: 94 (Per-Run RNG for Island and NSGA-II Engines) — EXECUTING
-Plan: 4 of 4
+Phase: 90 — MSRV Raise to 1.95
+Plan: 3
 Status: Phase complete — ready for verification
-Last activity: 2026-12-24 — Phase 94 execution started
+Last activity: 2026-12-24 — Phase 94 complete, transitioned to Phase 90
 
 Progress: [████░░░░░░] 40%
 Also planned: Phase 91 (Constraint Handling After Generation 0) — 3 plans
@@ -117,7 +117,7 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 ## Session Continuity
 
 Last session: 2026-12-24T11:21:45.101Z
-Stopped at: Completed 94-04-PLAN.md
+Stopped at: Phase 94 complete, ready to verify Phase 90
 Resume file: None
 
 Next: `/gsd-verify-work 90`
