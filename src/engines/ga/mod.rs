@@ -1323,9 +1323,9 @@ where
     ///
     /// Each call receives its own RNG stream, keyed by `rng_seed`, the absolute
     /// generation and the offspring index, so the local search step gives the
-    /// same result for any thread count. A whole run is reproducible only on one
-    /// thread: crossover and mutation draw from an RNG whose order depends on
-    /// thread scheduling.
+    /// same result for any thread count. A seeded `Ga` run as a whole is also
+    /// thread-count independent. Draws made from rayon work that the operator
+    /// starts itself are not covered; use `ctx.rng`.
     ///
     /// A missing fitness function makes the run fail with
     /// [`GaError::ConfigurationError`]. An error returned by the operator stops
