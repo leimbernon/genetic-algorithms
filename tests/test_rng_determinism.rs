@@ -1,4 +1,5 @@
 //! Thread-count independence of seeded `Ga` runs (Phase 93, RNG-01 and RNG-02).
+//! The binary also covers seeded `IslandGa` runs (Phase 94, RNG-03).
 //!
 //! A seeded run must give the same final population and best chromosome, bit for
 //! bit, on a rayon pool of any size. Every test builds and runs the engine inside a
@@ -38,6 +39,9 @@ use std::sync::Arc;
 // The multi-case fixture of the engine tests, for the lexicase loop.
 #[allow(dead_code)]
 mod structures;
+// The fixtures of the island engines, shared with the isolation binary.
+#[allow(dead_code)]
+mod rng_engines;
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -758,4 +762,28 @@ fn erx_run(seed: u64) -> u64 {
 #[test]
 fn erx_thread_count_independent() {
     assert_same_on_pools("EdgeRecombination", || erx_run(42));
+}
+
+// ─── IslandGa (Plan 94-01) ────────────────────────────────────────────────────
+
+use genetic_algorithms::island::configuration::MigrationPolicy;
+use genetic_algorithms::island::topology::MigrationTopology;
+use rng_engines::{island_engine, island_ga_config, island_setup, run_island};
+
+/// The tracer run: Ring, BestReplaceWorst, one shared configuration.
+fn island_tracer_run(seed: u64) -> u64 {
+    run_island(island_engine(
+        island_setup(MigrationPolicy::BestReplaceWorst, MigrationTopology::Ring),
+        vec![island_ga_config(Some(seed))],
+    ))
+}
+
+#[test]
+fn island_thread_count_independent() {
+    assert_same_on_pools("IslandGa", || island_tracer_run(42));
+    assert_ne!(
+        on_pool(4, || island_tracer_run(42)),
+        on_pool(4, || island_tracer_run(43)),
+        "seed 43 must give a different result than seed 42"
+    );
 }
