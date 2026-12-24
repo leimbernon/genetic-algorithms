@@ -3,19 +3,19 @@
 //! This module has three layers. Which one a call uses depends on where it is made.
 //!
 //! 1. **The legacy global seed and counter.** [`set_seed`] stores a seed in a
-//!    process-global atomic and resets a process-global counter. Outside a seeded
-//!    [`Ga`](crate::ga::Ga) run, every [`make_rng`] call takes the next value of that
+//!    process-global atomic and resets a process-global counter. Outside a seeded run
+//!    of the engines named below, every [`make_rng`] call takes the next value of that
 //!    counter, so the result depends on the order of the calls. Two single-threaded
 //!    runs with the same seed give the same result; runs on several threads do not,
 //!    because the counter is consumed in scheduling order. This layer is the only one
 //!    a direct caller sees, and it behaves as it did in 3.1.
-//! 2. **Per-run streams.** Inside a `Ga` run with a seed, [`make_rng`] draws from a
-//!    stream keyed by what the work is: the seed, the engine, the generation, the
-//!    stage and the index of the work item (the couple, the contestant or the
-//!    individual). The key does not depend on thread scheduling, so a seeded run gives
-//!    the same result on any number of threads. `Ga` still calls [`set_seed`] with its
-//!    seed when a run starts, so code that runs outside a work item keeps the legacy
-//!    behaviour.
+//! 2. **Per-run streams.** Inside a seeded run of `Ga`, `IslandGa`, `Nsga2Ga` or
+//!    `IslandNsga2Ga`, [`make_rng`] draws from a stream keyed by what the work is: the
+//!    seed, the engine, the generation, the stage and the index of the work item (the
+//!    couple, the contestant, the individual or the island). The key does not depend on
+//!    thread scheduling, so a seeded run gives the same result on any number of
+//!    threads. Each of these engines still calls [`set_seed`] with its seed when a run
+//!    starts, so code that runs outside a work item keeps the legacy behaviour.
 //! 3. **[`make_rng_stream`].** A stateless stream for one `(seed, generation, index)`
 //!    triple. It reads and writes neither the global seed nor the counter.
 //!
@@ -28,8 +28,9 @@
 //! # Reproducibility
 //!
 //! With a seed, the same result on any thread count needs the engine to key every
-//! draw by what the work is. `Ga` does that for its own draws. With no seed, every
-//! [`make_rng`] call draws from operating-system entropy.
+//! draw by what the work is. `Ga`, `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` do that
+//! for their own draws. With no seed, every [`make_rng`] call of these engines draws
+//! from operating-system entropy.
 //!
 //! `SmallRng` is a different algorithm on 32-bit targets, so `wasm32` and a 64-bit
 //! host give different numbers for the same seed.
@@ -193,6 +194,8 @@ pub(crate) enum EngineTag {
     IslandGa = 0x8000_0000_0000_4947,
     /// The NSGA-II engine, `Nsga2Ga`.
     Nsga2Ga = 0x8000_0000_0000_4e32,
+    /// The island model NSGA-II engine, `IslandNsga2Ga`.
+    IslandNsga2Ga = 0x8000_0000_0049_4e32,
 }
 
 /// Identifies a stage of a generation. The values are part of the seeded output: the
@@ -200,8 +203,9 @@ pub(crate) enum EngineTag {
 #[repr(u64)]
 #[derive(Clone, Copy)]
 pub(crate) enum Stage {
-    /// Initial population (and its repair). In `IslandGa` it also covers the
-    /// evaluation of the initial population, with one item per island.
+    /// Initial population (and its repair). In `IslandGa` and the NSGA-II engines it
+    /// also covers the evaluation of the initial population; the island engines use
+    /// one item per island.
     Init = 1,
     /// Initial batch evaluation.
     InitBatch = 2,
@@ -209,8 +213,9 @@ pub(crate) enum Stage {
     InitScore = 3,
     /// Parent selection.
     Selection = 4,
-    /// Crossover, mutation and offspring evaluation. In `IslandGa` it covers one
-    /// island's whole generation, parent selection included, with one item per island.
+    /// Crossover, mutation and offspring evaluation. In `Nsga2Ga` parent selection is
+    /// included. In `IslandGa` and `IslandNsga2Ga` it covers one island's whole
+    /// generation, parent selection included, with one item per island.
     Offspring = 5,
     /// Surrogate prescreening of the offspring.
     Surrogate = 6,
@@ -304,9 +309,10 @@ pub fn set_seed(seed: Option<u64>) {
 
 /// Creates a new [`SmallRng`].
 ///
-/// Inside a seeded `Ga` run, the returned RNG is drawn from the stream of the
-/// current work item (a couple, a contestant, an individual, or the stage itself),
-/// so the result does not depend on the thread that runs the item.
+/// Inside a seeded run of `Ga`, `IslandGa`, `Nsga2Ga` or `IslandNsga2Ga`, the
+/// returned RNG is drawn from the stream of the current work item (a couple, a
+/// contestant, an individual, an island, or the stage itself), so the result does
+/// not depend on the thread that runs the item.
 ///
 /// Outside a run, and in code that runs between stages, it behaves as before.
 /// When a seed has been set via [`set_seed`], the returned RNG is seeded
@@ -589,8 +595,13 @@ mod tests {
 
     #[test]
     fn engine_tags_give_distinct_roots() {
-        let engines = [EngineTag::Ga, EngineTag::IslandGa, EngineTag::Nsga2Ga]
-            .map(|tag| RunStreams::new(Some(42), tag));
+        let engines = [
+            EngineTag::Ga,
+            EngineTag::IslandGa,
+            EngineTag::Nsga2Ga,
+            EngineTag::IslandNsga2Ga,
+        ]
+        .map(|tag| RunStreams::new(Some(42), tag));
         let first_draw = |streams: RunStreams| {
             let _g = streams.stage(0, Stage::Init);
             make_rng().random::<u64>()

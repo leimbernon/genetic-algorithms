@@ -55,6 +55,7 @@ use crate::nsga2::crowding_distance::assign_crowding_distance;
 use crate::nsga2::non_dominated_sort::{assign_ranks, non_dominated_sort};
 use crate::nsga2::pareto::{ParetoFront, ParetoIndividual};
 use crate::operations::mutation;
+use crate::rng::{EngineTag, RunStreams, Stage};
 use crate::run_control::{CallbackCadence, RunClock};
 use crate::traits::{InitializationFn, LinearChromosome, MutationOperator, VectorFitness};
 use rand::Rng;
@@ -227,6 +228,11 @@ where
         Ok(())
     }
 
+    /// The per-run random streams of this engine (none without a seed).
+    fn rng_streams(&self) -> RunStreams {
+        RunStreams::new(self.ga_config.rng_seed, EngineTag::IslandNsga2Ga)
+    }
+
     /// Initializes all islands with random populations wrapped in `ParetoIndividual`.
     fn initialize_islands(&mut self) -> Result<(), GaError> {
         let init_fn = self.initialization_fn.as_ref().ok_or_else(|| {
@@ -252,7 +258,10 @@ where
 
         self.islands = Vec::with_capacity(num_islands);
 
+        // One stream per island, keyed by its index.
+        let (items, _fork) = crate::rng::fork();
         for island_idx in 0..num_islands {
+            let _item = items.enter(island_idx);
             // Create raw chromosomes (no scalar fitness fn for NSGA-II)
             let chromosomes: Vec<U> = crate::traits::initialize_chromosomes(
                 pop_size,
@@ -263,11 +272,15 @@ where
                 0,
             );
 
-            // Wrap in ParetoIndividual and evaluate objectives via VectorFitness
+            // Wrap in ParetoIndividual and evaluate objectives via VectorFitness,
+            // with one stream per individual of this island.
+            let (items, _fork) = crate::rng::fork();
             #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
             let population: Vec<ParetoIndividual<U>> = chromosomes
                 .into_par_iter()
-                .map(|mut chrom| {
+                .enumerate()
+                .map(|(i, mut chrom)| {
+                    let _item = items.enter(i);
                     chrom.calculate_fitness();
                     let objectives = chrom.fitness_values().to_vec();
                     ParetoIndividual::new(chrom, objectives)
@@ -276,7 +289,9 @@ where
             #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
             let population: Vec<ParetoIndividual<U>> = chromosomes
                 .into_iter()
-                .map(|mut chrom| {
+                .enumerate()
+                .map(|(i, mut chrom)| {
+                    let _item = items.enter(i);
                     chrom.calculate_fitness();
                     let objectives = chrom.fitness_values().to_vec();
                     ParetoIndividual::new(chrom, objectives)
@@ -395,7 +410,16 @@ where
         F: Fn(&usize, &[ParetoIndividual<U>]) -> ControlFlow<()>,
     {
         self.validate()?;
-        self.initialize_islands()?;
+
+        // Apply RNG seed if configured, before the islands are built
+        crate::rng::set_seed(self.ga_config.rng_seed);
+        // Run barrier: callbacks draw from the legacy global seed.
+        let _run = crate::rng::suspend();
+
+        {
+            let _stage = self.rng_streams().stage(0, Stage::Init);
+            self.initialize_islands()?;
+        }
 
         // Runtime objective-count guard
         if let Some(island) = self.islands.first() {
@@ -409,9 +433,6 @@ where
                 }
             }
         }
-
-        // Apply RNG seed if configured
-        crate::rng::set_seed(self.ga_config.rng_seed);
 
         let max_gens = self.nsga2_config.max_generations;
         let pop_size = self.nsga2_config.population_size;
@@ -446,7 +467,7 @@ where
 
         for gen in 0..max_gens {
             // Evolve each island one NSGA-II generation
-            self.evolve_islands_one_generation(pop_size)?;
+            self.evolve_islands_one_generation(gen, pop_size)?;
             generations = gen + 1;
 
             // Periodic callback: the global front is built only when a call is due
@@ -498,7 +519,11 @@ where
     /// 2. Combine parent + offspring.
     /// 3. Non-dominated sort + crowding distance on combined.
     /// 4. Environmental selection: sort by (rank asc, crowding desc), truncate to `pop_size`.
-    fn evolve_islands_one_generation(&mut self, pop_size: usize) -> Result<(), GaError> {
+    fn evolve_islands_one_generation(
+        &mut self,
+        gen: usize,
+        pop_size: usize,
+    ) -> Result<(), GaError> {
         use crate::operations::crossover;
 
         let crossover_config = self.ga_config.crossover_configuration;
@@ -506,134 +531,153 @@ where
         let crossover_prob = crossover_config.probability_max.unwrap_or(1.0);
         let mut_prob = mutation_config.probability_max.unwrap_or(0.1);
 
+        // One stream per island and generation. Each item guard ends before the
+        // non-dominated sort, which may start rayon work that does not fork.
+        let _stage = self.rng_streams().stage(gen, Stage::Offspring);
+        let (items, _fork) = crate::rng::fork();
+
         #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
-        self.islands.par_iter_mut().try_for_each(|island| {
-            let mut rng = crate::rng::make_rng();
-            let mut offspring: Vec<ParetoIndividual<U>> = Vec::with_capacity(pop_size);
+        self.islands
+            .par_iter_mut()
+            .enumerate()
+            .try_for_each(|(idx, island)| {
+                let offspring = {
+                    let _item = items.enter(idx);
+                    let mut rng = crate::rng::make_rng();
+                    let mut offspring: Vec<ParetoIndividual<U>> = Vec::with_capacity(pop_size);
 
-            while offspring.len() < pop_size {
-                // Binary tournament selection
-                let parent_a = binary_tournament(island, &mut rng);
-                let parent_b = binary_tournament(island, &mut rng);
+                    while offspring.len() < pop_size {
+                        // Binary tournament selection
+                        let parent_a = binary_tournament(island, &mut rng);
+                        let parent_b = binary_tournament(island, &mut rng);
 
-                let p: f64 = rng.random();
-                let mut children = if p <= crossover_prob {
-                    crossover::factory(
-                        &island[parent_a].chromosome,
-                        &island[parent_b].chromosome,
-                        crossover_config,
-                    )?
-                } else {
-                    vec![
-                        island[parent_a].chromosome.clone(),
-                        island[parent_b].chromosome.clone(),
-                    ]
+                        let p: f64 = rng.random();
+                        let mut children = if p <= crossover_prob {
+                            crossover::factory(
+                                &island[parent_a].chromosome,
+                                &island[parent_b].chromosome,
+                                crossover_config,
+                            )?
+                        } else {
+                            vec![
+                                island[parent_a].chromosome.clone(),
+                                island[parent_b].chromosome.clone(),
+                            ]
+                        };
+
+                        // Mutation
+                        for child in children.iter_mut() {
+                            let mp: f64 = rng.random();
+                            if mp <= mut_prob {
+                                mutation_config
+                                    .method
+                                    .mutate(child, &mutation_config.method)?;
+                            }
+                        }
+
+                        // Evaluate objectives via VectorFitness and wrap in ParetoIndividual
+                        for mut child in children {
+                            child.calculate_fitness();
+                            let objectives = child.fitness_values().to_vec();
+                            offspring.push(ParetoIndividual::new(child, objectives));
+                            if offspring.len() >= pop_size {
+                                break;
+                            }
+                        }
+                    }
+                    offspring
                 };
 
-                // Mutation
-                for child in children.iter_mut() {
-                    let mp: f64 = rng.random();
-                    if mp <= mut_prob {
-                        mutation_config
-                            .method
-                            .mutate(child, &mutation_config.method)?;
-                    }
-                }
+                // Combine parent + offspring
+                island.extend(offspring);
 
-                // Evaluate objectives via VectorFitness and wrap in ParetoIndividual
-                for mut child in children {
-                    child.calculate_fitness();
-                    let objectives = child.fitness_values().to_vec();
-                    offspring.push(ParetoIndividual::new(child, objectives));
-                    if offspring.len() >= pop_size {
-                        break;
-                    }
-                }
-            }
+                // Non-dominated sort + crowding on combined
+                Self::rank_and_crowd(island);
 
-            // Combine parent + offspring
-            island.extend(offspring);
+                // Environmental selection: sort by (rank asc, crowding desc), truncate
+                island.sort_by(|a, b| {
+                    a.rank.cmp(&b.rank).then_with(|| {
+                        b.crowding_distance
+                            .partial_cmp(&a.crowding_distance)
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    })
+                });
 
-            // Non-dominated sort + crowding on combined
-            Self::rank_and_crowd(island);
+                island.truncate(pop_size);
 
-            // Environmental selection: sort by (rank asc, crowding desc), truncate
-            island.sort_by(|a, b| {
-                a.rank.cmp(&b.rank).then_with(|| {
-                    b.crowding_distance
-                        .partial_cmp(&a.crowding_distance)
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                })
-            });
-
-            island.truncate(pop_size);
-
-            Ok(())
-        })?;
+                Ok(())
+            })?;
         #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
-        self.islands.iter_mut().try_for_each(|island| {
-            let mut rng = crate::rng::make_rng();
-            let mut offspring: Vec<ParetoIndividual<U>> = Vec::with_capacity(pop_size);
+        self.islands
+            .iter_mut()
+            .enumerate()
+            .try_for_each(|(idx, island)| {
+                let offspring = {
+                    let _item = items.enter(idx);
+                    let mut rng = crate::rng::make_rng();
+                    let mut offspring: Vec<ParetoIndividual<U>> = Vec::with_capacity(pop_size);
 
-            while offspring.len() < pop_size {
-                // Binary tournament selection
-                let parent_a = binary_tournament(island, &mut rng);
-                let parent_b = binary_tournament(island, &mut rng);
+                    while offspring.len() < pop_size {
+                        // Binary tournament selection
+                        let parent_a = binary_tournament(island, &mut rng);
+                        let parent_b = binary_tournament(island, &mut rng);
 
-                let p: f64 = rng.random();
-                let mut children = if p <= crossover_prob {
-                    crossover::factory(
-                        &island[parent_a].chromosome,
-                        &island[parent_b].chromosome,
-                        crossover_config,
-                    )?
-                } else {
-                    vec![
-                        island[parent_a].chromosome.clone(),
-                        island[parent_b].chromosome.clone(),
-                    ]
+                        let p: f64 = rng.random();
+                        let mut children = if p <= crossover_prob {
+                            crossover::factory(
+                                &island[parent_a].chromosome,
+                                &island[parent_b].chromosome,
+                                crossover_config,
+                            )?
+                        } else {
+                            vec![
+                                island[parent_a].chromosome.clone(),
+                                island[parent_b].chromosome.clone(),
+                            ]
+                        };
+
+                        // Mutation
+                        for child in children.iter_mut() {
+                            let mp: f64 = rng.random();
+                            if mp <= mut_prob {
+                                mutation_config
+                                    .method
+                                    .mutate(child, &mutation_config.method)?;
+                            }
+                        }
+
+                        // Evaluate objectives via VectorFitness and wrap in ParetoIndividual
+                        for mut child in children {
+                            child.calculate_fitness();
+                            let objectives = child.fitness_values().to_vec();
+                            offspring.push(ParetoIndividual::new(child, objectives));
+                            if offspring.len() >= pop_size {
+                                break;
+                            }
+                        }
+                    }
+                    offspring
                 };
 
-                // Mutation
-                for child in children.iter_mut() {
-                    let mp: f64 = rng.random();
-                    if mp <= mut_prob {
-                        mutation_config
-                            .method
-                            .mutate(child, &mutation_config.method)?;
-                    }
-                }
+                // Combine parent + offspring
+                island.extend(offspring);
 
-                // Evaluate objectives via VectorFitness and wrap in ParetoIndividual
-                for mut child in children {
-                    child.calculate_fitness();
-                    let objectives = child.fitness_values().to_vec();
-                    offspring.push(ParetoIndividual::new(child, objectives));
-                    if offspring.len() >= pop_size {
-                        break;
-                    }
-                }
-            }
+                // Non-dominated sort + crowding on combined
+                Self::rank_and_crowd(island);
 
-            // Combine parent + offspring
-            island.extend(offspring);
+                // Environmental selection: sort by (rank asc, crowding desc), truncate
+                island.sort_by(|a, b| {
+                    a.rank.cmp(&b.rank).then_with(|| {
+                        b.crowding_distance
+                            .partial_cmp(&a.crowding_distance)
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    })
+                });
 
-            // Non-dominated sort + crowding on combined
-            Self::rank_and_crowd(island);
+                island.truncate(pop_size);
 
-            // Environmental selection: sort by (rank asc, crowding desc), truncate
-            island.sort_by(|a, b| {
-                a.rank.cmp(&b.rank).then_with(|| {
-                    b.crowding_distance
-                        .partial_cmp(&a.crowding_distance)
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                })
-            });
-
-            island.truncate(pop_size);
-
-            Ok(())
-        })?;
+                Ok(())
+            })?;
         Ok(())
     }
 
