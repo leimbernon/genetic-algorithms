@@ -17,9 +17,10 @@
 //! Only `PIN_ISLAND_NSGA2` was re-pinned in Phase 94. `PIN_ISLAND_GA` and `PIN_NSGA2`
 //! did not move, because their pin problems end at the optimum: the `IslandGa` best is
 //! all ones, and the `Nsga2Ga` front is 12 copies of the all-zeros individual. Those two
-//! values therefore do not detect a change in the random draws. They still catch a run
-//! that stops reaching the optimum. The thread-count guarantee itself is tested in
-//! `tests/test_rng_determinism.rs`.
+//! move only when a change also stops a run from converging. `PIN_ISLAND_GA_NOISY` and
+//! `PIN_NSGA2_NOISY` cover the draws: their fitness adds a random draw, so the result
+//! changes whenever the streams do. They are pinned on 64-bit targets only, where
+//! `SmallRng` is the same generator.
 //!
 //! # Why a dedicated test binary
 //!
@@ -49,15 +50,24 @@ use genetic_algorithms::traits::{
     SelectionConfig, StoppingConfig, VectorFitness,
 };
 
+// The noisy NSGA-II fixture of the determinism binary.
+#[cfg(target_pointer_width = "64")]
+#[allow(dead_code)]
+mod rng_engines;
+
 const SEED: u64 = 42;
 
 /// Seeded `run()` fingerprints. The sequential build (`--no-default-features`) gives the
 /// same values. `PIN_ISLAND_GA` and `PIN_NSGA2` date from c886516;
 /// `PIN_ISLAND_NSGA2` was re-pinned in Phase 94. See the module comment for what each
-/// value can detect.
+/// value can detect. The `_NOISY` values date from the Phase 94 gap closure.
 const PIN_ISLAND_GA: u64 = 0xaad0513c9bbea7d5;
 const PIN_NSGA2: u64 = 0x40afc6ef52734a25;
 const PIN_ISLAND_NSGA2: u64 = 0xd3f7ec18a0f85725;
+#[cfg(target_pointer_width = "64")]
+const PIN_ISLAND_GA_NOISY: u64 = 0xcecf62896973d8e2;
+#[cfg(target_pointer_width = "64")]
+const PIN_NSGA2_NOISY: u64 = 0x8276af788e2e4d9c;
 const ISLAND_GENERATIONS: usize = 12;
 
 /// Two-objective binary chromosome: the ones in the first half and the ones in the
@@ -259,6 +269,20 @@ fn mo_config() -> Nsga2Configuration {
 fn run_island() -> u64 {
     genetic_algorithms::rng::set_seed(Some(SEED));
     let best = island_engine().run().expect("IslandGa run");
+    island_fingerprint(&best)
+}
+
+/// `IslandGa` with a draw in the fitness, so the result depends on the streams.
+#[cfg(target_pointer_width = "64")]
+fn run_island_noisy() -> u64 {
+    use rand::Rng;
+    let best = island_engine()
+        .with_fitness_fn(|dna: &[BinaryGene]| {
+            let ones = dna.iter().filter(|g| g.value).count() as f64;
+            ones + 1e-3 * genetic_algorithms::rng::make_rng().random::<f64>()
+        })
+        .run()
+        .expect("IslandGa run");
     island_fingerprint(&best)
 }
 
@@ -470,5 +494,18 @@ fn seeded_output_is_unchanged_by_run_control() {
         );
         assert_eq!(cause, TerminationCause::GenerationLimitReached);
         assert_eq!(generations, mo_config().max_generations);
+    }
+    #[cfg(target_pointer_width = "64")]
+    {
+        assert_eq!(
+            on_one_thread(run_island_noisy),
+            PIN_ISLAND_GA_NOISY,
+            "IslandGa::run changed its seeded draws"
+        );
+        assert_eq!(
+            on_one_thread(|| rng_engines::run_nsga2(rng_engines::nsga2_engine(12, Some(SEED)))),
+            PIN_NSGA2_NOISY,
+            "Nsga2Ga::run changed its seeded draws"
+        );
     }
 }
