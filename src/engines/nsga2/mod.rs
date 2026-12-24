@@ -264,6 +264,8 @@ where
     /// # Errors
     ///
     /// Returns `GaError` if validation fails (see [`validate`](Self::validate)).
+    /// This includes `GaError::ConfigurationError` when the crossover or the mutation
+    /// is not valid for the chromosome type.
     pub fn build(self) -> Result<Self, GaError> {
         self.validate()?;
         Ok(self)
@@ -274,6 +276,11 @@ where
     /// # Errors
     ///
     /// Returns `GaError::InvalidNsga2Configuration` if parameters are invalid.
+    ///
+    /// Returns `GaError::ConfigurationError` if the crossover or the mutation is not
+    /// valid for the chromosome type, as decided by
+    /// [`LinearChromosome::check_operators`].
+    /// This check runs last, so the older errors keep their precedence.
     pub fn validate(&self) -> Result<(), GaError> {
         if self.nsga2_config.num_objectives == 0 {
             return Err(GaError::InvalidNsga2Configuration(
@@ -323,7 +330,9 @@ where
     ///
     /// # Errors
     ///
-    /// Returns `GaError` on validation or operator failure.
+    /// Returns `GaError` on validation or operator failure. Validation includes
+    /// `GaError::ConfigurationError` when the crossover or the mutation is not valid
+    /// for the chromosome type.
     pub fn run(&mut self) -> Result<ParetoFront<U>, GaError> {
         self.run_with_callback(
             None::<fn(&usize, &[ParetoIndividual<U>]) -> ControlFlow<()>>,
@@ -357,7 +366,9 @@ where
     /// # Errors
     ///
     /// Returns `GaError` on validation or operator failure. The observer's
-    /// `on_nsga2_run_terminated` hook is not called then.
+    /// `on_nsga2_run_terminated` hook is not called then. Validation includes
+    /// `GaError::ConfigurationError` when the crossover or the mutation is not valid
+    /// for the chromosome type.
     pub fn run_with_callback<F>(
         &mut self,
         callback: Option<F>,

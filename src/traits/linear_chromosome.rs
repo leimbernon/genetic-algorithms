@@ -28,6 +28,10 @@ use std::borrow::Cow;
 /// - `new_gene()` — factory method for default gene construction.
 /// - **Default `set_gene()`** — in-place single-gene replacement with bounds checking.
 /// - **Default `reset()`** — sets fitness to `NaN`, age to `0`, dna to empty.
+/// - **Default `group_ranges()`** — no permutation groups.
+/// - **Default `check_operators()`** — accepts every crossover and mutation;
+///   permutation types override it so that `IslandGa`, `Nsga2Ga` and
+///   `IslandNsga2Ga` reject operators that would corrupt their DNA.
 ///
 /// # Supertrait relationship
 ///
@@ -127,9 +131,54 @@ pub trait LinearChromosome: ChromosomeT {
 
     /// Checks that the configured crossover and mutation suit this chromosome type.
     ///
-    /// The default accepts everything. `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga`
-    /// call it from `validate()`, so `build()`, `validate()` and `run()` return the
-    /// same error. Plan 95-02 completes this documentation.
+    /// # When it runs
+    ///
+    /// [`IslandGa`](crate::island::IslandGa), [`Nsga2Ga`](crate::nsga2::Nsga2Ga) and
+    /// [`IslandNsga2Ga`](crate::island::nsga2::IslandNsga2Ga) call it from `validate()`.
+    /// `build()` and `run()` call `validate()` too, so all three return the same
+    /// error, also when `build()` is skipped. `IslandGa` calls it once per entry of
+    /// `ga_configs`, including entries beyond `num_islands`, and appends
+    /// ` (config index N)` to the message.
+    ///
+    /// # Default and overrides
+    ///
+    /// The default accepts everything and returns `Ok(())`. The built-in
+    /// permutation chromosomes, [`UniqueChromosome`](crate::chromosomes::UniqueChromosome)
+    /// and [`MultiUniqueChromosome`](crate::chromosomes::MultiUniqueChromosome),
+    /// override it with a call to
+    /// [`operator_compat_check`](crate::validators::generic_validator::operator_compat_check),
+    /// so these engines give the error that `Ga::build()` gives.
+    ///
+    /// An override should return [`GaError::ConfigurationError`] when the crossover or
+    /// the mutation is not valid for the type.
+    ///
+    /// # Limit for custom types
+    ///
+    /// `Ga::build()` reads [`OperatorCompat`](crate::traits::OperatorCompat) directly.
+    /// A type that implements only `OperatorCompat` is therefore checked by `Ga`, but
+    /// not by `IslandGa`, `Nsga2Ga` or `IslandNsga2Ga`, until it also overrides this
+    /// method. The engines do not require an `OperatorCompat` bound, so a custom type
+    /// without that impl keeps compiling.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// // no_run: API illustration, `MyPermutation` is a user-defined type.
+    /// use genetic_algorithms::configuration::GaConfiguration;
+    /// use genetic_algorithms::error::GaError;
+    /// use genetic_algorithms::traits::{ChromosomeT, LinearChromosome, OperatorCompat};
+    /// use genetic_algorithms::validators::generic_validator::operator_compat_check;
+    ///
+    /// // impl OperatorCompat for MyPermutation { /* valid_crossovers, valid_mutations */ }
+    /// //
+    /// // impl LinearChromosome for MyPermutation {
+    /// //     /* dna, dna_mut, set_dna, set_fitness_fn */
+    /// //
+    /// //     fn check_operators(configuration: &GaConfiguration) -> Result<(), GaError> {
+    /// //         operator_compat_check::<Self>(configuration)
+    /// //     }
+    /// // }
+    /// ```
     fn check_operators(_configuration: &GaConfiguration) -> Result<(), GaError> {
         Ok(())
     }

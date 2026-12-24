@@ -324,6 +324,8 @@ where
     /// # Errors
     ///
     /// Returns `GaError` if validation fails (see [`validate`](Self::validate)).
+    /// This includes `GaError::ConfigurationError` when the crossover or the mutation
+    /// of any `ga_configs` entry is not valid for the chromosome type.
     pub fn build(self) -> Result<Self, GaError> {
         self.validate()?;
         Ok(self)
@@ -338,6 +340,12 @@ where
     /// # Errors
     ///
     /// Returns `GaError::InvalidIslandConfiguration` if parameters are invalid.
+    ///
+    /// Returns `GaError::ConfigurationError` if the crossover or the mutation is not
+    /// valid for the chromosome type, as decided by
+    /// [`LinearChromosome::check_operators`].
+    /// Every entry of `ga_configs` is checked, also those beyond `num_islands`, and the
+    /// message names the config index, for example `(config index 1)`.
     pub fn validate(&self) -> Result<(), GaError> {
         if self.island_config.num_islands == 0 {
             return Err(GaError::InvalidIslandConfiguration(
@@ -526,6 +534,9 @@ where
     /// # Errors
     ///
     /// Returns `GaError` if validation, initialization, or migration fails.
+    /// Validation includes `GaError::ConfigurationError` when the crossover or the
+    /// mutation of any `ga_configs` entry is not valid for the chromosome type; the
+    /// message names the config index.
     pub fn run(&mut self) -> Result<U, GaError> {
         self.run_with_callback(None::<fn(&usize, &U) -> ControlFlow<()>>, 0)
     }
@@ -599,6 +610,9 @@ where
     ///
     /// Returns `GaError` if validation, initialization, or migration fails. No run-end
     /// hook fires then, and the accessors keep the generations completed before the error.
+    /// Validation includes `GaError::ConfigurationError` when the crossover or the
+    /// mutation of any `ga_configs` entry is not valid for the chromosome type; the
+    /// message names the config index.
     pub fn run_with_callback<F>(
         &mut self,
         callback: Option<F>,

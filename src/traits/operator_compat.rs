@@ -32,6 +32,18 @@
 //! // }
 //! ```
 //!
+//! # Which engines read this trait
+//!
+//! `Ga::build()` reads `OperatorCompat` directly. `IslandGa`, `Nsga2Ga` and
+//! `IslandNsga2Ga` do not: they call
+//! [`LinearChromosome::check_operators`](crate::traits::LinearChromosome::check_operators),
+//! whose default accepts everything. `UniqueChromosome` and `MultiUniqueChromosome`
+//! override it, so these three engines check them. A custom type that implements only
+//! `OperatorCompat` is checked by `Ga`, but not by these three engines, until it also
+//! overrides `check_operators` with a call to
+//! [`operator_compat_check`](crate::validators::generic_validator::operator_compat_check)
+//! for `Self`. The other multi-objective engines do not check operators at all.
+//!
 //! # Design note — no blanket impl
 //!
 //! This trait intentionally has NO blanket implementation over all `LinearChromosome`
@@ -51,6 +63,20 @@ use crate::operations::{Crossover, Mutation};
 ///
 /// Both methods default to `None` (no restriction). Override them to restrict
 /// the valid operator set to a `Some(&'static [...])`  slice.
+///
+/// # Limit for the Island and NSGA-II engines
+///
+/// Only `Ga::build()` reads this trait. `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga`
+/// call [`LinearChromosome::check_operators`](crate::traits::LinearChromosome::check_operators)
+/// instead, so a type that implements only `OperatorCompat` is not checked by them
+/// until it also overrides that method:
+///
+/// ```text
+/// // inside `impl LinearChromosome for MyPermutation`
+/// fn check_operators(configuration: &GaConfiguration) -> Result<(), GaError> {
+///     operator_compat_check::<Self>(configuration)
+/// }
+/// ```
 ///
 /// # Examples
 ///
