@@ -17,7 +17,8 @@ Users can solve complex optimization problems with composable, performant geneti
 - Per-run RNG context in `Ga`, `IslandGa` and `Nsga2Ga`: same seed → same result for any `with_threads`, no cross-run interference; `rng::set_seed` kept as shim (#300)
 - FeasibilityRules applied to offspring in both run loops, direction-aware `worst_feasible`, Adaptive penalty actually adapts (#297)
 - MSRV 1.81 → 1.95 with a CI job pinned to the MSRV (#299)
-- Pre-release fixes: green CI gates (#303, #304), per-run RNG review findings (#305), one `Ga` run loop (#307), audit defects (#306)
+- Pre-release fixes: operator compatibility checks in the island and NSGA-II engines (#308), green CI gates (#303, #304), per-run RNG review findings (#305), one `Ga` run loop (#307), audit defects (#306)
+- Additions for the island and NSGA-II engines: objective closures (#309), stagnation and convergence stopping for `IslandGa` (#310), `with_seeds` (#311), and a real fitness evaluation count, also for `Ga` (#312)
 
 ## Last Milestone: v3.1.0 — Shipped 2026-12-15
 
@@ -139,6 +140,11 @@ Eliminated unnecessary heap allocations, reduced algorithmic complexity, and imp
 - [ ] Open Phase 94 review findings closed (per-run RNG) — #305
 - [ ] Standard and lexicase run loops share one inner loop — #307
 - [ ] Known defects from the v3.2.0 pre-release audit fixed — #306
+- [ ] `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` reject incompatible operators at `build()` — #308
+- [ ] Objective closures on `Nsga2Ga` and `IslandNsga2Ga` — #309
+- [ ] `IslandGa` honours the stagnation limit and the convergence threshold — #310
+- [ ] `with_seeds` on `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` — #311
+- [ ] Cumulative number of fitness evaluations for `Ga`, `IslandGa` and the NSGA-II engines — #312
 
 ### Future
 

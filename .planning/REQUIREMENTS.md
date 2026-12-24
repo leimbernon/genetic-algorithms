@@ -2,7 +2,7 @@
 
 **Defined:** 2026-12-20
 **Core Value:** Users can solve complex optimization problems with composable, performant genetic algorithms — without fighting the library
-**GitHub milestone:** https://github.com/leimbernon/genetic-algorithms/milestone/14 (#297, #299, #300, #303-#307)
+**GitHub milestone:** https://github.com/leimbernon/genetic-algorithms/milestone/14 (#297, #299, #300, #303-#312)
 
 Minor release — additive APIs only. `run()` signatures unchanged. Every item compiles for `wasm32-unknown-unknown` (time checks gated).
 
@@ -40,11 +40,18 @@ Minor release — additive APIs only. `run()` signatures unchanged. Every item c
 - [x] **MSRV-02**: A CI workflow runs `cargo check` and `cargo test` on toolchain 1.95
 - [x] **MSRV-03**: New compiler/clippy warnings on stable fixed; the MSRV change is stated clearly in CHANGELOG and README
 
+### Operator compatibility (#308)
+
+- [ ] **OPC-01**: `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` reject crossover and mutation that are invalid for the chromosome at `build()`, as `Ga` does
+- [ ] **OPC-02**: One test per engine with a permutation chromosome
+- [ ] **OPC-03**: The behaviour change is recorded in CHANGELOG and MIGRATION
+
 ### CI gates (#303, #304)
 
 - [ ] **GATE-01**: The cause of the `test_suite_s` and `dep_count` differences reported by `build-perf-gate` is confirmed and recorded
 - [ ] **GATE-02**: `build-perf-gate` is green, by fixing the regression or by a baseline captured on the CI runner with the reason recorded
 - [ ] **GATE-03**: `cargo clippy --all-targets --no-default-features -- -D warnings` passes and CI runs it
+- [ ] **GATE-04**: `test_suite_s` is report-only in `build-perf-gate`: printed, never a failure
 
 ### Per-run RNG review findings (#305)
 
@@ -69,6 +76,31 @@ Each one is reproduced first with a failing test and fixed without breaking the 
 - [ ] **DEF-03**: Roulette selection gives couples when the total fitness is not positive
 - [ ] **DEF-04**: `SmsEmoaGa` works with more than 2 objectives
 - [ ] **DEF-05**: `learning_rate` and `c` of `AosStrategy` take effect
+
+### Multi-objective fitness as closures (#309)
+
+- [ ] **MOF-01**: `Nsga2Ga` has a builder that takes the objective closures and works with the built-in chromosomes
+- [ ] **MOF-02**: `IslandNsga2Ga` has the same builder
+
+### Stopping criteria for IslandGa (#310)
+
+- [ ] **STOP-01**: `IslandGa` honours the stagnation limit and reports `StagnationReached`, tested under minimisation and maximisation
+- [ ] **STOP-02**: `IslandGa` honours the convergence threshold and reports `ConvergenceReached`, tested under minimisation and maximisation
+- [ ] **STOP-03**: MIGRATION records the behaviour change for configurations that already set them
+
+### Warm start (#311)
+
+- [ ] **WARM-01**: `with_seeds` on `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga`, with the same semantics as `Ga`
+- [ ] **WARM-02**: Runs with an RNG seed and no `with_seeds` call are unchanged
+
+### Fitness evaluation count (#312)
+
+- [ ] **EVAL-01**: `Ga` and `IslandGa` report the cumulative number of fitness evaluations during and after a run, without breaking struct literals of `GenerationStats`
+- [ ] **EVAL-02**: `Nsga2Ga` and `IslandNsga2Ga` report it too
+
+### Release close-out
+
+- [ ] **REL-01**: Docs, CHANGELOG and MIGRATION are audited against everything shipped in v3.2.0, and the CHANGELOG date is the real release date
 
 ## Future Requirements
 
@@ -108,28 +140,42 @@ Each one is reproduced first with a failing test and fixed without breaking the 
 | RNG-06 | Phase 93 | Complete |
 | RNG-03 | Phase 94 | Complete |
 | RNG-04 | Phase 94 | Complete |
-| GATE-01 | Phase 95 | Pending |
-| GATE-02 | Phase 95 | Pending |
-| GATE-03 | Phase 95 | Pending |
-| REV-01 | Phase 96 | Pending |
-| REV-02 | Phase 96 | Pending |
-| REV-03 | Phase 96 | Pending |
-| REV-04 | Phase 96 | Pending |
-| REV-05 | Phase 96 | Pending |
-| LOOP-01 | Phase 97 | Pending |
+| OPC-01 | Phase 95 | Pending |
+| OPC-02 | Phase 95 | Pending |
+| OPC-03 | Phase 95 | Pending |
+| GATE-03 | Phase 96 | Pending |
+| GATE-04 | Phase 96 | Pending |
+| REV-01 | Phase 97 | Pending |
+| REV-02 | Phase 97 | Pending |
+| REV-03 | Phase 97 | Pending |
+| REV-04 | Phase 97 | Pending |
+| REV-05 | Phase 97 | Pending |
 | DEF-01 | Phase 98 | Pending |
 | DEF-02 | Phase 98 | Pending |
 | DEF-03 | Phase 98 | Pending |
 | DEF-04 | Phase 98 | Pending |
 | DEF-05 | Phase 98 | Pending |
+| MOF-01 | Phase 99 | Pending |
+| MOF-02 | Phase 99 | Pending |
+| STOP-01 | Phase 100 | Pending |
+| STOP-02 | Phase 100 | Pending |
+| STOP-03 | Phase 100 | Pending |
+| WARM-01 | Phase 101 | Pending |
+| WARM-02 | Phase 101 | Pending |
+| LOOP-01 | Phase 102 | Pending |
+| EVAL-01 | Phase 103 | Pending |
+| EVAL-02 | Phase 103 | Pending |
+| GATE-01 | Phase 104 | Pending |
+| GATE-02 | Phase 104 | Pending |
+| REL-01 | Phase 104 | Pending |
 
 **Coverage:**
-- v1 requirements: 34 total (RUN 7, RNG 6, REV 5, DEF 5, CON 4, MSRV 3, GATE 3, LOOP 1)
-- Mapped to phases: 34
+- v1 requirements: 48 total (RUN 7, RNG 6, REV 5, DEF 5, CON 4, MSRV 3, GATE 4, OPC 3, STOP 3, MOF 2, WARM 2, EVAL 2, LOOP 1, REL 1)
+- Mapped to phases: 48
 - Unmapped: 0 ✓
 
 Phase 93 owns the per-run RNG context and the compatibility shim (RNG-01, RNG-02, RNG-05, RNG-06); Phase 94 extends it to `IslandGa`, `Nsga2Ga` and island NSGA-II (RNG-03, RNG-04) and re-checks cross-run isolation on those engines. RNG-06's CHANGELOG/MIGRATION entry is written in Phase 93 and extended in Phase 94.
 
 ---
 *Requirements defined: 2026-12-20*
-*Last updated: 2026-12-24 (14 requirements added for Phases 95-98)*
+*Last updated: 2026-12-24 (28 requirements for Phases 95-104, 14 of them added with #308-#312 and the close-out)*

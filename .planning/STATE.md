@@ -3,19 +3,19 @@ gsd_state_version: "1.0"
 milestone: v3.2.0
 milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 95
-current_phase_name: "Green CI Gates: Build-Perf and No-Default Clippy"
+current_phase_name: "Operator Compatibility Checks for Island and NSGA-II"
 status: planning
-stopped_at: Phases 95-98 added to the roadmap, ready to plan Phase 95
-last_updated: "2026-12-24T11:58:45.493Z"
+stopped_at: Phases 95-104 set for issues #303-#312, ready to discuss Phase 95
+last_updated: "2026-12-24T16:30:29.234Z"
 last_activity: 2026-12-24
-last_activity_desc: Phase 90 verified on PR 302, Phases 95-98 added
-state_head: 43b5e00b8309f5e7da6f18cfdbca4311acbd0350
+last_activity_desc: v3.2.0 re-planned as Phases 95-104
+state_head: c165c543106f37b47061579895511d65ee5bec9d
 progress:
-  total_phases: 9
+  total_phases: 15
   completed_phases: 5
   total_plans: 19
   completed_plans: 19
-  percent: 56
+  percent: 33
 ---
 
 # Project State
@@ -25,16 +25,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-24)
 
 **Core value:** Users can solve complex optimization problems with composable, performant genetic algorithms — without fighting the library
-**Current focus:** Phase 95 — Green CI Gates: Build-Perf and No-Default Clippy
+**Current focus:** Phase 95 — Operator Compatibility Checks for Island and NSGA-II
 
 ## Current Position
 
-Phase: 95 — Green CI Gates: Build-Perf and No-Default Clippy
+Phase: 95 — Operator Compatibility Checks for Island and NSGA-II
 Plan: Not started
 Status: Ready to plan
-Last activity: 2026-12-24 — Phase 90 verified on PR #302, Phases 95-98 added
+Last activity: 2026-12-24 — v3.2.0 re-planned as Phases 95-104 for issues #303-#312
 
-Progress: [██████░░░░] 56%
+Progress: [███░░░░░░░] 33%
 
 ## Accumulated Context
 
@@ -88,6 +88,7 @@ Progress: [██████░░░░] 56%
 - 2026-12-15: v3.1.0 shipped
 - 2026-12-20: v3.2.0 roadmap created — Phases 90-94 (MSRV, constraints, run control, Ga RNG, Island/NSGA-II RNG); 20/20 requirements mapped (REQUIREMENTS.md total corrected from 19 to 20)
 - 2026-12-24: Phases 95-98 added to v3.2.0 for the issues opened after the pre-release audit: 95 (#303, #304), 96 (#305), 97 (#307), 98 (#306); 34/34 requirements mapped. PR #302 waits for them
+- 2026-12-24: Phases 95-98 replaced by 95-104 for issues #308-#312, in the order the user set: 95 (#308), 96 (#304), 97 (#305), 98 (#306), 99 (#309), 100 (#310), 101 (#311), 102 (#307), 103 (#312), 104 (#303 and docs audit); 48/48 requirements mapped. The context of the former Phase 95 is split between 96 (with D-01, `test_suite_s` report-only) and 104. PR #302 waits for all of them
 
 ### Pending Todos
 
@@ -100,7 +101,7 @@ None yet.
   - Phase 91: `process_constraints_population` is called only with generation 0 today; parents already hold adjusted fitness, so per-generation processing must not double-apply penalties. `apply_feasibility_rules` computes `worst_feasible` direction-blind; Adaptive window picks "best" with a max-fitness fold regardless of `ProblemSolving`
   - Phase 92: no `on_run_end` call site found in `src/engines/island/` or `src/engines/nsga2/` — confirm run-end notification before wiring RUN-07
   - [Phase 93] Done and UAT-verified 2026-12-24. Open info item: CHANGELOG had to mention that legacy `rng::set_seed` values >= 2^63 now seed instead of falling back to entropy — checked in the milestone docs audit
-  - [Audit 2026-12-24] Full pre-PR audit of code, docs and tests done; its fixes are in CHANGELOG `[3.2.0]`. Known and not fixed: `MultiUniqueChromosome` works in no engine; `CmaObserver` / `PsoObserver` / `EdaObserver` are never called; roulette selection gives no couples when the total fitness is not positive; `SmsEmoaGa` works with 2 objectives only; `learning_rate` and `c` of `AosStrategy` have no effect; `MultiCaseFitness` and `GroupAware` are used by no engine (all → Phase 98, #306); clippy with `--no-default-features` has old findings (→ Phase 95, #304)
+  - [Audit 2026-12-24] Full pre-PR audit of code, docs and tests done; its fixes are in CHANGELOG `[3.2.0]`. Known and not fixed: `MultiUniqueChromosome` works in no engine; `CmaObserver` / `PsoObserver` / `EdaObserver` are never called; roulette selection gives no couples when the total fitness is not positive; `SmsEmoaGa` works with 2 objectives only; `learning_rate` and `c` of `AosStrategy` have no effect; `MultiCaseFitness` and `GroupAware` are used by no engine (all → Phase 98, #306); clippy with `--no-default-features` has old findings (→ Phase 96, #304)
   - [Phase 93] Two pre-existing flaky tests under `--all-features` (see 93 deferred-items.md)
 - `.planning/config.json` is absent: `phase_id_convention` defaults to `sequential`; granularity assumed standard (5 phases)
 
@@ -116,11 +117,11 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-24T11:21:45.101Z
-Stopped at: Phases 95-98 added to the roadmap, ready to plan Phase 95
+Last session: 2026-12-24T16:30:29.072Z
+Stopped at: Phases 95-104 set for issues #303-#312, ready to discuss Phase 95
 Resume file: None
 
-Next: `/gsd-plan-phase 95`
+Next: `/gsd-discuss-phase 95` or `/gsd-plan-phase 95`
 
 ## Performance Metrics
 

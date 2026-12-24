@@ -11,7 +11,7 @@
 - ✅ **v2.4.0 — Observer Integration & New Operators + Advanced Multi-Objective** — Phases 30-46 (shipped 2026-05-18)
 - ✅ **v3.0.0 — Advanced Representations, Alternative Strategies & Architecture Simplification** — Phases 47-84 (shipped 2026-06-23)
 - ✅ **v3.1.0 — f32 Support & Pluggable Local Search** — Phases 85-89 (shipped 2026-12-15)
-- 🚧 **v3.2.0 — Run Control, Reproducibility & Constraint Fixes** — Phases 90-94 (in progress)
+- 🚧 **v3.2.0 — Run Control, Reproducibility & Constraint Fixes** — Phases 90-104 (in progress)
 
 ## Phases
 
@@ -176,9 +176,9 @@ Full archive: `.planning/milestones/v3.1.0-ROADMAP.md`
 
 </details>
 
-### 🚧 v3.2.0 — Run Control, Reproducibility & Constraint Fixes (Phases 90-98) — IN PROGRESS
+### 🚧 v3.2.0 — Run Control, Reproducibility & Constraint Fixes (Phases 90-104) — IN PROGRESS
 
-**Milestone Goal:** Let `IslandGa`, `Nsga2Ga` and island NSGA-II run under a hard wall-clock budget and an external cancel signal, make seeded runs reproducible with any thread count and free of cross-run interference, fix constraint handling after generation 0, and raise the MSRV to 1.95. Before release, get every CI gate green and close the defects and review findings recorded by the pre-release audit (Phases 95-98, added 2026-12-24). Additive-only minor release — `run()` signatures unchanged.
+**Milestone Goal:** Let `IslandGa`, `Nsga2Ga` and island NSGA-II run under a hard wall-clock budget and an external cancel signal, make seeded runs reproducible with any thread count and free of cross-run interference, fix constraint handling after generation 0, and raise the MSRV to 1.95. Before release, get every CI gate green and close the defects and review findings recorded by the pre-release audit (Phases 95-98), extend the island and NSGA-II engines (Phases 99-101), merge the `Ga` run loops, count fitness evaluations and close out the release (Phases 102-104; all added 2026-12-24). Additive-only minor release — `run()` signatures unchanged.
 
 **Phase numbering:** sequential (`phase_id_convention` default — `.planning/config.json` is absent), continuing from v3.1.0 which ended at Phase 89.
 
@@ -187,10 +187,16 @@ Full archive: `.planning/milestones/v3.1.0-ROADMAP.md`
 - [x] **Phase 92: Wall-Clock Limit & Cooperative Stop for Island and NSGA-II** — `max_duration_secs`, `run_with_callback` (`ControlFlow`), `generations_evolved()` / `termination_cause()` on `IslandGa`, `Nsga2Ga`, island NSGA-II; observer points preserved (#300, part 1 of 3) (completed 2026-12-22)
 - [x] **Phase 93: Per-Run RNG Context for Ga** — Engine-owned RNG keyed by generation/individual; same seed → same result at any `with_threads`; no cross-run interference; `rng::set_seed` kept as shim; fingerprints re-pinned (#300, part 2 of 3) (completed 2026-12-24)
 - [x] **Phase 94: Per-Run RNG for Island and NSGA-II Engines** — Per-island and migration streams; `Nsga2Ga` and island NSGA-II on the per-run context; thread-count independent seeded runs (#300, part 3 of 3) (completed 2026-12-24)
-- [ ] **Phase 95: Green CI Gates: Build-Perf and No-Default Clippy** — cause of the `build-perf-gate` differences confirmed and the gate green; clippy clean with `--no-default-features` and enforced by CI (#303, #304)
-- [ ] **Phase 96: Close the Per-Run RNG Review Findings** — the five open Phase 94 findings fixed, or documented with the reason (#305)
-- [ ] **Phase 97: One Run Loop for Standard and Lexicase** — `run_with_callback` and `run_lexicase_with_callback` share one inner loop; seeded results and public API unchanged (#307)
+- [ ] **Phase 95: Operator Compatibility Checks for Island and NSGA-II** — `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` reject operators that are invalid for the chromosome at `build()` (#308)
+- [ ] **Phase 96: Clippy Gate Without Default Features** — clippy clean with `--no-default-features` and enforced by CI (#304); `test_suite_s` report-only in `build-perf-gate`
+- [ ] **Phase 97: Close the Per-Run RNG Review Findings** — the five open Phase 94 findings fixed, or documented with the reason (#305)
 - [ ] **Phase 98: Pre-Release Audit Defects** — the six defects recorded by the v3.2.0 audit reproduced and fixed without breaking the API (#306)
+- [ ] **Phase 99: Multi-Objective Fitness as Closures** — objective closures on `Nsga2Ga` and `IslandNsga2Ga`, with the built-in chromosomes (#309)
+- [ ] **Phase 100: Stagnation and Convergence Stopping for IslandGa** — `IslandGa` honours the stagnation limit and the convergence threshold (#310)
+- [ ] **Phase 101: Warm Start for Island and NSGA-II Engines** — `with_seeds` on `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` (#311)
+- [ ] **Phase 102: One Run Loop for Standard and Lexicase** — `run_with_callback` and `run_lexicase_with_callback` share one inner loop; seeded results and public API unchanged (#307)
+- [ ] **Phase 103: Real Fitness Evaluation Count** — cumulative number of fitness evaluations for `Ga`, `IslandGa` and the NSGA-II engines (#312)
+- [ ] **Phase 104: Build-Perf Baseline and Release Close-Out** — cause of the `build-perf-gate` differences confirmed and the gate green with all the code in; docs audit repeated (#303)
 
 **Execution tracks and file sharing**
 
@@ -198,8 +204,8 @@ Full archive: `.planning/milestones/v3.1.0-ROADMAP.md`
 - **After 90, Phases 91 and 92 may run in parallel.** 91 edits `src/engines/ga/mod.rs` and `src/constraints.rs`; 92 edits `src/engines/island/` and `src/engines/nsga2/`. They share no source files.
 - **Phase 93 follows Phase 91** because both edit the two Ga run loops in `src/engines/ga/mod.rs` (standard and lexicase). 93 shares no files with Phase 92, so 92 and 93 may run in parallel.
 - **Phase 94 follows both 92 and 93.** It needs 93's RNG context, and it edits the same island / NSGA-II run loops as Phase 92 (`island/mod.rs`, `island/nsga2.rs`, `nsga2/mod.rs`).
-- **Phases 95-98 follow 94, in order.** 95 goes first so the others land on green gates. 96 comes before 97 so the migration draws are pinned before any further engine refactor. 97 comes before 98 so fixes in the `Ga` run loop (`AosStrategy`, and any wiring of `MultiCaseFitness` / `GroupAware`) are written once.
-- Strict chains: 90 → 91 → 93 → 94, 90 → 92 → 94 and 94 → 95 → 96 → 97 → 98. Numeric order (90 → 98) is always valid.
+- **Phases 95-104 follow 94, in order** (user decision, 2026-12-24): bugs and CI (95-98), new API (99-101 and 103), refactor (102), close-out (104). 97 comes before 102 so the migration draws are pinned before the engine refactor. 102 comes before 103 because `Ga` evaluates fitness inside both run loops, so the counter is written once. 98 comes before 102, so its fixes in the `Ga` run loops are written twice. 104 goes last so the baseline is measured with all the code in.
+- Strict chains: 90 → 91 → 93 → 94, 90 → 92 → 94 and 94 → 95 → … → 104. Numeric order (90 → 104) is always valid.
 
 | Phase | Primary files |
 |-------|---------------|
@@ -208,10 +214,16 @@ Full archive: `.planning/milestones/v3.1.0-ROADMAP.md`
 | 92 | `src/engines/island/mod.rs`, `src/engines/island/nsga2.rs`, `src/engines/nsga2/mod.rs` (+ its configuration), observer wiring |
 | 93 | `src/rng.rs`, `src/engines/ga/{mod,generation,lifecycle}.rs`, `src/operations/selection/*`, `tests/test_f64_fingerprint.rs`, `tests/golden/` |
 | 94 | `src/engines/island/{mod,migration,nsga2}.rs`, `src/engines/nsga2/mod.rs` |
-| 95 | `.planning/baselines/`, `bench/build_perf.sh`, `.github/workflows/{build-perf-gate,rust-clippy}.yml`, lint fixes in `src/` |
-| 96 | `src/rng.rs`, `src/engines/island/{mod,nsga2}.rs`, `tests/test_rng_isolation.rs`, `tests/golden/`, `docs/configuration.md` |
-| 97 | `src/engines/ga/mod.rs` |
+| 95 | `src/engines/island/{mod,nsga2}.rs`, `src/engines/nsga2/mod.rs`, `src/validators/generic_validator.rs` |
+| 96 | `.github/workflows/{rust-clippy,build-perf-gate}.yml`, `src/lib.rs` (`log_*!` macros), lint fixes in `src/` |
+| 97 | `src/rng.rs`, `src/engines/island/{mod,nsga2}.rs`, `tests/test_rng_isolation.rs`, `tests/golden/`, `docs/configuration.md` |
 | 98 | `src/types/chromosomes/multi_unique.rs`, `src/engines/{cma,pso,eda,sms_emoa}/`, `src/observe/observer/`, `src/operations/selection/`, `src/aos.rs`, `src/engines/ga/mod.rs`, `src/traits/{multi_case_fitness,group_aware}.rs` |
+| 99 | `src/engines/nsga2/mod.rs`, `src/engines/island/nsga2.rs` |
+| 100 | `src/engines/island/mod.rs`, `src/engines/run_control.rs` |
+| 101 | `src/engines/island/{mod,nsga2}.rs`, `src/engines/nsga2/mod.rs` |
+| 102 | `src/engines/ga/mod.rs` |
+| 103 | `src/engines/ga/`, `src/engines/island/`, `src/engines/nsga2/mod.rs`, `src/engines/multi_objective/run_outcome.rs`, `src/stats.rs` |
+| 104 | `.planning/baselines/`, `bench/build_perf.sh`, `.github/workflows/build-perf-gate.yml`, `docs/`, `CHANGELOG.md`, `MIGRATION.md`, `README.md` |
 
 ## v3.2.0 Milestone Notes
 
@@ -224,10 +236,10 @@ Full archive: `.planning/milestones/v3.1.0-ROADMAP.md`
 `cargo test`, `cargo test --features serde`, `cargo clippy`, zero rustdoc warnings (`cargo doc --no-deps`), `cargo check --target wasm32-unknown-unknown`, plus `cargo test --test golden_tests` and the CI feature matrix. New test files under `tests/<dir>/` must be declared in their harness (`test_operations.rs` / `test_engines.rs`). Time checks stay gated with `#[cfg(not(target_arch = "wasm32"))]`; rayon call sites use the combined `wasm32 + parallel` gate. The "avoid MSRV-1.82 APIs" rule from v3.1.0 is lifted once Phase 90 merges. No new dependencies.
 
 **Release close-out** (user decision, 2026-12-21)
-- One PR for the whole milestone: #302, opened 2026-12-24 after Phase 94, where Phase 90's two CI checks were confirmed. Phases 95-98 were added after it was opened (user decision, 2026-12-24): do not merge #302 or publish the release until they are done.
-- The CHANGELOG `[3.2.0]` date (2026-12-24) was set before Phases 95-98 were added. Set it to the real release date before merging, and update the PR description with the new phases.
+- One PR for the whole milestone: #302, opened 2026-12-24 after Phase 94, where Phase 90's two CI checks were confirmed. Phases 95-104 were added after it was opened (user decision, 2026-12-24): do not merge #302 or publish the release until they are done.
+- The CHANGELOG `[3.2.0]` date (2026-12-24) was set before Phases 95-104 were added. Set it to the real release date before merging, and update the PR description with the new phases.
 - Every phase updates CHANGELOG `[3.2.0]`, MIGRATION "Upgrading from v3.1 to v3.2.0" and the affected `docs/` pages with its user-visible changes.
-- Before the PR: audit all docs against the shipped changes and version 3.2.0, and check the release date in the CHANGELOG. Repeat this audit after Phase 98.
+- Before the PR: audit all docs against the shipped changes and version 3.2.0, and check the release date in the CHANGELOG. Repeat this audit in Phase 104 (REL-01).
 
 **Locked decisions** (settled before roadmap creation; plans must not reopen them)
 
@@ -246,9 +258,9 @@ Full archive: `.planning/milestones/v3.1.0-ROADMAP.md`
 - What the `run_with_callback` closure receives for `Nsga2Ga` and island NSGA-II (population / front / stats) — Phase 92 planning. Settled: the generation index and the current first front.
 - Whether `on_run_end` (or an equivalent run-end notification) fires today for the island / NSGA-II sub-trait observers — Phase 92 planning. Settled: no run-end hook with a cause existed; Phase 92 D-07 added one per sub-trait (`on_island_run_terminated`, `on_nsga2_run_terminated`).
 
-**GitHub issue sync:** #299 → Phase 90, #297 → Phase 91. #300 spans Phases 92, 93 and 94 — close it only after Phase 94 is verified, not after Phase 92 or 93. #303 and #304 → Phase 95, #305 → Phase 96, #307 → Phase 97, #306 → Phase 98. #301 (run control for the other MO engines) stays open.
+**GitHub issue sync:** #299 → Phase 90, #297 → Phase 91. #300 spans Phases 92, 93 and 94 — close it only after Phase 94 is verified, not after Phase 92 or 93. #308 → Phase 95, #304 → Phase 96, #305 → Phase 97, #306 → Phase 98, #309 → Phase 99, #310 → Phase 100, #311 → Phase 101, #307 → Phase 102, #312 → Phase 103, #303 → Phase 104. #301 (run control for the other MO engines) stays open.
 
-**Requirement coverage:** 34/34 mapped, each to exactly one phase.
+**Requirement coverage:** 48/48 mapped, each to exactly one phase.
 
 | Category | Requirements | Phase |
 |----------|--------------|-------|
@@ -257,10 +269,16 @@ Full archive: `.planning/milestones/v3.1.0-ROADMAP.md`
 | RUN | RUN-01 … RUN-07 (7) | 92 |
 | RNG | RNG-01, RNG-02, RNG-05, RNG-06 (4) | 93 |
 | RNG | RNG-03, RNG-04 (2) | 94 |
-| GATE | GATE-01 … GATE-03 (3) | 95 |
-| REV | REV-01 … REV-05 (5) | 96 |
-| LOOP | LOOP-01 (1) | 97 |
+| OPC | OPC-01 … OPC-03 (3) | 95 |
+| GATE | GATE-03, GATE-04 (2) | 96 |
+| REV | REV-01 … REV-05 (5) | 97 |
 | DEF | DEF-01 … DEF-05 (5) | 98 |
+| MOF | MOF-01, MOF-02 (2) | 99 |
+| STOP | STOP-01 … STOP-03 (3) | 100 |
+| WARM | WARM-01, WARM-02 (2) | 101 |
+| LOOP | LOOP-01 (1) | 102 |
+| EVAL | EVAL-01, EVAL-02 (2) | 103 |
+| GATE, REL | GATE-01, GATE-02, REL-01 (3) | 104 |
 
 ## Phase Details
 
@@ -432,33 +450,53 @@ Plans:
 **Wave 4** *(blocked on Wave 3 completion)*
 - [x] 94-04-PLAN.md — One re-pin commit, docs, phase gate
 
-### Phase 95: Green CI Gates: Build-Perf and No-Default Clippy
+### Phase 95: Operator Compatibility Checks for Island and NSGA-II
 
-**Goal**: Every CI gate on the milestone PR is green for a known reason, so a red check in the later phases means a real regression.
+**Goal**: Users of `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` get an error at `build()` when an operator is invalid for the chromosome, instead of a run with corrupt individuals.
 **Depends on**: Phase 94
-**Requirements**: GATE-01, GATE-02, GATE-03
-**GitHub issue**: #303, #304
+**Requirements**: OPC-01, OPC-02, OPC-03
+**GitHub issue**: #308
 **Success Criteria** (what must be TRUE):
-  1. The cause of both `build-perf-gate` differences (`test_suite_s` 305.2 s → 375.3 s, `dep_count` 71 → 80) is confirmed by measurement and recorded, separating time spent in new tests from any slowdown of existing ones.
-  2. `build-perf-gate` is green on PR #302, by fixing the regression or by a baseline captured on the CI runner with the reason recorded.
-  3. `cargo clippy --all-targets --no-default-features -- -D warnings` passes, and a CI job runs it.
+  1. `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` reject incompatible crossover and mutation at `build()`, as `Ga` does.
+  2. One test per engine with a permutation chromosome fails before the change and passes after it.
+  3. Valid configurations build and run as before: existing tests and seeded pins pass unchanged.
+  4. The behaviour change is recorded in CHANGELOG and MIGRATION.
 
 **Phase gate**: standard gate (see Milestone Notes).
 **Notes**:
-  - Already known: `dep_count` rises because `serde_stacker` became a dev-dependency in Phase 90 and `cargo tree` counts dev-dependencies; the default runtime dependency count is unchanged.
-  - Commit `30148bf` already raised the baseline to `dep_count` 80 and `test_suite_s` 395. The 395 is the CI measurement (375 s) plus about 5%, not a captured value, and the cause of the slower suite was not measured. Criterion 1 is still open.
-  - Phases 96-98 add tests, so `test_suite_s` will rise again. Settle in planning how the gate tolerates new tests.
-  - Verifying this phase closes #303 and #304.
+  - Reproduce first: #308 was found by reading the code. `Ga::build()` calls `operator_compat_check` (`src/validators/generic_validator.rs`); reuse it, do not write a second check.
+  - Verifying this phase closes #308.
 
 **Plans**: 0 plans
 
 Plans:
 - [ ] TBD (run /gsd-plan-phase 95 to break down)
 
-### Phase 96: Close the Per-Run RNG Review Findings
+### Phase 96: Clippy Gate Without Default Features
+
+**Goal**: A lint finding in the build without default features fails CI, and the time of the test suite no longer does.
+**Depends on**: Phase 95
+**Requirements**: GATE-03, GATE-04
+**GitHub issue**: #304
+**Success Criteria** (what must be TRUE):
+  1. `cargo clippy --all-targets --no-default-features -- -D warnings` passes.
+  2. A CI job runs that command and is green on PR #302.
+  3. `build-perf-gate` still prints baseline, current value and difference for `test_suite_s`, but never fails because of it; the other metrics still fail the job.
+
+**Phase gate**: standard gate (see Milestone Notes).
+**Notes**:
+  - Decisions D-01, D-08 and D-09 are in `96-CONTEXT.md`, taken from the discussion of the former Phase 95 (#303 and #304 together).
+  - Verifying this phase closes #304.
+
+**Plans**: 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 96 to break down)
+
+### Phase 97: Close the Per-Run RNG Review Findings
 
 **Goal**: The reproducibility guarantee of seeded runs holds as documented, its remaining limits are written down, and a change in the migration draws fails a test.
-**Depends on**: Phase 95
+**Depends on**: Phase 96
 **Requirements**: REV-01, REV-02, REV-03, REV-04, REV-05
 **GitHub issue**: #305
 **Success Criteria** (what must be TRUE):
@@ -473,29 +511,6 @@ Plans:
   - Findings are described in `94-REVIEW.md` and `94-REVIEW-DISPOSITION.md`.
   - Pin the migration draws (WR-02) before sharing the loop bodies (WR-03), so the refactor is checked by the pin.
   - Verifying this phase closes #305.
-
-**Plans**: 0 plans
-
-Plans:
-- [ ] TBD (run /gsd-plan-phase 96 to break down)
-
-### Phase 97: One Run Loop for Standard and Lexicase
-
-**Goal**: A fix to the `Ga` run loop is written once and applies to standard and lexicase selection alike.
-**Depends on**: Phase 96
-**Requirements**: LOOP-01
-**GitHub issue**: #307
-**Success Criteria** (what must be TRUE):
-  1. `run_with_callback` and `run_lexicase_with_callback` in `src/engines/ga/mod.rs` delegate to one parameterized inner loop, and the consolidation TODO is gone.
-  2. The public API is unchanged (`cargo semver-checks`).
-  3. Seeded results of both paths are unchanged: the existing pins pass without re-pinning.
-
-**Phase gate**: standard gate (see Milestone Notes).
-**Notes**:
-  - Behaviour-preserving refactor: no fixes in this phase. Defects found on the way go to Phase 98 or a new issue.
-  - Check that both paths have enough pins before refactoring; add the missing ones first.
-  - All `GaObserver` notification points are kept, in the same order (CLAUDE.md, Observability).
-  - Verifying this phase closes #307.
 
 **Plans**: 0 plans
 
@@ -518,19 +533,153 @@ Plans:
 **Phase gate**: standard gate (see Milestone Notes).
 **Notes**:
   - Reproduce first. The roulette defect may already be solved by the selection direction fix in 3.2.0.
-  - The largest of the new phases, with mostly independent defects: plan them as separate plans. If wiring `MultiCaseFitness` / `GroupAware` proves to be a feature and not a fix, raise it with the user before building it.
+  - The largest of Phases 95-104, with mostly independent defects: plan them as separate plans. If wiring `MultiCaseFitness` / `GroupAware` proves to be a feature and not a fix, raise it with the user before building it.
   - Seeded results may change only where a defect affected them, and each such change is documented.
-  - Last phase before release: repeat the docs and CHANGELOG audit (Release close-out). Verifying this phase closes #306.
+  - The standard and lexicase run loops are still separate here (merged in Phase 102): a fix in the `Ga` run loop goes into both, with a pin for each path.
+  - Verifying this phase closes #306.
 
 **Plans**: 0 plans
 
 Plans:
 - [ ] TBD (run /gsd-plan-phase 98 to break down)
 
+### Phase 99: Multi-Objective Fitness as Closures
+
+**Goal**: Users give `Nsga2Ga` and `IslandNsga2Ga` their objectives as closures that capture data, without writing a chromosome type or using global state.
+**Depends on**: Phase 98
+**Requirements**: MOF-01, MOF-02
+**GitHub issue**: #309
+**Success Criteria** (what must be TRUE):
+  1. A builder on `Nsga2Ga` and on `IslandNsga2Ga` takes the objective closures and works with the built-in chromosomes.
+  2. A test (or example) runs each engine with closures that capture problem data, with no custom chromosome type and no global state.
+  3. Runs that do not use the builder are unchanged, and the public API is only extended (`cargo semver-checks`).
+
+**Phase gate**: standard gate (see Milestone Notes).
+**Notes**:
+  - Verifying this phase closes #309.
+
+**Plans**: 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 99 to break down)
+
+### Phase 100: Stagnation and Convergence Stopping for IslandGa
+
+**Goal**: `IslandGa` stops on the stagnation limit and the convergence threshold the user configured, and says so.
+**Depends on**: Phase 99
+**Requirements**: STOP-01, STOP-02, STOP-03
+**GitHub issue**: #310
+**Success Criteria** (what must be TRUE):
+  1. `IslandGa` honours the stagnation limit and reports `TerminationCause::StagnationReached`.
+  2. `IslandGa` honours the convergence threshold and reports `TerminationCause::ConvergenceReached`.
+  3. Both are tested under minimisation and maximisation.
+  4. MIGRATION records the behaviour change for configurations that already set them.
+
+**Phase gate**: standard gate (see Milestone Notes).
+**Notes**:
+  - Both `TerminationCause` variants already exist, so locked decision 2 (no new variants) holds.
+  - Settle in planning which island configuration supplies the values (Phase 92 D-01 uses the first one for the time limit) and whether the criteria apply per island or to the whole run.
+  - Verifying this phase closes #310.
+
+**Plans**: 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 100 to break down)
+
+### Phase 101: Warm Start for Island and NSGA-II Engines
+
+**Goal**: Users can start `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` from known solutions, as they can with `Ga`.
+**Depends on**: Phase 100
+**Requirements**: WARM-01, WARM-02
+**GitHub issue**: #311
+**Success Criteria** (what must be TRUE):
+  1. `with_seeds` exists on the three engines with the same semantics as `Ga::with_seeds`, and a test per engine shows the seeds in the initial population.
+  2. Runs with an RNG seed and no `with_seeds` call are unchanged: existing pins pass without re-pinning.
+
+**Phase gate**: standard gate (see Milestone Notes).
+**Notes**:
+  - Settle in planning how seeds are distributed over the islands.
+  - Verifying this phase closes #311.
+
+**Plans**: 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 101 to break down)
+
+### Phase 102: One Run Loop for Standard and Lexicase
+
+**Goal**: A fix to the `Ga` run loop is written once and applies to standard and lexicase selection alike.
+**Depends on**: Phase 101
+**Requirements**: LOOP-01
+**GitHub issue**: #307
+**Success Criteria** (what must be TRUE):
+  1. `run_with_callback` and `run_lexicase_with_callback` in `src/engines/ga/mod.rs` delegate to one parameterized inner loop, and the consolidation TODO is gone.
+  2. The public API is unchanged (`cargo semver-checks`).
+  3. Seeded results of both paths are unchanged: the existing pins pass without re-pinning.
+
+**Phase gate**: standard gate (see Milestone Notes).
+**Notes**:
+  - Behaviour-preserving refactor: no fixes in this phase. Defects found on the way go to a new issue.
+  - Check that both paths have enough pins before refactoring; add the missing ones first.
+  - All `GaObserver` notification points are kept, in the same order (CLAUDE.md, Observability).
+  - Goes before Phase 103: `Ga` evaluates fitness inside both run loops, so the counter is then written once.
+  - Verifying this phase closes #307.
+
+**Plans**: 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 102 to break down)
+
+### Phase 103: Real Fitness Evaluation Count
+
+**Goal**: Users read how many fitness evaluations really ran, instead of estimating it from generations and population size.
+**Depends on**: Phase 102
+**Requirements**: EVAL-01, EVAL-02
+**GitHub issue**: #312
+**Success Criteria** (what must be TRUE):
+  1. The cumulative number of evaluations is readable during and after a run for `Ga`, `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga`.
+  2. Tests compare it with a counting fitness function, including runs of `Ga` with the fitness cache, a surrogate and local search.
+  3. The public API is only extended: existing struct literals of `GenerationStats` still compile (`cargo semver-checks`).
+
+**Phase gate**: standard gate (see Milestone Notes).
+**Notes**:
+  - `GenerationStats` has public fields, so a new field would break struct literals. `RunOutcome` has private fields and can grow. Settle the route in planning.
+  - Memetic runs already count local search evaluations (`src/engines/ga/memetic.rs`); include them in the total.
+  - Verifying this phase closes #312.
+
+**Plans**: 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 103 to break down)
+
+### Phase 104: Build-Perf Baseline and Release Close-Out
+
+**Goal**: The milestone is ready to release: `build-perf-gate` is green for a known reason, measured with all v3.2.0 code in, and the documentation matches what ships.
+**Depends on**: Phase 103
+**Requirements**: GATE-01, GATE-02, REL-01
+**GitHub issue**: #303
+**Success Criteria** (what must be TRUE):
+  1. The cause of both `build-perf-gate` differences (`test_suite_s` 305.2 s → 375.3 s, `dep_count` 71 → 80) is confirmed by measurement and recorded, separating time spent in new tests from any slowdown of existing ones.
+  2. `build-perf-gate` is green on PR #302, by fixing the regression or by a baseline captured on the CI runner with the reason recorded.
+  3. All docs, CHANGELOG `[3.2.0]` and MIGRATION are audited against the shipped changes of Phases 90-103, the CHANGELOG date is the real release date, and the description of PR #302 covers the new phases.
+
+**Phase gate**: standard gate (see Milestone Notes).
+**Notes**:
+  - Decisions D-02 to D-07 are in `104-CONTEXT.md`, taken from the discussion of the former Phase 95.
+  - Already known: `dep_count` rises because `serde_stacker` became a dev-dependency in Phase 90 and `cargo tree` counts dev-dependencies; the default runtime dependency count is unchanged.
+  - Commit `30148bf` already raised the baseline to `dep_count` 80 and `test_suite_s` 395. The 395 is the CI measurement (375 s) plus about 5%, not a captured value, and the cause of the slower suite was not measured. Criterion 1 is still open.
+  - `test_suite_s` is report-only from Phase 96 on (D-01). Until then it may turn `build-perf-gate` red.
+  - Runs last so the baseline covers all the code. Verifying this phase closes #303.
+
+**Plans**: 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 104 to break down)
+
 ## Progress
 
 **Execution Order:**
-Phases execute in numeric order (90 → 91 → 92 → 93 → 94 → 95 → 96 → 97 → 98). After Phase 90, Phases 91 and 92 may run in parallel, and Phase 93 may run in parallel with Phase 92 once Phase 91 is done; Phase 94 follows both 92 and 93. Phases 95-98 run one after another.
+Phases execute in numeric order (90 → 91 → 92 → 93 → 94 → 95 → … → 104). After Phase 90, Phases 91 and 92 may run in parallel, and Phase 93 may run in parallel with Phase 92 once Phase 91 is done; Phase 94 follows both 92 and 93. Phases 95-104 run one after another.
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
@@ -539,9 +688,15 @@ Phases execute in numeric order (90 → 91 → 92 → 93 → 94 → 95 → 96 �
 | 92. Wall-Clock Limit & Cooperative Stop for Island and NSGA-II | 3/3 | Complete | 2026-12-22 |
 | 93. Per-Run RNG Context for Ga | 6/6 | Complete | 2026-12-24 |
 | 94. Per-Run RNG for Island and NSGA-II Engines | 4/4 | Complete | 2026-12-24 |
-| 95. Green CI Gates: Build-Perf and No-Default Clippy | 0/0 | Not started | - |
-| 96. Close the Per-Run RNG Review Findings | 0/0 | Not started | - |
-| 97. One Run Loop for Standard and Lexicase | 0/0 | Not started | - |
+| 95. Operator Compatibility Checks for Island and NSGA-II | 0/0 | Not started | - |
+| 96. Clippy Gate Without Default Features | 0/0 | Not started | - |
+| 97. Close the Per-Run RNG Review Findings | 0/0 | Not started | - |
 | 98. Pre-Release Audit Defects | 0/0 | Not started | - |
+| 99. Multi-Objective Fitness as Closures | 0/0 | Not started | - |
+| 100. Stagnation and Convergence Stopping for IslandGa | 0/0 | Not started | - |
+| 101. Warm Start for Island and NSGA-II Engines | 0/0 | Not started | - |
+| 102. One Run Loop for Standard and Lexicase | 0/0 | Not started | - |
+| 103. Real Fitness Evaluation Count | 0/0 | Not started | - |
+| 104. Build-Perf Baseline and Release Close-Out | 0/0 | Not started | - |
 
 *Progress for shipped milestones is preserved in `.planning/milestones/` (v3.1.0: `v3.1.0-ROADMAP.md`; Phases 1-84: `v3.0.0-ROADMAP.md`).*
