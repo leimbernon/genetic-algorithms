@@ -2359,6 +2359,9 @@ where
 
         // Apply RNG seed if configured (must be done before any random operations)
         crate::rng::set_seed(self.configuration.rng_seed);
+        // Run barrier, as in the standard loop (D-03): the thread starts on the legacy path
+        // whatever context the caller was in, and returns to it when the run ends.
+        let _run = crate::rng::suspend();
 
         // Checkpoint resumption: load checkpoint if configured
         // `checkpoint_generation` is only mutated inside the `#[cfg(feature = "serde")]` block.
@@ -2427,6 +2430,7 @@ where
             // D-02 / Pitfall 4: batch-evaluate initial population when batch mode is active
             if let Some(eval) = self.batch_evaluator.as_ref().map(Arc::clone) {
                 let cache = self.fitness_cache.as_ref().map(Arc::clone);
+                let _g = self.rng_streams().stage(0, Stage::InitBatch);
                 batch::batch_evaluate(eval, cache, &mut self.population.chromosomes)?;
             }
         } else if self.population.size() == 0 && self.initialization_fn.is_none() {
@@ -2471,7 +2475,10 @@ where
         let mut age = 0usize;
 
         //Calculation of the fitness and the best chromosome, and constraint scoring
-        self.score_initial_population(checkpoint_generation.is_some())?;
+        {
+            let _g = self.rng_streams().stage(0, Stage::InitScore);
+            self.score_initial_population(checkpoint_generation.is_some())?;
+        }
 
         // Starting counting the generations for the callback
         let mut generation_callback_count = 0usize;
@@ -2551,23 +2558,30 @@ where
             // cannot silently desync from factory_lexicase output. factory_lexicase does not
             // accept a num_parents argument — the 2-parent constraint is enforced internally.
             // The previous generation's niching shared the fitness; undo that first.
-            constraint_handling::restore_unshared(&mut self.population.chromosomes, &mut unshared);
-            let parents = crate::operations::selection::factory_lexicase(
-                &mut self.population.chromosomes,
-                self.configuration.selection_configuration,
-                self.configuration.number_of_threads,
-            )?;
-            // The selection reset these parents to the raw mean of their case scores: price them again.
-            if self.constraint_fns.is_some() {
-                let mut chromosomes = std::mem::take(&mut self.population.chromosomes);
-                for c in chromosomes
-                    .iter_mut()
-                    .filter(|c| !c.fitness_values().is_empty())
-                {
-                    self.penalise(std::slice::from_mut(c), age);
+            let parents = {
+                let _g = self.rng_streams().stage(i, Stage::Selection);
+                constraint_handling::restore_unshared(
+                    &mut self.population.chromosomes,
+                    &mut unshared,
+                );
+                let parents = crate::operations::selection::factory_lexicase(
+                    &mut self.population.chromosomes,
+                    self.configuration.selection_configuration,
+                    self.configuration.number_of_threads,
+                )?;
+                // The selection reset these parents to the raw mean of their case scores: price them again.
+                if self.constraint_fns.is_some() {
+                    let mut chromosomes = std::mem::take(&mut self.population.chromosomes);
+                    for c in chromosomes
+                        .iter_mut()
+                        .filter(|c| !c.fitness_values().is_empty())
+                    {
+                        self.penalise(std::slice::from_mut(c), age);
+                    }
+                    self.population.chromosomes = chromosomes;
                 }
-                self.population.chromosomes = chromosomes;
-            }
+                parents
+            };
             if let Some(t) = t_sel {
                 self.notify(|obs| obs.on_selection_complete(i, t.elapsed(), parents.len()));
             }
@@ -2597,26 +2611,29 @@ where
             } else {
                 self.fitness_fn.clone()
             };
-            generation::parent_crossover(
-                &parents,
-                &self.population.chromosomes,
-                &self.configuration,
-                generation::ParentCrossoverParams {
-                    age,
-                    f_max: self.population.f_max,
-                    f_avg: self.population.f_avg,
-                    dynamic_mutation_prob: dynamic_prob,
-                    generation: i,
-                    best_fitness: best_fitness_so_far,
-                    is_maximization,
-                    fitness_fn: crossover_fitness_fn,
-                    crossover_portfolio: self.configuration.crossover_portfolio.as_ref(),
-                    mutation_portfolio: self.configuration.mutation_portfolio.as_ref(),
-                    aos_crossover_state: self.aos_crossover.as_ref(),
-                    aos_mutation_state: self.aos_mutation.as_ref(),
-                },
-                &mut offspring_buf,
-            )?;
+            {
+                let _g = self.rng_streams().stage(i, Stage::Offspring);
+                generation::parent_crossover(
+                    &parents,
+                    &self.population.chromosomes,
+                    &self.configuration,
+                    generation::ParentCrossoverParams {
+                        age,
+                        f_max: self.population.f_max,
+                        f_avg: self.population.f_avg,
+                        dynamic_mutation_prob: dynamic_prob,
+                        generation: i,
+                        best_fitness: best_fitness_so_far,
+                        is_maximization,
+                        fitness_fn: crossover_fitness_fn,
+                        crossover_portfolio: self.configuration.crossover_portfolio.as_ref(),
+                        mutation_portfolio: self.configuration.mutation_portfolio.as_ref(),
+                        aos_crossover_state: self.aos_crossover.as_ref(),
+                        aos_mutation_state: self.aos_mutation.as_ref(),
+                    },
+                    &mut offspring_buf,
+                )?;
+            }
             // D-08: surrogate prescreening — runs BEFORE cache/batch/repair/constraints (Pitfall 1).
             // Retains only the top max(1, floor(n * fraction)) offspring by predicted score.
             // Rejected offspring are dropped permanently (D-04) and never evaluated further.
