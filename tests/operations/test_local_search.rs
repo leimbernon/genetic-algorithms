@@ -382,7 +382,10 @@ fn guard_noop_operator_under_both_run_loops() {
 #[test]
 fn guard_zero_duration_makes_no_calls() {
     let operator = Arc::new(CountingSwap::default());
+    // Seeded so the first generation does not reach the optimum, which would end the run
+    // with `FitnessTargetReached` instead of the time limit.
     let mut ga = permutation_ga()
+        .with_rng_seed(42)
         .with_max_duration_secs(0.0)
         .with_local_search_operator(operator.clone())
         .build()
