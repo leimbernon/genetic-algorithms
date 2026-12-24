@@ -541,6 +541,9 @@ where
             .par_iter_mut()
             .enumerate()
             .try_for_each(|(idx, island)| {
+                // A nested rayon job can run this item inside another island's stream; leave
+                // it, so that nothing outside `_item` below draws from it.
+                let _outer = crate::rng::suspend();
                 let offspring = {
                     let _item = items.enter(idx);
                     let mut rng = crate::rng::make_rng();
@@ -612,6 +615,9 @@ where
             .iter_mut()
             .enumerate()
             .try_for_each(|(idx, island)| {
+                // A nested rayon job can run this item inside another island's stream; leave
+                // it, so that nothing outside `_item` below draws from it.
+                let _outer = crate::rng::suspend();
                 let offspring = {
                     let _item = items.enter(idx);
                     let mut rng = crate::rng::make_rng();

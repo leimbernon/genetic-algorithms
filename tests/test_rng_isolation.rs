@@ -731,3 +731,73 @@ fn no_context_leak_after_engine_runs() {
     }
     rng::set_seed(None);
 }
+
+// Rayon inside fitness lets a waiting worker run another island's job inside the
+// current item. The observer's draw must still not come from that island's stream.
+#[cfg(feature = "parallel")]
+#[test]
+fn island_observer_draws_do_not_leak_between_islands() {
+    use genetic_algorithms::initializers::range_random_initialization;
+    use genetic_algorithms::island::configuration::IslandConfiguration;
+    use genetic_algorithms::island::IslandGa;
+    use genetic_algorithms::stats::GenerationStats;
+    use genetic_algorithms::IslandGaObserver;
+    use rayon::prelude::*;
+
+    struct Draws;
+    impl IslandGaObserver<RangeChromosome<f64>> for Draws {
+        fn on_island_generation_end(&self, _: usize, _: usize, _: &GenerationStats) {
+            let _: u64 = rng::make_rng().random();
+        }
+    }
+
+    let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+    let run = || {
+        let cfg = genetic_algorithms::configuration::GaConfiguration::new()
+            .with_population_size(20)
+            .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(8))
+            .with_number_of_couples(10)
+            .with_max_generations(20)
+            .with_selection_method(Selection::Tournament)
+            .with_crossover_method(Crossover::Uniform)
+            .with_mutation_method(Mutation::Gaussian(GaussianParams { sigma: None }))
+            .with_survivor_method(Survivor::Fitness)
+            .with_problem_solving(ProblemSolving::Minimization)
+            .with_rng_seed(42);
+        let islands = IslandConfiguration::new()
+            .with_num_islands(8)
+            .with_migration_interval(3)
+            .with_migration_count(2);
+        let mut ga = IslandGa::<RangeChromosome<f64>>::new(islands, cfg)
+            .with_alleles(range_alleles())
+            .with_initialization_fn(range_random_initialization::<f64>)
+            .with_fitness_fn(|d: &[RangeGene<f64>]| {
+                let s: f64 = (0..64usize)
+                    .into_par_iter()
+                    .with_max_len(1)
+                    .map(|i| {
+                        let mut x = d[i % d.len()].value();
+                        for _ in 0..(200 * (i + 1)) {
+                            x = std::hint::black_box(x * 1.000_000_1);
+                        }
+                        x * x / 8.0
+                    })
+                    .collect::<Vec<_>>()
+                    .iter()
+                    .sum();
+                s + 1e-3 * rng::make_rng().random::<f64>()
+            })
+            .with_observer(Arc::new(Draws));
+        ga.run().expect("island run");
+        ga.islands
+            .iter()
+            .flat_map(|i| &i.chromosomes)
+            .fold(FNV_OFFSET, |h, c| fnv1a(h, c.fitness().to_bits()))
+    };
+
+    let first = on_pool(4, run);
+    for _ in 0..19 {
+        assert_eq!(on_pool(4, run), first, "seeded IslandGa run changed");
+    }
+}
