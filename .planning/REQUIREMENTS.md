@@ -44,7 +44,7 @@ Minor release — additive APIs only. `run()` signatures unchanged. Every item c
 
 - [x] **OPC-01**: `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` reject crossover and mutation that are invalid for the chromosome at `build()`, as `Ga` does
 - [x] **OPC-02**: One test per engine with a permutation chromosome
-- [ ] **OPC-03**: The behaviour change is recorded in CHANGELOG and MIGRATION
+- [x] **OPC-03**: The behaviour change is recorded in CHANGELOG and MIGRATION
 
 ### CI gates (#303, #304)
 
@@ -142,7 +142,7 @@ Each one is reproduced first with a failing test and fixed without breaking the 
 | RNG-04 | Phase 94 | Complete |
 | OPC-01 | Phase 95 | Complete |
 | OPC-02 | Phase 95 | Complete |
-| OPC-03 | Phase 95 | Pending |
+| OPC-03 | Phase 95 | Complete |
 | GATE-03 | Phase 96 | Pending |
 | GATE-04 | Phase 96 | Pending |
 | REV-01 | Phase 97 | Pending |

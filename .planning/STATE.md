@@ -4,17 +4,17 @@ milestone: v3.2.0
 milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 95
 current_phase_name: Operator Compatibility Checks for Island and NSGA-II
-status: executing
-stopped_at: Completed 95-01-PLAN.md
-last_updated: "2026-12-24T17:08:14.218Z"
+status: verifying
+stopped_at: Completed 95-02-PLAN.md
+last_updated: "2026-12-24T17:28:47.542Z"
 last_activity: 2026-12-24
 last_activity_desc: Phase 95 execution started
-state_head: 9abffb9f04bb786f19637d8820402fd838ea3f23
+state_head: cff1b91c7e2e808ac3be2fd47e44ef73051463ff
 progress:
   total_phases: 15
   completed_phases: 5
   total_plans: 21
-  completed_plans: 20
+  completed_plans: 21
   percent: 33
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-24)
 
 Phase: 95 (Operator Compatibility Checks for Island and NSGA-II) — EXECUTING
 Plan: 2 of 2
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-24 — Phase 95 execution started
 
 Progress: [███░░░░░░░] 33%
@@ -117,8 +117,8 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-24T17:08:14.036Z
-Stopped at: Completed 95-01-PLAN.md
+Last session: 2026-12-24T17:28:47.357Z
+Stopped at: Completed 95-02-PLAN.md
 Resume file: None
 
 Next: `/gsd-execute-phase 95`
@@ -147,6 +147,7 @@ Next: `/gsd-execute-phase 95`
 | Phase 94 P03 | 7 min | 3 tasks | 11 files |
 | Phase 94 P04 | 16min | 3 tasks | 9 files |
 | Phase 95 P01 | 12 min | 3 tasks | 12 files |
+| Phase 95 P02 | 20 min | 3 tasks | 12 files |
 
 ## Decisions
 
@@ -180,3 +181,4 @@ Next: `/gsd-execute-phase 95`
 - [Phase 94]: Two flaky unseeded local search tests found by the phase gate are seeded with with_rng_seed(42); a minimization run that reaches 0 stops early
 - [Phase 95]: 95-01: LinearChromosome::check_operators (default Ok) is the engine hook; UniqueChromosome and MultiUniqueChromosome override it via operator_compat_check, no OperatorCompat bound on the engines (D-03)
 - [Phase 95]: 95-01: IslandGa checks every ga_configs entry after the migration_count loop and appends the config index; the NSGA-II engines return the check last in validate() (D-05, D-06, D-07)
+- [Phase 95]: 95-02: MIGRATION section titled after the three engines, since a section titled 'UniqueChromosome accepts other operators' already exists
