@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::operations::DifferentialParams;
+use rand::rngs::SmallRng;
 
 /// AOS and fitness parameters bundled for `parent_crossover` (D-07).
 ///
@@ -34,6 +35,70 @@ pub(crate) struct ParentCrossoverParams<'a, U: LinearChromosome> {
     pub(crate) aos_crossover_state: Option<&'a Mutex<AosState>>,
     /// Optional shared AOS mutation state.
     pub(crate) aos_mutation_state: Option<&'a Mutex<AosState>>,
+}
+
+/// What the preparation step of one couple decided: its own RNG (already used for the
+/// crossover roll and the first mutation roll) and the AOS operators it chose (D-08).
+struct PairPlan {
+    rng: SmallRng,
+    crossover: Option<(usize, Crossover)>,
+    mutation: Option<(usize, Mutation)>,
+    mutation_probability: f64,
+    effective_mutation_prob: f64,
+}
+
+/// The state of a couple when its parallel item starts.
+enum Prepared {
+    /// Without AOS: the item prepares the couple itself.
+    Pending,
+    /// The crossover roll failed in the AOS pre-pass: no offspring, no AOS pull, no reward.
+    Skip,
+    /// Prepared in the AOS pre-pass.
+    Ready(PairPlan),
+}
+
+/// The offspring of one couple and its AOS rewards, returned by value so the caller can
+/// record them in couple order.
+struct PairOutput<U> {
+    children: Vec<U>,
+    crossover_reward: Option<(usize, f64)>,
+    mutation_reward: Option<(usize, f64)>,
+}
+
+impl<U> PairOutput<U> {
+    fn empty() -> Self {
+        Self {
+            children: Vec::new(),
+            crossover_reward: None,
+            mutation_reward: None,
+        }
+    }
+}
+
+/// Validates a selection group (T-54-01: at least 2 parents, all indices in range) and
+/// returns the first two parent indices with their chromosomes.
+fn locate_parents<'a, U>(
+    group: &[usize],
+    chromosomes: &'a [U],
+) -> Result<(usize, usize, &'a U, &'a U), GaError> {
+    if group.len() < 2 {
+        return Err(GaError::SelectionError(format!(
+            "Selection group has fewer than 2 parents (got {})",
+            group.len()
+        )));
+    }
+    let key = group[0];
+    let value = group[1];
+    let get = |idx: usize| {
+        chromosomes.get(idx).ok_or_else(|| {
+            GaError::SelectionError(format!(
+                "Selection returned out-of-bounds index {} (population size {})",
+                idx,
+                chromosomes.len()
+            ))
+        })
+    };
+    Ok((key, value, get(key)?, get(value)?))
 }
 
 /// Performs parent crossover using the configured crossover and mutation strategies.
@@ -105,49 +170,18 @@ where
         Some(1.0)
     };
 
-    // Create AOS reward accumulators (Phase 43)
-    // These are shared across rayon threads via Arc<Mutex<Vec<(usize, f64)>>>
-    let crossover_reward_acc: RewardAccumulator = if aos_crossover_state.is_some() {
-        Some(Arc::new(Mutex::new(Vec::new())))
-    } else {
-        None
-    };
-    let mutation_reward_acc: RewardAccumulator = if aos_mutation_state.is_some() {
-        Some(Arc::new(Mutex::new(Vec::new())))
-    } else {
-        None
-    };
-
-    // Shared per-group closure: produces children from one N-ary parent group.
-    // cfg-gated only for the iterator kind (par_iter on native, iter on wasm32).
-    let process_pair = |group: &Vec<usize>| -> Result<Vec<U>, GaError> {
-        let mut rng = crate::rng::make_rng();
-
-        // T-54-01: guard against out-of-bounds or too-small group (minimum 2 parents)
-        if group.len() < 2 {
-            return Err(GaError::SelectionError(format!(
-                "Selection group has fewer than 2 parents (got {})",
-                group.len()
-            )));
-        }
-        let key = group[0];
-        let value = group[1];
-
-        // Getting the parent 1 and 2 for crossover
-        let parent_1 = chromosomes.get(key).ok_or_else(|| {
-            GaError::SelectionError(format!(
-                "Selection returned out-of-bounds index {} (population size {})",
-                key,
-                chromosomes.len()
-            ))
-        })?;
-        let parent_2 = chromosomes.get(value).ok_or_else(|| {
-            GaError::SelectionError(format!(
-                "Selection returned out-of-bounds index {} (population size {})",
-                value,
-                chromosomes.len()
-            ))
-        })?;
+    // Preparation step of one couple (D-08): validates the group, makes the crossover roll
+    // and the first mutation roll, applies the crossover gate and, only when the gate passes,
+    // selects the AOS operators. Returns `None` when the couple produces nothing.
+    //
+    // With AOS this runs sequentially in couple order, so the operator choice and the AOS
+    // state it reads never depend on thread scheduling.
+    let prepare_pair = |group: &Vec<usize>,
+                        mut rng: SmallRng,
+                        crossover_state: Option<&mut AosState>,
+                        mutation_state: Option<&mut AosState>|
+     -> Result<Option<PairPlan>, GaError> {
+        let (_, _, parent_1, parent_2) = locate_parents(group, chromosomes)?;
 
         // Making the crossover of the parents when the random number is below or equal to the given probability
         let crossover_probability = rng.random_range(0.0..1.0);
@@ -171,7 +205,7 @@ where
         };
 
         // Making the mutation of each child when the random number is below or equal the given probability
-        let mut mutation_probability = rng.random_range(0.0..1.0);
+        let mutation_probability = rng.random_range(0.0..1.0);
         let effective_mutation_prob = if let Some(p) = mutation_probability_config {
             p
         } else {
@@ -193,41 +227,52 @@ where
         if crossover_probability > effective_crossover_prob {
             // Crossover probability roll failed — produce no offspring for this pair (D-04/D-05).
             // Total offspring this generation = (crossed_pairs * 2), not (all_pairs * 2).
-            return Ok(Vec::new());
+            return Ok(None);
         }
 
         // Select operators via AOS if portfolios are configured (Phase 43).
         // AOS operator selection is intentionally placed AFTER the crossover probability
         // gate above. Before Phase 75, failed crossover pairs still produced parent clones
         // and reached the reward block, keeping pull counts and rewards in sync. Phase 75's
-        // early return (Ok(Vec::new())) means skipped pairs never reach the reward block,
+        // early return means skipped pairs never reach the reward block,
         // so selecting before the gate would inflate pull counts without any reward signal
         // — corrupting UCB1 exploration statistics over time (Phase 75 regression fix).
-        let selected_crossover: Option<(usize, Crossover)> = if let (
-            Some(portfolio),
-            Some(aos_state),
-        ) =
-            (crossover_portfolio, aos_crossover_state)
-        {
-            let mut state = aos_state
-                .lock()
-                .map_err(|_| GaError::InternalError("AOS state mutex poisoned".to_string()))?;
-            let op_idx = state.select_operator(&mut rng, generation);
-            Some((op_idx, portfolio[op_idx]))
-        } else {
-            None
-        };
-
-        let selected_mutation: Option<(usize, Mutation)> =
-            if let (Some(portfolio), Some(aos_state)) = (mutation_portfolio, aos_mutation_state) {
-                let mut state = aos_state
-                    .lock()
-                    .map_err(|_| GaError::InternalError("AOS state mutex poisoned".to_string()))?;
+        let selected_crossover: Option<(usize, Crossover)> =
+            if let (Some(portfolio), Some(state)) = (crossover_portfolio, crossover_state) {
                 let op_idx = state.select_operator(&mut rng, generation);
                 Some((op_idx, portfolio[op_idx]))
             } else {
                 None
             };
+
+        let selected_mutation: Option<(usize, Mutation)> =
+            if let (Some(portfolio), Some(state)) = (mutation_portfolio, mutation_state) {
+                let op_idx = state.select_operator(&mut rng, generation);
+                Some((op_idx, portfolio[op_idx]))
+            } else {
+                None
+            };
+
+        Ok(Some(PairPlan {
+            rng,
+            crossover: selected_crossover,
+            mutation: selected_mutation,
+            mutation_probability,
+            effective_mutation_prob,
+        }))
+    };
+
+    // Finishing step of one couple: crossover, mutation with the second mutation roll from the
+    // carried RNG, and fitness. The AOS rewards come back as values, not through shared state.
+    let finish_pair = |group: &Vec<usize>, plan: PairPlan| -> Result<PairOutput<U>, GaError> {
+        let PairPlan {
+            mut rng,
+            crossover: selected_crossover,
+            mutation: selected_mutation,
+            mutation_probability,
+            effective_mutation_prob,
+        } = plan;
+        let (key, value, parent_1, parent_2) = locate_parents(group, chromosomes)?;
 
         // Determine the effective crossover method (AOS-selected or user-configured)
         let effective_method = selected_crossover
@@ -298,7 +343,7 @@ where
             }
         }
 
-        mutation_probability = rng.random_range(0.0..1.0);
+        let mutation_probability = rng.random_range(0.0..1.0);
         if mutation_probability <= effective_mutation_prob {
             match &mutation_method {
                 Mutation::Differential(DifferentialParams { f }) => {
@@ -340,103 +385,125 @@ where
         child_1.set_age(age);
         child_2.set_age(age);
 
-        // Accumulate AOS rewards (Phase 43)
-        // Crossover reward: compare parent vs child fitness
-        if let Some(ref acc) = crossover_reward_acc {
-            if let Some((c_op_idx, _)) = selected_crossover {
-                let (p, c) = if is_maximization {
-                    (child_1.fitness(), parent_1.fitness())
-                } else {
-                    (parent_1.fitness(), child_1.fitness())
-                };
-                let reward = crate::aos::compute_normalized_reward(p, c, best_fitness);
-                acc.lock()
-                    .map_err(|_| {
-                        GaError::InternalError("AOS reward accumulator poisoned".to_string())
-                    })?
-                    .push((c_op_idx, reward));
-            }
-        }
-        // Mutation reward: compare parent vs child fitness
-        if let Some(ref acc) = mutation_reward_acc {
-            if let Some(m_op_idx) = selected_mutation_idx {
-                let (p, c) = if is_maximization {
-                    (child_1.fitness(), parent_1.fitness())
-                } else {
-                    (parent_1.fitness(), child_1.fitness())
-                };
-                let reward = crate::aos::compute_normalized_reward(p, c, best_fitness);
-                acc.lock()
-                    .map_err(|_| {
-                        GaError::InternalError("AOS reward accumulator poisoned".to_string())
-                    })?
-                    .push((m_op_idx, reward));
-            }
-        }
+        // AOS rewards (Phase 43): compare parent vs child fitness. They are returned with the
+        // couple and recorded in couple order by the caller (D-08).
+        let reward_of = || {
+            let (p, c) = if is_maximization {
+                (child_1.fitness(), parent_1.fitness())
+            } else {
+                (parent_1.fitness(), child_1.fitness())
+            };
+            crate::aos::compute_normalized_reward(p, c, best_fitness)
+        };
+        let crossover_reward = selected_crossover.map(|(op_idx, _)| (op_idx, reward_of()));
+        let mutation_reward = selected_mutation_idx.map(|op_idx| (op_idx, reward_of()));
 
-        Ok(vec![child_1, child_2])
+        Ok(PairOutput {
+            children: vec![child_1, child_2],
+            crossover_reward,
+            mutation_reward,
+        })
     };
+
+    // With AOS, every couple's operators are chosen here, sequentially in couple order, under
+    // a fork of their own taken before the crossover fork (D-08). The state locks are held for
+    // the whole pre-pass and released before the parallel loop. Every choice reads the AOS state
+    // as of the start of the generation, because rewards are only recorded after the loop.
+    let aos_active = aos_crossover_state.is_some() || aos_mutation_state.is_some();
+    let mut prepared: Vec<Prepared> = Vec::with_capacity(parents.len());
+    if aos_active {
+        let (plan_items, _plan_fork) = crate::rng::fork();
+        let poisoned = || GaError::InternalError("AOS state mutex poisoned".to_string());
+        let mut crossover_guard = match aos_crossover_state {
+            Some(m) => Some(m.lock().map_err(|_| poisoned())?),
+            None => None,
+        };
+        let mut mutation_guard = match aos_mutation_state {
+            Some(m) => Some(m.lock().map_err(|_| poisoned())?),
+            None => None,
+        };
+        for (p, group) in parents.iter().enumerate() {
+            let _item = plan_items.enter(p);
+            let plan = prepare_pair(
+                group,
+                crate::rng::make_rng(),
+                crossover_guard.as_deref_mut(),
+                mutation_guard.as_deref_mut(),
+            )?;
+            prepared.push(match plan {
+                Some(plan) => Prepared::Ready(plan),
+                None => Prepared::Skip,
+            });
+        }
+    } else {
+        prepared.extend((0..parents.len()).map(|_| Prepared::Pending));
+    }
 
     // One stream per couple, keyed by its position in `parents`, so the draws of a couple do
     // not depend on which thread processes it. Outside a seeded run this is a no-op.
+    // Without AOS the couple's own RNG is draw 0 of its item stream; with AOS it was drawn in
+    // the pre-pass above and the operators draw from this stream from draw 0.
     let (items, _fork) = crate::rng::fork();
+
+    let run_item =
+        |p: usize, group: &Vec<usize>, prepared: Prepared| -> Result<PairOutput<U>, GaError> {
+            let _item = items.enter(p);
+            let plan = match prepared {
+                Prepared::Ready(plan) => plan,
+                Prepared::Skip => return Ok(PairOutput::empty()),
+                Prepared::Pending => match prepare_pair(group, crate::rng::make_rng(), None, None)?
+                {
+                    Some(plan) => plan,
+                    None => return Ok(PairOutput::empty()),
+                },
+            };
+            finish_pair(group, plan)
+        };
 
     // Use rayon to process parent pairs in parallel (sequential fallback on wasm32 or parallel=off)
     #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
-    let results: Vec<Result<Vec<U>, GaError>> = parents
+    let results: Vec<Result<PairOutput<U>, GaError>> = parents
         .par_iter()
+        .zip(prepared)
         .enumerate()
-        .map(|(p, group)| {
-            let _item = items.enter(p);
-            process_pair(group)
-        })
+        .map(|(p, (group, prepared))| run_item(p, group, prepared))
         .collect();
     #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
-    let results: Vec<Result<Vec<U>, GaError>> = parents
+    let results: Vec<Result<PairOutput<U>, GaError>> = parents
         .iter()
+        .zip(prepared)
         .enumerate()
-        .map(|(p, group)| {
-            let _item = items.enter(p);
-            process_pair(group)
-        })
+        .map(|(p, (group, prepared))| run_item(p, group, prepared))
         .collect();
 
-    // Check for any errors and extend the output buffer (D-09)
+    // Check for any errors, extend the output buffer and collect the AOS rewards, all in
+    // couple order (D-08, D-09).
+    let mut crossover_rewards: Vec<(usize, f64)> = Vec::new();
+    let mut mutation_rewards: Vec<(usize, f64)> = Vec::new();
     for result in results {
-        out.extend(result?);
+        let output = result?;
+        out.extend(output.children);
+        crossover_rewards.extend(output.crossover_reward);
+        mutation_rewards.extend(output.mutation_reward);
     }
 
     // Apply AOS reward updates after collecting all rewards (Phase 43)
-    if let Some(acc) = crossover_reward_acc {
-        let rewards = acc
-            .lock()
-            .map_err(|_| GaError::InternalError("AOS reward accumulator poisoned".to_string()))?
-            .drain(..)
-            .collect::<Vec<_>>();
-        if !rewards.is_empty() {
-            if let Some(aos_state) = aos_crossover_state {
-                let mut state = aos_state
-                    .lock()
-                    .map_err(|_| GaError::InternalError("AOS state mutex poisoned".to_string()))?;
-                state.record_rewards(&rewards);
-                state.update();
-            }
+    if !crossover_rewards.is_empty() {
+        if let Some(aos_state) = aos_crossover_state {
+            let mut state = aos_state
+                .lock()
+                .map_err(|_| GaError::InternalError("AOS state mutex poisoned".to_string()))?;
+            state.record_rewards(&crossover_rewards);
+            state.update();
         }
     }
-    if let Some(acc) = mutation_reward_acc {
-        let rewards = acc
-            .lock()
-            .map_err(|_| GaError::InternalError("AOS reward accumulator poisoned".to_string()))?
-            .drain(..)
-            .collect::<Vec<_>>();
-        if !rewards.is_empty() {
-            if let Some(aos_state) = aos_mutation_state {
-                let mut state = aos_state
-                    .lock()
-                    .map_err(|_| GaError::InternalError("AOS state mutex poisoned".to_string()))?;
-                state.record_rewards(&rewards);
-                state.update();
-            }
+    if !mutation_rewards.is_empty() {
+        if let Some(aos_state) = aos_mutation_state {
+            let mut state = aos_state
+                .lock()
+                .map_err(|_| GaError::InternalError("AOS state mutex poisoned".to_string()))?;
+            state.record_rewards(&mutation_rewards);
+            state.update();
         }
     }
 

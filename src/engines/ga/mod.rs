@@ -186,9 +186,6 @@ type ConstraintFn<G> = Arc<dyn Fn(&[G]) -> f64 + Send + Sync>;
 /// Repair function: applies an in-place repair to a chromosome after mutation.
 type RepairFn<U> = Arc<dyn Fn(&mut U) -> Result<(), GaError> + Send + Sync>;
 
-/// AOS reward accumulator shared across rayon threads (Phase 43).
-type RewardAccumulator = Option<Arc<Mutex<Vec<(usize, f64)>>>>;
-
 /// Marker trait that resolves to `serde::Serialize` when the `serde` feature is
 /// enabled, or to an auto-implemented blanket trait otherwise.
 ///
