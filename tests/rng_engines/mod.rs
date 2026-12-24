@@ -6,6 +6,7 @@ use genetic_algorithms::genotypes::Binary as BinaryGene;
 use genetic_algorithms::genotypes::Range as RangeGene;
 use genetic_algorithms::initializers::{binary_random_initialization, range_random_initialization};
 use genetic_algorithms::island::configuration::{IslandConfiguration, MigrationPolicy};
+use genetic_algorithms::island::nsga2::IslandNsga2Ga;
 use genetic_algorithms::island::topology::MigrationTopology;
 use genetic_algorithms::island::IslandGa;
 use genetic_algorithms::nsga2::configuration::Nsga2Configuration;
@@ -216,4 +217,31 @@ pub fn run_nsga2(mut engine: Nsga2Ga<NoisyMoChromosome>) -> u64 {
             .iter()
             .map(|i| (i.objectives.as_slice(), &i.chromosome)),
     )
+}
+
+/// Three islands of 16, migration of 2 individuals every 3 generations.
+pub fn island_nsga2_engine(seed: Option<u64>) -> IslandNsga2Ga<NoisyMoChromosome> {
+    let island_config = IslandConfiguration::new()
+        .with_num_islands(3)
+        .with_migration_interval(3)
+        .with_migration_count(2);
+    IslandNsga2Ga::<NoisyMoChromosome>::new(island_config, mo_config(16), mo_ga_config(seed))
+        .with_initialization_fn(binary_random_initialization)
+}
+
+/// Objective bits, then gene values, of every individual of every island in order.
+pub fn island_nsga2_fingerprint(engine: &IslandNsga2Ga<NoisyMoChromosome>) -> u64 {
+    front_fingerprint(
+        engine
+            .islands
+            .iter()
+            .flatten()
+            .map(|i| (i.objectives.as_slice(), &i.chromosome)),
+    )
+}
+
+/// Runs and fingerprints every island.
+pub fn run_island_nsga2(mut engine: IslandNsga2Ga<NoisyMoChromosome>) -> u64 {
+    engine.run().expect("IslandNsga2Ga run should succeed");
+    island_nsga2_fingerprint(&engine)
 }
