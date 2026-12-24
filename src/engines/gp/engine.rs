@@ -191,7 +191,7 @@ where
     /// Evaluates the fitness of every individual in `pop`.
     ///
     /// Uses `par_iter_mut()` on non-WASM targets (rayon) and `iter_mut()` on WASM.
-    fn evaluate_population(&self, pop: &mut Vec<GpChromosome<N>>) {
+    fn evaluate_population(&self, pop: &mut [GpChromosome<N>]) {
         #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
         pop.par_iter_mut().for_each(|chr| {
             let f = (self.fitness_fn)(chr.tree());

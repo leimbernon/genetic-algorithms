@@ -263,57 +263,78 @@
 //! - [docs.rs/genetic_algorithms](https://docs.rs/genetic_algorithms/latest/genetic_algorithms) — Full API reference with module-level documentation
 //! - [crates.io](https://crates.io/crates/genetic_algorithms) — Package registry and version history
 
-// Internal logging macro family — delegates to ::log::* when the `logging` feature is enabled,
-// expands to () when disabled. Avoids 100+ per-call-site #[cfg(feature = "logging")] annotations.
+// Internal logging macro family. With the `logging` feature each macro delegates to `::log::*`.
+// Without it, all four become `log_disabled!`, which type-checks its arguments and counts them
+// as used but never evaluates them: every arm is one `if false` block. This avoids 100+ per-call-site
+// #[cfg(feature = "logging")] annotations and keeps the build without `logging` free of
+// unused-variable warnings. The macros are crate-private and never exported.
 #[cfg(feature = "logging")]
 macro_rules! log_info {
     ($($arg:tt)*) => { ::log::info!($($arg)*) };
-}
-#[cfg(not(feature = "logging"))]
-macro_rules! log_info {
-    ($($arg:tt)*) => {
-        ()
-    };
 }
 
 #[cfg(feature = "logging")]
 macro_rules! log_debug {
     ($($arg:tt)*) => { ::log::debug!($($arg)*) };
 }
-#[cfg(not(feature = "logging"))]
-macro_rules! log_debug {
-    ($($arg:tt)*) => {
-        ()
-    };
-}
 
 #[cfg(feature = "logging")]
 macro_rules! log_trace {
     ($($arg:tt)*) => { ::log::trace!($($arg)*) };
-}
-#[cfg(not(feature = "logging"))]
-macro_rules! log_trace {
-    ($($arg:tt)*) => {
-        ()
-    };
 }
 
 #[cfg(feature = "logging")]
 macro_rules! log_warn {
     ($($arg:tt)*) => { ::log::warn!($($arg)*) };
 }
+
+// Accepts the four call forms of the crate:
+//   log_x!("fmt", args)
+//   log_x!(target: "t", "fmt", args)
+//   log_x!(target = "t", method = "m"; "fmt", args)
+//   log_x!(target: "t", method = "m"; "fmt", args)
+// The first two arms peel off the target and the key-value list by recursion.
 #[cfg(not(feature = "logging"))]
-macro_rules! log_warn {
-    ($($arg:tt)*) => {
-        ()
+macro_rules! log_disabled {
+    (target: $target:expr, $($rest:tt)+) => {
+        if false {
+            let _ = &$target;
+            $crate::log_disabled!($($rest)+);
+        }
+    };
+    ($($key:ident = $value:expr),+ ; $($rest:tt)+) => {
+        if false {
+            $( let _ = &$value; )+
+            $crate::log_disabled!($($rest)+);
+        }
+    };
+    ($($arg:tt)+) => {
+        if false {
+            let _ = ::core::format_args!($($arg)+);
+        }
     };
 }
 
 // Make macros accessible from all submodules via `crate::log_*!`
+#[cfg(feature = "logging")]
 pub(crate) use log_debug;
+#[cfg(feature = "logging")]
 pub(crate) use log_info;
+#[cfg(feature = "logging")]
 pub(crate) use log_trace;
+#[cfg(feature = "logging")]
 pub(crate) use log_warn;
+
+#[cfg(not(feature = "logging"))]
+pub(crate) use log_disabled;
+#[cfg(not(feature = "logging"))]
+pub(crate) use log_disabled as log_debug;
+#[cfg(not(feature = "logging"))]
+pub(crate) use log_disabled as log_info;
+#[cfg(not(feature = "logging"))]
+pub(crate) use log_disabled as log_trace;
+#[cfg(not(feature = "logging"))]
+pub(crate) use log_disabled as log_warn;
 
 extern crate core;
 
@@ -519,4 +540,36 @@ mod guides {
     struct OperatorsSelection;
     #[doc = include_str!("../docs/operators/survivor.md")]
     struct OperatorsSurvivor;
+}
+
+#[cfg(all(test, not(feature = "logging")))]
+mod disabled_log_macro_tests {
+    use std::cell::Cell;
+
+    /// Without `logging` the macros must accept every call form of the crate and must not
+    /// evaluate any argument, whether it is the target, a method or a format argument.
+    #[test]
+    fn arguments_are_accepted_in_every_form_and_never_evaluated() {
+        let calls = Cell::new(0u32);
+        let arg = || {
+            calls.set(calls.get() + 1);
+            String::from("x")
+        };
+
+        // Message only, with and without format arguments.
+        crate::log_info!("only a message");
+        crate::log_info!("message {}", arg());
+        // `target:` form.
+        crate::log_debug!(target: "t", "no arguments");
+        crate::log_debug!(target: arg(), "message {}", arg());
+        // `target = ..., method = ...;` form.
+        crate::log_trace!(target = arg(), method = arg(); "message {}", arg());
+        // `target:` then `method = ...;` form.
+        crate::log_warn!(target: arg(), method = arg(); "message {}", arg());
+        // Expression position: the whole body of a closure.
+        let in_closure = || crate::log_warn!(target: arg(), "message {}", arg());
+        in_closure();
+
+        assert_eq!(calls.get(), 0, "a disabled log macro evaluated an argument");
+    }
 }
