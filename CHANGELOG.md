@@ -70,6 +70,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Ga` is unchanged, and so are the seeded results. NSGA-III, MOEA/D, SPEA2, SMS-EMOA and IBEA do not check operators yet.
 - See `MIGRATION.md`.
 
+### Changed — Lint and build checks in CI (GitHub #304, Phase 96)
+- CI now also runs `cargo clippy --all-targets --no-default-features -- -D warnings`, in its own job (`clippy_no_default` in `rust-clippy.yml`), and any warning fails it. The existing `--all-features` job is unchanged.
+- The findings of that build are fixed at the cause, with no lint silenced. Without the `logging` feature the internal log macros now check their arguments at compile time and never evaluate them; no public API or result changes.
+- `build-perf-gate` prints the time of the test suite (`test_suite_s`) with its baseline and difference but no longer fails because of it, since adding tests is not a regression. The other metrics still fail the job.
+
 ### Fixed — Mutations that need engine state
 - `Mutation::NonUniform` now works. It returned an error in every engine although its message said that the engine applied it; `CellularEngine` and `AlpsEngine` hid the error and did not mutate. The engines now pass it the current generation and their `max_generations`.
 - `Mutation::Differential` now works in every engine with mutation, not only in `Ga`. `Nsga2Ga`, `Nsga3Ga` and `MoeaDGa` used to reject it, and the others failed or did nothing.

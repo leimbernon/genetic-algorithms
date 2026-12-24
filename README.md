@@ -95,7 +95,7 @@ To shed the `log` crate entirely for embedded / ultra-lean / wasm-only builds:
 genetic_algorithms = { version = "3.2.0", default-features = false }
 ```
 
-The `logging` feature is on by default. Disabling it removes the `log` dependency and causes all internal log emissions to expand to `()` at compile time. `LogObserver` is also unavailable without this feature.
+The `logging` feature is on by default. Disabling it removes the `log` dependency and means that no internal log message is emitted. The arguments of each message are checked at compile time but never evaluated, so there is no run-time cost. `LogObserver` is also unavailable without this feature.
 
 The `parallel` feature is also on by default. Disable via `default-features = false` to shed the `rayon` + `crossbeam` dependencies for embedded / wasm-only builds:
 

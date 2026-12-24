@@ -29,7 +29,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for a map of the codebase and [
 All contributions must pass the following checks before merging:
 
 - **Tests** — `cargo test` and `cargo test --features serde` must both pass with zero failures. Every change must have corresponding tests.
-- **Clippy** — `cargo clippy --all-targets --all-features` must produce zero warnings. CI runs Clippy automatically on every PR.
+- **Clippy** — `cargo clippy --all-targets --all-features` and `cargo clippy --all-targets --no-default-features -- -D warnings` must both produce zero warnings. CI runs both on every PR.
 - **Rustdoc** — `cargo doc --no-deps` must produce zero warnings. All public API items require doc comments (`///`).
 - **No `panic!` in library code** — return `Result<T, GaError>` instead. Tests may use `.unwrap()`.
 - **No manual threading** — use `rayon` (`par_iter`, `into_par_iter`) for parallelism. Do not use `std::thread::spawn`, `Arc<Mutex<>>`, or `sync_channel`.

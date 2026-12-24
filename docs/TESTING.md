@@ -189,11 +189,13 @@ Tests are executed in two separate GitHub Actions workflows on every pull reques
 - Note: runs with default features only; serde, observer, and visualization feature flags are
   not tested in CI automatically.
 
-**`rust-clippy.yml` — Lint Check** (`clippy_check` job)
+**`rust-clippy.yml` — Lint Check** (`clippy_check` and `clippy_no_default` jobs)
 - Trigger: pull request (all branches)
 - Runner: `ubuntu-latest`
-- Steps: `cargo clippy --all-targets --all-features --message-format=json`, results uploaded
-  as a SARIF report to the GitHub Security tab via `github/codeql-action/upload-sarif`.
+- `clippy_check`: `cargo clippy --all-targets --all-features --message-format=json`, results
+  uploaded as a SARIF report to the GitHub Security tab via `github/codeql-action/upload-sarif`.
+- `clippy_no_default`: `cargo clippy --all-targets --no-default-features -- -D warnings`. Any
+  warning fails the job, which is its own check on the pull request. It uploads no SARIF report.
 
 PRs must pass both workflows before merging. Additionally, the project convention (see
 `CLAUDE.md`) requires that the following commands all succeed locally before submitting a PR:

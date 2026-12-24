@@ -156,8 +156,8 @@ entirely through a different mechanism — disable it via:
 genetic_algorithms = { version = "3.2.0", default-features = false }
 ```
 
-With `logging` off, all internal log emissions expand to `()` at compile time (zero overhead,
-no code generation). `LogObserver` is not exported. You can re-enable it selectively alongside
+With `logging` off, no internal log message is emitted: the arguments of each message are checked
+at compile time but never evaluated, so there is no run-time cost. `LogObserver` is not exported. You can re-enable it selectively alongside
 other disabled-by-default features:
 
 ```toml
