@@ -167,7 +167,10 @@ fn permutation_ga() -> Ga<Perm> {
 #[test]
 fn contract_custom_operator_runs_end_to_end() {
     let operator = Arc::new(CountingSwap::default());
+    // Seeded because a run that reaches the optimum stops early, before generation 4.
+    // Unseeded, that happened in about 1 run in 200.
     let mut ga = permutation_ga()
+        .with_rng_seed(42)
         .with_local_search_operator(operator.clone())
         .with_local_search_configuration(LocalSearchConfiguration::default())
         .build()
