@@ -467,10 +467,14 @@ Plans:
   - Reproduce first: #308 was found by reading the code. `Ga::build()` calls `operator_compat_check` (`src/validators/generic_validator.rs`); reuse it, do not write a second check.
   - Verifying this phase closes #308.
 
-**Plans**: 0 plans
+**Plans**: 2 plans
 
 Plans:
-- [ ] TBD (run /gsd-plan-phase 95 to break down)
+**Wave 1**
+- [ ] 95-01-PLAN.md — `check_operators` on `LinearChromosome` and the operator check in `validate()` of the three engines, tests first (OPC-01, OPC-02)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 95-02-PLAN.md — rustdoc, CHANGELOG, MIGRATION, docs pages and the phase gate (OPC-03)
 
 ### Phase 96: Clippy Gate Without Default Features
 
