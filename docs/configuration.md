@@ -477,14 +477,30 @@ genetic_algorithms = { version = "3.2.0", features = ["serde"] }
 Set via `with_rng_seed(u64)`. When set, all internal random number generators are seeded
 deterministically from this value.
 
-For `Ga`, both run loops (`run` and `run_with_callback`) draw from per-run random streams keyed by
-the seed, the generation, the stage and the index of the work item (a couple, a contestant or an
-individual), so the result does not depend on thread scheduling:
+For `Ga`, `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga`, the run loops draw from per-run random streams
+keyed by the seed, the engine and what the work is, so the result does not depend on thread
+scheduling:
 
 - The same seed gives the same result at any thread count.
 - The same seed gives the same result with or without the `parallel` feature.
 - The thread count is chosen with the rayon pool: a dedicated `rayon::ThreadPool` entered with
   `install`, or `RAYON_NUM_THREADS` for the global pool. `with_threads` does not change it.
+- The `number_of_threads` of an island configuration does not change the result either.
+
+The streams of each engine are keyed by:
+
+| Engine | Stream keys |
+|--------|-------------|
+| `Ga` | generation, stage and index of the work item (a couple, a contestant or an individual) |
+| `IslandGa` | island index for each island's initial population and generations; generation plus source island for migration |
+| `Nsga2Ga` | generation for the offspring; individual index for evaluation |
+| `IslandNsga2Ga` | island index for each island's initial population and generations; individual index when the initial population is evaluated |
+
+Islands with the same configuration still evolve differently, because their index differs.
+
+`IslandGa` takes the seed of the run from island 0 (`config_for_island(0)`). The `rng_seed` of the
+other island configurations is ignored, and with no seed on island 0 the run is unseeded even when
+another island sets one. `IslandNsga2Ga` has a single `GaConfiguration`, so its seed is that one.
 
 ```rust
 // ga.with_rng_seed(42)
@@ -498,9 +514,8 @@ Limits of the guarantee:
 - User code that starts its own rayon work inside a fitness function, repair, batch evaluator or
   local search operator and draws from `make_rng()` there is not covered, because those threads
   have no work item.
-- The other engines (`IslandGa`, `Nsga2Ga`, `IslandNsga2Ga`) keep the previous behaviour: a seeded
-  run is repeatable only when the thread count is also the same, and a different thread count may
-  change the result.
+- `IslandGa` and `IslandNsga2Ga` apply the configured seed before they build their populations, so
+  a seed set only with `rng::set_seed` does not seed them. Use `with_rng_seed`.
 
 ---
 

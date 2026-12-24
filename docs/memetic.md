@@ -358,7 +358,7 @@ When local search is configured, `GenerationStats.local_search` is `Some(LocalSe
 
 - **Penalised fitness**: When a penalty strategy is configured, the `fitness_fn` handed to the operator already returns penalised fitness. The engine does not penalise the result again, and delta hooks are bypassed. (D-01)
 - **FeasibilityRules ignored**: `ConstraintHandling::FeasibilityRules` does not affect local search. (D-03)
-- **Reproducibility**: The local search step is reproducible for any thread count (per-call RNG keyed by seed, generation, candidate index), and so is a whole seeded `Ga` run: with `with_rng_seed` it gives the same result at any rayon thread count. This covers `Ga` only. User code that starts its own rayon work inside a local search operator and draws from `make_rng()` there is not covered; use `ctx.rng`. (D-10)
+- **Reproducibility**: The local search step is reproducible for any thread count (per-call RNG keyed by seed, generation, candidate index), and so is a whole seeded `Ga` run: with `with_rng_seed` it gives the same result at any rayon thread count. The guarantee also holds for seeded `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` runs (see [RNG Seed](configuration.md#rng-seed-reproducibility)). User code that starts its own rayon work inside a local search operator and draws from `make_rng()` there is not covered; use `ctx.rng`. (D-10)
 - **Deadline**: No new local search calls start after `with_max_duration_secs`; on wasm32 there is no deadline and `elapsed` stays 0.
 - **FixedFitness**: Treated as minimisation for `is_better`.
 - **Lexicase**: Under `run_lexicase`, an operator must update per-case scores itself.

@@ -486,7 +486,7 @@ When `adaptive_ga = false`:
 
 ### Multithreading & Performance
 
-- `with_threads(n)` is kept for compatibility and does not change the thread count. The `rayon` pool decides it: the global pool (`RAYON_NUM_THREADS`) or a dedicated `rayon::ThreadPool` entered with `install`. A seeded `Ga` run gives the same result at any thread count.
+- `with_threads(n)` is kept for compatibility and does not change the thread count. The `rayon` pool decides it: the global pool (`RAYON_NUM_THREADS`) or a dedicated `rayon::ThreadPool` entered with `install`. A seeded `Ga`, `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` run gives the same result at any thread count. See [RNG Seed](docs/configuration.md#rng-seed-reproducibility) for the stream keys and the island 0 seed rule of `IslandGa`.
 - Selection, crossover, mutation, and fitness evaluation are parallelized each generation.
 - `Cow<[Gene]>` prevents needless cloning of DNA vectors.
 - `select_nth_unstable_by()` used over full sort when finding top-k individuals.

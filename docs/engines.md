@@ -167,6 +167,20 @@ println!(
 );
 ```
 
+### Reproducibility
+
+A run seeded with `with_rng_seed` gives the same islands and the same best chromosome at any rayon
+thread count and with any per-island `number_of_threads`.
+
+- The seed of the run is the `rng_seed` of island 0. The seeds of the other island configurations
+  are ignored, and with no seed on island 0 the run is unseeded.
+- Each island has its own stream for its initial population and for each generation, so islands
+  with identical configuration still evolve differently.
+- Migration streams are keyed by the generation and the source island.
+
+The stream keys and the limits of the guarantee are in
+[RNG Seed](configuration.md#rng-seed-reproducibility).
+
 ---
 
 ## `GpGa<N>` — Genetic Programming
@@ -439,6 +453,17 @@ front across all islands. That front is built only when a call is due, by mergin
 island, so a callback after every generation adds that cost to each generation: choose
 `generations_to_callback` accordingly. `IslandNsga2Ga` has no observer, so the outcome is the only
 way to read how the run ended. After a stop, that generation's migration is skipped.
+
+### Reproducibility
+
+A run seeded with `with_rng_seed` gives the same Pareto front at any rayon thread count. Evaluation
+draws from a stream per individual index, so it does not matter which worker evaluates whom.
+
+`IslandNsga2Ga` gives the same result at any thread count too: each island has its own stream, and
+its Pareto migration draws nothing.
+
+The stream keys and the limits of the guarantee are in
+[RNG Seed](configuration.md#rng-seed-reproducibility).
 
 ---
 
