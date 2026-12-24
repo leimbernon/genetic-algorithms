@@ -365,7 +365,7 @@ Plans:
   - Re-pin `tests/test_f64_fingerprint.rs` (enforced on macos-aarch64) and the seeded cases in `tests/golden/` deliberately and once, in their own commit, with the CHANGELOG/MIGRATION entry (RNG-06). `SmallRng` output still differs between wasm32 and native; document it.
   - Edits the Ga run loops, so it follows Phase 91. May run in parallel with Phase 92. Phase 94 reuses this phase's context.
 
-**Plans**: 5/6 plans executed
+**Plans**: 6/6 plans executed
 
 Plans:
 **Wave 1**
@@ -382,7 +382,7 @@ Plans:
 - [x] 93-05-PLAN.md — One re-pin commit with CHANGELOG and MIGRATION (rastrigin golden on the default pool, local search baseline, `PIN_ISLAND_GA`, `Ga` case in the f64 fingerprints); memetic examples on the default pool with the memetic docs and reference table (wave 4)
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 93-06-PLAN.md — `with_threads` rustdoc and reproducibility docs (README, configuration, traits, AOS, architecture); phase gate on stable and 1.95 with no skipped test and an unchanged public API (wave 5)
+- [x] 93-06-PLAN.md — `with_threads` rustdoc and reproducibility docs (README, configuration, traits, AOS, architecture); phase gate on stable and 1.95 with no skipped test and an unchanged public API (wave 5)
 
 ### Phase 94: Per-Run RNG for Island and NSGA-II Engines
 
@@ -415,7 +415,7 @@ Phases execute in numeric order (90 → 91 → 92 → 93 → 94). After Phase 90
 | 90. MSRV Raise to 1.95 | 3/3 | In Progress | - |
 | 91. Constraint Handling After Generation 0 | 3/3 | In Progress | - |
 | 92. Wall-Clock Limit & Cooperative Stop for Island and NSGA-II | 3/3 | In Progress | - |
-| 93. Per-Run RNG Context for Ga | 5/6 | In Progress | - |
+| 93. Per-Run RNG Context for Ga | 6/6 | In Progress | - |
 | 94. Per-Run RNG for Island and NSGA-II Engines | 0/TBD | Not started | - |
 
 *Progress for shipped milestones is preserved in `.planning/milestones/` (v3.1.0: `v3.1.0-ROADMAP.md`; Phases 1-84: `v3.0.0-ROADMAP.md`).*

@@ -4,17 +4,17 @@ milestone: v3.2.0
 milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 93
 current_phase_name: Per-Run RNG Context for Ga
-status: executing
-stopped_at: Completed 93-05-PLAN.md
-last_updated: "2026-12-24T08:32:37.056Z"
+status: verifying
+stopped_at: Completed 93-06-PLAN.md
+last_updated: "2026-12-24T08:43:05.753Z"
 last_activity: 2026-12-24
 last_activity_desc: Phase 93 execution started
-state_head: 52059d7185f12b9875686295259b0fce8ee40b4d
+state_head: 7608f73c182b2788f050214b82714e1ea820629e
 progress:
   total_phases: 4
   completed_phases: 2
   total_plans: 15
-  completed_plans: 14
+  completed_plans: 15
   percent: 50
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-20)
 
 Phase: 93 (Per-Run RNG Context for Ga) — EXECUTING
 Plan: 6 of 6
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-24 — Phase 93 execution started
 
 Progress: [█████░░░░░] 50%
@@ -115,8 +115,8 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-24T08:32:36.959Z
-Stopped at: Completed 93-05-PLAN.md
+Last session: 2026-12-24T08:43:05.646Z
+Stopped at: Completed 93-06-PLAN.md
 Resume file: None
 
 Next: `/gsd-plan-phase 90`
@@ -139,6 +139,7 @@ Next: `/gsd-plan-phase 90`
 | Phase 93 P03 | 50 min | 3 tasks | 8 files |
 | Phase 93 P04 | 35 min | 2 tasks | 2 files |
 | Phase 93 P05 | 25min | 2 tasks | 12 files |
+| Phase 93 P06 | 25 min | 2 tasks | 7 files |
 
 ## Decisions
 
@@ -160,3 +161,5 @@ Next: `/gsd-plan-phase 90`
 - [Phase 93]: EdgeRecombination sorts unvisited neighbours so ties go to the smallest gene id (D-10)
 - [Phase 93]: 93-04: isolation tests passed on first run, no src change; make_rng_stream pinned at 0820f71 values; unseeded ga_run bench within 1.4 % of 0820f71
 - [Phase 93]: 93-05: PIN_ISLAND_GA did not move under the stable survivor sorts, so only the Ga f64 fingerprint (engine_ga), rastrigin golden and 8 local search fingerprints were re-pinned
+- [Phase 93]: 93-06: docs state the thread-count guarantee for Ga only; other engines keep the same-seed-and-thread-count caveat until Phase 94
+- [Phase 93]: 93-06: test_operations has two flaky tests (local_search contract_runs_under_every_strategy, lexicase diversity) at 0820f71 too; deferred, see deferred-items.md

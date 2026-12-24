@@ -21,11 +21,11 @@ Minor release — additive APIs only. `run()` signatures unchanged. Every item c
 ### Reproducible seeding (#300)
 
 - [x] **RNG-01**: `Ga` owns a per-run RNG context seeded from `with_rng_seed`; selection, crossover, mutation and survivor draw from deterministic streams keyed by generation/individual instead of the global counter
-- [ ] **RNG-02**: A seeded `Ga` run gives the same best fitness with `with_threads(1)` and `with_threads(4)`
+- [x] **RNG-02**: A seeded `Ga` run gives the same best fitness with `with_threads(1)` and `with_threads(4)`
 - [ ] **RNG-03**: `IslandGa` derives distinct deterministic streams per island and for migration; seeded runs are thread-count independent
 - [ ] **RNG-04**: `Nsga2Ga` and island NSGA-II use the per-run context with the same thread-count independence
 - [x] **RNG-05**: Two seeded runs on different threads of one process do not affect each other's results
-- [ ] **RNG-06**: `rng::set_seed` / `make_rng` keep working as a compatibility shim; unseeded behaviour unchanged; the changed numeric output of seeded runs (and re-pinned f64 fingerprints) is documented in CHANGELOG and MIGRATION
+- [x] **RNG-06**: `rng::set_seed` / `make_rng` keep working as a compatibility shim; unseeded behaviour unchanged; the changed numeric output of seeded runs (and re-pinned f64 fingerprints) is documented in CHANGELOG and MIGRATION
 
 ### Constraint handling (#297)
 
@@ -73,9 +73,9 @@ Minor release — additive APIs only. `run()` signatures unchanged. Every item c
 | RUN-06 | Phase 92 | Complete |
 | RUN-07 | Phase 92 | Complete |
 | RNG-01 | Phase 93 | Complete |
-| RNG-02 | Phase 93 | Pending |
+| RNG-02 | Phase 93 | Complete |
 | RNG-05 | Phase 93 | Complete |
-| RNG-06 | Phase 93 | Pending |
+| RNG-06 | Phase 93 | Complete |
 | RNG-03 | Phase 94 | Pending |
 | RNG-04 | Phase 94 | Pending |
 
