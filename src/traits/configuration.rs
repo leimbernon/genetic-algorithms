@@ -312,8 +312,9 @@ pub trait ConfigurationT:
     ///
     /// The thread count comes from the rayon pool the run executes in: the global
     /// pool (sized by `RAYON_NUM_THREADS`) or a dedicated `rayon::ThreadPool`
-    /// entered with `install`. A seeded [`Ga`](crate::ga::Ga) run gives the same
-    /// result at any thread count.
+    /// entered with `install`. A seeded [`Ga`](crate::ga::Ga), `IslandGa`,
+    /// `Nsga2Ga` or `IslandNsga2Ga` run gives the same result at any rayon thread
+    /// count.
     fn with_threads(self, number_of_threads: usize) -> Self;
     /// Sets the survivor-selection strategy (fitness-based or age-based).
     fn with_survivor_method(self, method: Survivor) -> Self;
@@ -343,9 +344,9 @@ pub trait ConfigurationT:
 
     /// Sets the RNG seed for reproducible runs.
     ///
-    /// A seeded `Ga` run gives the same result at any rayon thread count. The
-    /// other engines (`IslandGa`, `Nsga2Ga`, `IslandNsga2Ga`) are reproducible
-    /// only on the same thread count.
+    /// A seeded `Ga`, `IslandGa`, `Nsga2Ga` or `IslandNsga2Ga` run gives the same
+    /// result at any rayon thread count. `IslandGa` takes its seed from the
+    /// configuration of island 0.
     fn with_rng_seed(self, seed: u64) -> Self;
 
     // --- Adaptive Operator Selection (AOS) configuration ---

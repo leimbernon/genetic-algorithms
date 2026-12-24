@@ -410,9 +410,9 @@ pub struct GaConfiguration {
     /// Optional RNG seed for reproducible runs.
     ///
     /// When set, all random number generators in operators are seeded
-    /// deterministically from this value. A seeded `Ga` run gives the same
-    /// result at any rayon thread count. The other engines (`IslandGa`,
-    /// `Nsga2Ga`, `IslandNsga2Ga`) are reproducible only on the same thread count.
+    /// deterministically from this value. A seeded `Ga`, `IslandGa`, `Nsga2Ga` or
+    /// `IslandNsga2Ga` run gives the same result at any rayon thread count.
+    /// `IslandGa` takes its seed from the configuration of island 0.
     pub(crate) rng_seed: Option<u64>,
     /// Optional crossover operator portfolio for AOS.
     /// When `Some(Vec<Crossover>)`, AOS selects among these operators dynamically.

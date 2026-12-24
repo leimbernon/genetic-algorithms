@@ -139,7 +139,8 @@ where
         // Calculate fitness in parallel for chromosomes that have not yet been evaluated.
         // NaN fitness indicates a chromosome whose fitness has never been computed.
         // One stream per chromosome, keyed by its position, so a fitness function that draws
-        // gives the same result on any thread. Outside a seeded `Ga` run the fork is a no-op.
+        // gives the same result on any thread. On the legacy path (no engine stream) the fork
+        // is a no-op.
         let (items, _fork) = crate::rng::fork();
         #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
         self.chromosomes

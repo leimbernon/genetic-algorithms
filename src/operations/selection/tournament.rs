@@ -59,8 +59,9 @@ where
     let total_contestants = couples * num_parents;
 
     // One stream per contestant, keyed by its position, so the winners do not depend on which
-    // thread runs which tournament. Outside a seeded `Ga` run (IslandGa, GpGa, direct callers)
-    // the fork is a no-op and the draws stay on the legacy global counter.
+    // thread runs which tournament. In code outside a run of `Ga`, `IslandGa`, `Nsga2Ga` or
+    // `IslandNsga2Ga` (`GpGa`, direct callers) the fork is a no-op and the draws stay on the
+    // legacy global counter.
     let (items, _fork) = crate::rng::fork();
 
     // Use rayon to run tournaments in parallel — each iteration picks 2 random contestants

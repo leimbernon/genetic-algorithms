@@ -1,4 +1,5 @@
 //! Isolation of seeded `Ga` runs inside one process (Phase 93, RNG-05 and RNG-06).
+//! The binary also covers `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` (Phase 94).
 //!
 //! These tests read and set the legacy global seed and compare draws with the 3.1
 //! formula, so they race with each other and with any test that calls `set_seed`.
@@ -12,11 +13,16 @@
 //!   `no_context_leak_after_run`, `no_context_leak_after_panic`
 //! - RNG-06 and D-02: `unseeded_runs_differ`, `legacy_shim_formula`
 //! - D-06: `second_run_same_keys`
+//! - Phase 94, RNG-03 and RNG-04: `concurrent_engine_runs_isolated`,
+//!   `unseeded_engine_runs_differ`, `engine_second_run_same_keys`,
+//!   `no_context_leak_after_engine_runs`
 
 use genetic_algorithms::chromosomes::Range as RangeChromosome;
 use genetic_algorithms::configuration::{LocalSearchConfiguration, ProblemSolving};
 use genetic_algorithms::ga::Ga;
 use genetic_algorithms::genotypes::Range as RangeGene;
+use genetic_algorithms::island::configuration::MigrationPolicy;
+use genetic_algorithms::island::topology::MigrationTopology;
 use genetic_algorithms::operations::{
     Crossover, GaussianParams, LocalSearch, LocalSearchApplicationStrategy, LocalSearchMode,
     Mutation, Selection, Survivor,
@@ -32,12 +38,15 @@ use rand::Rng;
 use rand::SeedableRng;
 #[cfg(feature = "parallel")]
 use std::ops::ControlFlow;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier, Mutex};
 
 // The multi-case fixture of the engine tests, for the lexicase loop.
 #[allow(dead_code)]
 mod structures;
+// The fixtures of the island engines, shared with the determinism binary.
+#[allow(dead_code)]
+mod rng_engines;
 
 static LOCK: Mutex<()> = Mutex::new(());
 
@@ -519,5 +528,206 @@ fn legacy_shim_accepts_seeds_above_i64_max() {
         assert_eq!(d1, want1, "seed {seed}, draw 1");
     }
 
+    rng::set_seed(None);
+}
+
+// ─── Phase 94: the island and NSGA-II engines ────────────────────────────────
+
+fn island_engine_value(
+    seed: Option<u64>,
+) -> genetic_algorithms::island::IslandGa<RangeChromosome<f64>> {
+    rng_engines::island_engine(
+        rng_engines::island_setup(MigrationPolicy::BestReplaceWorst, MigrationTopology::Ring),
+        vec![rng_engines::island_ga_config(seed)],
+    )
+}
+
+fn island_run(seed: Option<u64>) -> u64 {
+    rng_engines::run_island(island_engine_value(seed))
+}
+
+fn nsga2_run(seed: Option<u64>) -> u64 {
+    rng_engines::run_nsga2(rng_engines::nsga2_engine(24, seed))
+}
+
+fn island_nsga2_run(seed: Option<u64>) -> u64 {
+    rng_engines::run_island_nsga2(rng_engines::island_nsga2_engine(seed))
+}
+
+type EngineRun = fn(Option<u64>) -> u64;
+
+/// One run of each engine, with its name and its seed.
+const ENGINE_RUNS: [(&str, EngineRun, u64); 3] = [
+    ("IslandGa", island_run, 31),
+    ("Nsga2Ga", nsga2_run, 32),
+    ("IslandNsga2Ga", island_nsga2_run, 33),
+];
+
+/// Foreign draws that also reset the global seed. Finite, so a run thread that picks
+/// one of these jobs up while it waits always gets back to its own work.
+fn noise() {
+    let draw = |_| {
+        rng::set_seed(Some(99));
+        let _ = rng::make_rng().random::<u64>();
+    };
+    #[cfg(feature = "parallel")]
+    {
+        use rayon::prelude::*;
+        (0..64).into_par_iter().for_each(draw);
+    }
+    #[cfg(not(feature = "parallel"))]
+    (0..64).for_each(draw);
+}
+
+#[test]
+fn concurrent_engine_runs_isolated() {
+    let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+    // Alone-results first, one run at a time.
+    let alone: Vec<u64> = ENGINE_RUNS
+        .iter()
+        .map(|&(_, run, seed)| on_pool(4, || run(Some(seed))))
+        .collect();
+
+    #[cfg(feature = "parallel")]
+    let pool = Arc::new(
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(4)
+            .build()
+            .expect("shared pool"),
+    );
+
+    // Jobs 0 to 2 are the engines of `ENGINE_RUNS`; job 3 is the noise.
+    let mut order = [0usize, 1, 2, 3];
+    for repetition in 0..10 {
+        order.rotate_left(1);
+        let barrier = Arc::new(Barrier::new(order.len()));
+        let running = Arc::new(AtomicUsize::new(ENGINE_RUNS.len()));
+        let mut handles = Vec::new();
+        for job in order {
+            let barrier = Arc::clone(&barrier);
+            let running = Arc::clone(&running);
+            #[cfg(feature = "parallel")]
+            let pool = Arc::clone(&pool);
+            let handle = std::thread::spawn(move || {
+                barrier.wait();
+                let work = || match ENGINE_RUNS.get(job) {
+                    Some(&(_, run, seed)) => Some(run(Some(seed))),
+                    None => {
+                        noise();
+                        None
+                    }
+                };
+                let on_shared = || {
+                    #[cfg(feature = "parallel")]
+                    return pool.install(work);
+                    #[cfg(not(feature = "parallel"))]
+                    return work();
+                };
+                if job < ENGINE_RUNS.len() {
+                    // Counted down also on a panic, so the noise job always ends.
+                    let _done = CountDown(&running);
+                    on_shared()
+                } else {
+                    while running.load(Ordering::SeqCst) > 0 {
+                        let _ = on_shared();
+                    }
+                    None
+                }
+            });
+            handles.push((job, handle));
+        }
+        for (job, handle) in handles {
+            let got = handle.join().expect("job thread must not panic");
+            if let Some(got) = got {
+                assert_eq!(
+                    got, alone[job],
+                    "{}, repetition {repetition}",
+                    ENGINE_RUNS[job].0
+                );
+            }
+        }
+    }
+    rng::set_seed(None);
+}
+
+/// Decrements the counter when dropped.
+struct CountDown<'a>(&'a AtomicUsize);
+
+impl Drop for CountDown<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+#[test]
+fn unseeded_engine_runs_differ() {
+    let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    for (name, run, _) in ENGINE_RUNS {
+        assert_ne!(run(None), run(None), "{name}: two unseeded runs");
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_in = Arc::clone(&stop);
+        let holder = std::thread::spawn(move || {
+            while !stop_in.load(Ordering::Relaxed) {
+                rng::set_seed(Some(5));
+            }
+        });
+        let (x, y) = (run(None), run(None));
+        stop.store(true, Ordering::Relaxed);
+        holder.join().expect("holder thread");
+        assert_ne!(x, y, "{name}: two unseeded runs beside a global seed");
+    }
+    rng::set_seed(None);
+}
+
+#[test]
+fn engine_second_run_same_keys() {
+    let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+    let mut island = island_engine_value(Some(31))
+        .build()
+        .expect("IslandGa build should succeed");
+    let mut island_print = || {
+        let best = island.run().expect("IslandGa run should succeed");
+        rng_engines::island_fingerprint(&island, &best)
+    };
+    assert_eq!(island_print(), island_print(), "IslandGa");
+
+    let mut nsga2 = rng_engines::nsga2_engine(24, Some(32));
+    let mut nsga2_print = || {
+        let front = nsga2.run().expect("Nsga2Ga run should succeed");
+        rng_engines::front_fingerprint(
+            front
+                .individuals
+                .iter()
+                .map(|i| (i.objectives.as_slice(), &i.chromosome)),
+        )
+    };
+    assert_eq!(nsga2_print(), nsga2_print(), "Nsga2Ga");
+
+    let mut island_nsga2 = rng_engines::island_nsga2_engine(Some(33));
+    let mut island_nsga2_print = || {
+        island_nsga2
+            .run()
+            .expect("IslandNsga2Ga run should succeed");
+        rng_engines::island_nsga2_fingerprint(&island_nsga2)
+    };
+    assert_eq!(island_nsga2_print(), island_nsga2_print(), "IslandNsga2Ga");
+    rng::set_seed(None);
+}
+
+#[cfg(feature = "parallel")]
+#[test]
+fn no_context_leak_after_engine_runs() {
+    let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(4)
+        .build()
+        .expect("dedicated pool");
+    for (_, run, seed) in ENGINE_RUNS {
+        pool.install(|| run(Some(seed)));
+        assert_on_legacy_path(&pool, seed);
+    }
     rng::set_seed(None);
 }

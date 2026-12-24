@@ -146,7 +146,7 @@ where
     U::Gene: GeneT,
 {
     // One stream per individual, keyed by its position, so the result does not depend on
-    // which thread builds which individual. Outside a seeded `Ga` run this is a no-op.
+    // which thread builds which individual. On the legacy path (no engine stream) this is a no-op.
     let (items, _fork) = crate::rng::fork();
     #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
     let result = (0..count)
