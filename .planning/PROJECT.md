@@ -126,6 +126,7 @@ Eliminated unnecessary heap allocations, reduced algorithmic complexity, and imp
 - ✓ `PermutationHillClimbing` and `SimulatedAnnealing` local search for `UniqueChromosome` (optional `MoveDelta` hook, build-time permutation guard) + TSP memetic example — v3.1.0 Phase 89 (#296, #153)
 - ✓ Per-run RNG context for `Ga`: seeded result independent of `with_threads`, no cross-run interference, `rng::set_seed`/`make_rng` kept as shim, re-pinned goldens documented in CHANGELOG/MIGRATION — v3.2.0 Phase 93 (#300, RNG-01/02/05/06)
 - ✓ Per-run RNG context for `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga`: seeded result independent of thread count, distinct island and migration streams, no cross-run interference — v3.2.0 Phase 94 (#300, RNG-03/04)
+- ✓ `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` reject operators that are invalid for the chromosome, through `LinearChromosome::check_operators` — v3.2.0 Phase 95 (#308, OPC-01..03)
 
 ### Active
 
@@ -140,7 +141,7 @@ Eliminated unnecessary heap allocations, reduced algorithmic complexity, and imp
 - [ ] Open Phase 94 review findings closed (per-run RNG) — #305
 - [ ] Standard and lexicase run loops share one inner loop — #307
 - [ ] Known defects from the v3.2.0 pre-release audit fixed — #306
-- [ ] `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` reject incompatible operators at `build()` — #308
+- [x] `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` reject incompatible operators at `build()` — #308
 - [ ] Objective closures on `Nsga2Ga` and `IslandNsga2Ga` — #309
 - [ ] `IslandGa` honours the stagnation limit and the convergence threshold — #310
 - [ ] `with_seeds` on `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` — #311
@@ -241,4 +242,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-24 after Phase 93*
+*Last updated: 2026-12-24 after Phase 95*
