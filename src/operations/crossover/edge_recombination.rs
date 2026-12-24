@@ -14,7 +14,8 @@ use std::collections::{HashMap, HashSet};
 ///    neighbours in either parent (circular: first and last genes are adjacent).
 /// 2. Starting from a chosen gene, iteratively select the next gene as the
 ///    unvisited neighbour with the fewest remaining unvisited neighbours.
-/// 3. On tie or exhausted neighbour list, fall back to a random unvisited gene
+/// 3. A tie between neighbours with equally short lists goes to the smallest gene
+///    id (D-10). An exhausted neighbour list falls back to a random unvisited gene
 ///    (D-06).
 ///
 /// # Examples
@@ -154,10 +155,13 @@ fn erx_build_child(
             break;
         }
 
-        let unvisited_neighbors: Vec<i32> = neighbors_of_current
+        let mut unvisited_neighbors: Vec<i32> = neighbors_of_current
             .into_iter()
             .filter(|id| !visited.contains(id))
             .collect();
+        // Hash-set order is arbitrary and differs between runs; sorting makes the
+        // tie-break below independent of it (D-10).
+        unvisited_neighbors.sort();
 
         current = if unvisited_neighbors.is_empty() {
             // D-06 fallback: pick a random unvisited gene
@@ -172,8 +176,9 @@ fn erx_build_child(
             remaining[rng.random_range(0..remaining.len())]
         } else {
             // Pick the unvisited neighbour with the fewest remaining unvisited
-            // neighbours (smallest adjacency list after filtering); ties favour
-            // the first element yielded by the iterator.
+            // neighbours (smallest adjacency list after filtering). `min_by_key` keeps the
+            // first minimum and the candidates are sorted, so a tie goes to the smallest
+            // gene id (D-10).
             *unvisited_neighbors
                 .iter()
                 .min_by_key(|id| {

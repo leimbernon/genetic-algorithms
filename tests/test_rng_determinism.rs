@@ -713,12 +713,16 @@ fn aos_run(strategy: genetic_algorithms::aos::AosStrategy, seed: u64) -> u64 {
 #[test]
 fn aos_thread_count_independent() {
     use genetic_algorithms::aos::AosStrategy;
-    let strategies: [(&str, fn() -> AosStrategy); 3] = [
-        ("probability matching", AosStrategy::pm_default),
-        ("adaptive pursuit", AosStrategy::ap_default),
-        ("multi-armed bandit", AosStrategy::mab_default),
-    ];
-    for (name, strategy) in strategies {
+    for name in [
+        "probability matching",
+        "adaptive pursuit",
+        "multi-armed bandit",
+    ] {
+        let strategy = || match name {
+            "probability matching" => AosStrategy::pm_default(),
+            "adaptive pursuit" => AosStrategy::ap_default(),
+            _ => AosStrategy::mab_default(),
+        };
         assert_same_on_pools(name, || aos_run(strategy(), 42));
     }
 }
