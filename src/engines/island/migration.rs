@@ -3,7 +3,9 @@ use crate::island::configuration::{IslandConfiguration, MigrationPolicy};
 use crate::island::topology::neighbors;
 use crate::nsga2::pareto::ParetoIndividual;
 use crate::population::Population;
+use crate::rng::ItemStreams;
 use crate::traits::ChromosomeT;
+use rand::rngs::SmallRng;
 use rand::Rng;
 use std::sync::Arc;
 
@@ -11,6 +13,11 @@ use std::sync::Arc;
 ///
 /// Selects migrants from each island and distributes them to neighbor islands
 /// according to the configured topology and migration policy.
+///
+/// Inside a seeded [`IslandGa`](crate::island::IslandGa) run, each source island's
+/// migrants, and the positions they replace, come from that island's stream for the
+/// generation. Called directly, the function draws from the global seed and counter
+/// of [`crate::rng`], with one generator for all source islands.
 ///
 /// # Arguments
 ///
@@ -71,19 +78,34 @@ where
         }
     }
 
+    // One generator per source island, each on that island's stream. On the legacy
+    // path (a direct call) every source island shares one generator, as in 3.1.
+    let (items, _fork) = crate::rng::fork();
+    let mut rngs: Vec<SmallRng> = if items == ItemStreams::Legacy {
+        vec![crate::rng::make_rng()]
+    } else {
+        (0..num_islands)
+            .map(|source_idx| {
+                let _item = items.enter(source_idx);
+                crate::rng::make_rng()
+            })
+            .collect()
+    };
+    let generators = rngs.len();
+
     // Collect migrants from each island based on policy
-    let mut rng = crate::rng::make_rng();
     let mut all_migrants: Vec<Arc<Vec<U>>> = Vec::with_capacity(num_islands);
-    for island in islands.iter() {
+    for (source_idx, island) in islands.iter().enumerate() {
+        let rng = &mut rngs[source_idx % generators];
         let migrants = match config.migration_policy {
             MigrationPolicy::BestReplaceWorst => {
                 select_best(island, config.migration_count, problem_solving)
             }
             MigrationPolicy::RandomReplaceWorst | MigrationPolicy::RandomReplaceRandom => {
-                select_random(island, config.migration_count, &mut rng)
+                select_random(island, config.migration_count, rng)
             }
             MigrationPolicy::TournamentMigrant => {
-                select_tournament(island, config.migration_count, problem_solving, &mut rng)
+                select_tournament(island, config.migration_count, problem_solving, rng)
             }
         };
         all_migrants.push(Arc::new(migrants));
@@ -100,7 +122,8 @@ where
                     replace_worst(&mut islands[dest_idx], source_migrants, problem_solving);
                 }
                 MigrationPolicy::RandomReplaceRandom => {
-                    replace_random(&mut islands[dest_idx], source_migrants, &mut rng);
+                    let rng = &mut rngs[source_idx % generators];
+                    replace_random(&mut islands[dest_idx], source_migrants, rng);
                 }
             }
             crate::log_debug!(

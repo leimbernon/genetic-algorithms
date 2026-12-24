@@ -224,6 +224,8 @@ pub(crate) enum Stage {
     Extension = 11,
     /// Regrowth of the population after an extension, and its rescoring.
     Regrowth = 12,
+    /// Migrant choice and placement in `IslandGa`, with one generator per source island.
+    Migration = 13,
 }
 
 /// The stateless root of the streams of one engine run. Keys are pure functions of

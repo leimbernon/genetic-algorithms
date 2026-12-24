@@ -655,7 +655,10 @@ where
                 && gen % self.island_config.migration_interval == 0
             {
                 let migration_count = self.island_config.migration_count;
-                migrate(&mut self.islands, &self.island_config, problem_solving)?;
+                {
+                    let _g = self.rng_streams().stage(gen, Stage::Migration);
+                    migrate(&mut self.islands, &self.island_config, problem_solving)?;
+                }
                 self.notify(|obs| obs.on_migration_triggered(gen, migration_count));
             }
         }
