@@ -7,8 +7,10 @@
 /// These tests use `include_str!` so that a missing .txt file is a compile
 /// error rather than a runtime panic.
 ///
-/// NOTE: The rastrigin example runs on the default rayon pool. Its seeded output does not
-/// depend on the thread count, so this test also checks thread-count independence on CI.
+/// NOTE: The rastrigin example runs on the default rayon pool. Its seeded output must not
+/// depend on the runner's core count, so the pinned file holds on any machine. This test runs
+/// the example once and does not compare thread counts; that check lives in
+/// `tests/test_rng_determinism.rs`, which uses explicit pools of 1, 4 and 8 threads.
 use std::process::Command;
 
 /// Path to the compiled `cargo` binary — reuse the same toolchain.

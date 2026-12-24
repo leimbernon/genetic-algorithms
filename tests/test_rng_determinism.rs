@@ -6,8 +6,7 @@
 //!
 //! This binary may hold many test functions. Seeded runs no longer share the global
 //! seed and counter inside a run, and running them side by side is itself a check of
-//! RNG-05. Tests that touch the legacy global seed live in `tests/test_rng_isolation.rs`
-//! (Plan 93-04).
+//! RNG-05. Tests that touch the legacy global seed live in `tests/test_rng_isolation.rs`.
 
 use genetic_algorithms::chromosomes::Binary as BinaryChromosome;
 use genetic_algorithms::chromosomes::Range as RangeChromosome;
