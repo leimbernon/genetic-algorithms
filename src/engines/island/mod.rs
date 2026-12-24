@@ -131,6 +131,7 @@ use crate::island::migration::migrate;
 use crate::observer::IslandGaObserver;
 use crate::operations::mutation;
 use crate::population::Population;
+use crate::rng::{EngineTag, RunStreams, Stage};
 use crate::run_control::{CallbackCadence, RunClock};
 use crate::stats::GenerationStats;
 use crate::traits::{FitnessFn, InitializationFn, LinearChromosome, MutationOperator};
@@ -224,6 +225,8 @@ where
     /// When `configs` has fewer entries than `num_islands`, the last entry is
     /// repeated for the remaining islands. This allows heterogeneous evolution
     /// strategies — e.g. different mutation rates or selection methods per island.
+    /// The `rng_seed` of island 0 seeds the whole run; see
+    /// [`run_with_callback`](Self::run_with_callback).
     ///
     /// # Arguments
     ///
@@ -262,6 +265,11 @@ where
                 .last()
                 .expect("ga_configs must not be empty")
         }
+    }
+
+    /// The per-run streams, rooted in the seed of island 0 only.
+    fn rng_streams(&self) -> RunStreams {
+        RunStreams::new(self.config_for_island(0).rng_seed, EngineTag::IslandGa)
     }
 
     /// Sets the alleles template.
@@ -400,7 +408,14 @@ where
 
         self.islands = Vec::with_capacity(num_islands);
 
+        // Each island draws its initial population, and evaluates it, on its own stream
+        // of generation 0, stage Init. The method is public, so a caller who runs it
+        // outside `run()` gets the same seeded streams.
+        let _g = self.rng_streams().stage(0, Stage::Init);
+        let (items, _fork) = crate::rng::fork();
+
         for island_idx in 0..num_islands {
+            let _item = items.enter(island_idx);
             let cfg = self.config_for_island(island_idx);
             let pop_size = cfg.limit_configuration.population_size;
             let genes_per_chrom = match cfg.limit_configuration.chromosome_length {
@@ -518,6 +533,14 @@ where
     /// gives the same result as [`run`](Self::run), which equals
     /// `run_with_callback(None, 0)`.
     ///
+    /// # Reproducibility
+    ///
+    /// The seed of the run is the `rng_seed` of island 0 (`config_for_island(0)`). The
+    /// seeds of the other island configurations are ignored, and with no seed on
+    /// island 0 the run is unseeded even when other islands set one. A seeded run gives
+    /// the same result on any number of rayon threads and with any per-island
+    /// `number_of_threads`.
+    ///
     /// # Examples
     ///
     /// Stopping a run from another thread:
@@ -574,13 +597,16 @@ where
         self.termination_cause = TerminationCause::NotTerminated;
 
         self.validate()?;
+
+        // The seed of island 0 also goes to the legacy global seed, as before, for code
+        // that runs outside a work item. The run thread stays on that path between
+        // stages, so a foreign rayon job cannot see a context of this run.
+        crate::rng::set_seed(self.config_for_island(0).rng_seed);
+        let _run = crate::rng::suspend();
         self.initialize()?;
 
-        // Apply RNG seed from the first island config if configured
-        let base_config = self.config_for_island(0);
-        crate::rng::set_seed(base_config.rng_seed);
-
         // Use the first config's limit settings for the global run parameters
+        let base_config = self.config_for_island(0);
         let max_generations = base_config.limit_configuration.max_generations;
         let problem_solving = base_config.limit_configuration.problem_solving;
         let fitness_target = base_config.limit_configuration.fitness_target;
@@ -684,6 +710,12 @@ where
             })
             .collect();
 
+        // One stream per island for this generation, keyed by the island index. The item
+        // guard ends before the survivor sort, which can run foreign rayon jobs, and
+        // before the observer hook.
+        let _g = self.rng_streams().stage(gen, Stage::Offspring);
+        let (items, _fork) = crate::rng::fork();
+
         #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
         {
             use rayon::prelude::*;
@@ -701,59 +733,68 @@ where
                     ) = island_configs[idx];
                     let pop_size = limit_config.population_size;
 
-                    // Selection: returns Vec<Vec<usize>> parent index groups (island uses 2-parent crossover)
-                    let parent_pairs =
-                        selection::factory(&island.chromosomes, selection_config, num_threads, 2)?;
+                    let mut offspring: Vec<U> = {
+                        let _item = items.enter(idx);
 
-                    // Crossover: iterate over parent groups
-                    let mut rng = crate::rng::make_rng();
-                    let crossover_prob = crossover_config.probability_max.unwrap_or(1.0);
+                        // Selection: returns Vec<Vec<usize>> parent index groups (island uses 2-parent crossover)
+                        let parent_pairs = selection::factory(
+                            &island.chromosomes,
+                            selection_config,
+                            num_threads,
+                            2,
+                        )?;
 
-                    let mut offspring: Vec<U> = Vec::new();
-                    for group in &parent_pairs {
-                        let idx_a = group[0];
-                        let idx_b = group[1];
-                        let p: f64 = rng.random();
-                        if p <= crossover_prob {
-                            let children = crossover::factory(
-                                &island.chromosomes[idx_a],
-                                &island.chromosomes[idx_b],
-                                crossover_config,
-                            )?;
-                            offspring.extend(children);
-                        } else {
-                            offspring.push(island.chromosomes[idx_a].clone());
-                            offspring.push(island.chromosomes[idx_b].clone());
+                        // Crossover: iterate over parent groups
+                        let mut rng = crate::rng::make_rng();
+                        let crossover_prob = crossover_config.probability_max.unwrap_or(1.0);
+
+                        let mut offspring: Vec<U> = Vec::new();
+                        for group in &parent_pairs {
+                            let idx_a = group[0];
+                            let idx_b = group[1];
+                            let p: f64 = rng.random();
+                            if p <= crossover_prob {
+                                let children = crossover::factory(
+                                    &island.chromosomes[idx_a],
+                                    &island.chromosomes[idx_b],
+                                    crossover_config,
+                                )?;
+                                offspring.extend(children);
+                            } else {
+                                offspring.push(island.chromosomes[idx_a].clone());
+                                offspring.push(island.chromosomes[idx_b].clone());
+                            }
                         }
-                    }
 
-                    // Mutation
-                    let mut_prob = mutation_config.probability_max.unwrap_or(0.1);
-                    for child in offspring.iter_mut() {
-                        let p: f64 = rng.random();
-                        if p <= mut_prob {
-                            match &mutation_config.method {
-                                crate::operations::Mutation::Insertion
-                                | crate::operations::Mutation::Deletion => {
-                                    mutation::factory_with_chromosome_length(
-                                        mutation_config.method,
-                                        child,
-                                        None,
-                                    )?;
-                                }
-                                other => {
-                                    other.mutate(child, other)?;
+                        // Mutation
+                        let mut_prob = mutation_config.probability_max.unwrap_or(0.1);
+                        for child in offspring.iter_mut() {
+                            let p: f64 = rng.random();
+                            if p <= mut_prob {
+                                match &mutation_config.method {
+                                    crate::operations::Mutation::Insertion
+                                    | crate::operations::Mutation::Deletion => {
+                                        mutation::factory_with_chromosome_length(
+                                            mutation_config.method,
+                                            child,
+                                            None,
+                                        )?;
+                                    }
+                                    other => {
+                                        other.mutate(child, other)?;
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    // Assign fitness to offspring
-                    for child in offspring.iter_mut() {
-                        let ff = Arc::clone(&fitness_fn);
-                        child.set_fitness_fn(move |genes| ff(genes));
-                        child.calculate_fitness();
-                    }
+                        // Assign fitness to offspring
+                        for child in offspring.iter_mut() {
+                            let ff = Arc::clone(&fitness_fn);
+                            child.set_fitness_fn(move |genes| ff(genes));
+                            child.calculate_fitness();
+                        }
+                        offspring
+                    };
 
                     // Combine parent population with offspring
                     island.chromosomes.append(&mut offspring);
@@ -798,59 +839,68 @@ where
                     ) = island_configs[idx];
                     let pop_size = limit_config.population_size;
 
-                    // Selection: returns Vec<Vec<usize>> parent index groups (island uses 2-parent crossover)
-                    let parent_pairs =
-                        selection::factory(&island.chromosomes, selection_config, num_threads, 2)?;
+                    let mut offspring: Vec<U> = {
+                        let _item = items.enter(idx);
 
-                    // Crossover: iterate over parent groups
-                    let mut rng = crate::rng::make_rng();
-                    let crossover_prob = crossover_config.probability_max.unwrap_or(1.0);
+                        // Selection: returns Vec<Vec<usize>> parent index groups (island uses 2-parent crossover)
+                        let parent_pairs = selection::factory(
+                            &island.chromosomes,
+                            selection_config,
+                            num_threads,
+                            2,
+                        )?;
 
-                    let mut offspring: Vec<U> = Vec::new();
-                    for group in &parent_pairs {
-                        let idx_a = group[0];
-                        let idx_b = group[1];
-                        let p: f64 = rng.random();
-                        if p <= crossover_prob {
-                            let children = crossover::factory(
-                                &island.chromosomes[idx_a],
-                                &island.chromosomes[idx_b],
-                                crossover_config,
-                            )?;
-                            offspring.extend(children);
-                        } else {
-                            offspring.push(island.chromosomes[idx_a].clone());
-                            offspring.push(island.chromosomes[idx_b].clone());
+                        // Crossover: iterate over parent groups
+                        let mut rng = crate::rng::make_rng();
+                        let crossover_prob = crossover_config.probability_max.unwrap_or(1.0);
+
+                        let mut offspring: Vec<U> = Vec::new();
+                        for group in &parent_pairs {
+                            let idx_a = group[0];
+                            let idx_b = group[1];
+                            let p: f64 = rng.random();
+                            if p <= crossover_prob {
+                                let children = crossover::factory(
+                                    &island.chromosomes[idx_a],
+                                    &island.chromosomes[idx_b],
+                                    crossover_config,
+                                )?;
+                                offspring.extend(children);
+                            } else {
+                                offspring.push(island.chromosomes[idx_a].clone());
+                                offspring.push(island.chromosomes[idx_b].clone());
+                            }
                         }
-                    }
 
-                    // Mutation
-                    let mut_prob = mutation_config.probability_max.unwrap_or(0.1);
-                    for child in offspring.iter_mut() {
-                        let p: f64 = rng.random();
-                        if p <= mut_prob {
-                            match &mutation_config.method {
-                                crate::operations::Mutation::Insertion
-                                | crate::operations::Mutation::Deletion => {
-                                    mutation::factory_with_chromosome_length(
-                                        mutation_config.method,
-                                        child,
-                                        None,
-                                    )?;
-                                }
-                                other => {
-                                    other.mutate(child, other)?;
+                        // Mutation
+                        let mut_prob = mutation_config.probability_max.unwrap_or(0.1);
+                        for child in offspring.iter_mut() {
+                            let p: f64 = rng.random();
+                            if p <= mut_prob {
+                                match &mutation_config.method {
+                                    crate::operations::Mutation::Insertion
+                                    | crate::operations::Mutation::Deletion => {
+                                        mutation::factory_with_chromosome_length(
+                                            mutation_config.method,
+                                            child,
+                                            None,
+                                        )?;
+                                    }
+                                    other => {
+                                        other.mutate(child, other)?;
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    // Assign fitness to offspring
-                    for child in offspring.iter_mut() {
-                        let ff = Arc::clone(&fitness_fn);
-                        child.set_fitness_fn(move |genes| ff(genes));
-                        child.calculate_fitness();
-                    }
+                        // Assign fitness to offspring
+                        for child in offspring.iter_mut() {
+                            let ff = Arc::clone(&fitness_fn);
+                            child.set_fitness_fn(move |genes| ff(genes));
+                            child.calculate_fitness();
+                        }
+                        offspring
+                    };
 
                     // Combine parent population with offspring
                     island.chromosomes.append(&mut offspring);

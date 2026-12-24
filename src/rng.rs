@@ -189,6 +189,8 @@ pub(crate) fn fork() -> (ItemStreams, StreamGuard) {
 pub(crate) enum EngineTag {
     /// The single-population `Ga` engine.
     Ga = 0x8000_0000_0000_4741,
+    /// The island model engine, `IslandGa`.
+    IslandGa = 0x8000_0000_0000_4947,
 }
 
 /// Identifies a stage of a generation. The values are part of the seeded output: the
@@ -196,7 +198,8 @@ pub(crate) enum EngineTag {
 #[repr(u64)]
 #[derive(Clone, Copy)]
 pub(crate) enum Stage {
-    /// Initial population (and its repair).
+    /// Initial population (and its repair). In `IslandGa` it also covers the
+    /// evaluation of the initial population, with one item per island.
     Init = 1,
     /// Initial batch evaluation.
     InitBatch = 2,
@@ -204,7 +207,8 @@ pub(crate) enum Stage {
     InitScore = 3,
     /// Parent selection.
     Selection = 4,
-    /// Crossover, mutation and offspring evaluation.
+    /// Crossover, mutation and offspring evaluation. In `IslandGa` it covers one
+    /// island's whole generation, parent selection included, with one item per island.
     Offspring = 5,
     /// Surrogate prescreening of the offspring.
     Surrogate = 6,
@@ -577,6 +581,18 @@ mod tests {
             let mut actual = make_rng_stream(Some(s), g, i);
             assert_eq!(expected.random::<u64>(), actual.random::<u64>());
         }
+    }
+
+    #[test]
+    fn engine_tags_give_distinct_roots() {
+        let ga = ga_streams(42);
+        let island = RunStreams::new(Some(42), EngineTag::IslandGa);
+        assert_ne!(ga.root, island.root);
+        let first_draw = |streams: RunStreams| {
+            let _g = streams.stage(0, Stage::Init);
+            make_rng().random::<u64>()
+        };
+        assert_ne!(first_draw(ga), first_draw(island));
     }
 
     #[test]
