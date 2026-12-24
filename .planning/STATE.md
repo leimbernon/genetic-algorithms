@@ -5,16 +5,16 @@ milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 94
 current_phase_name: Per-Run RNG for Island and NSGA-II Engines
 status: executing
-stopped_at: Phase 94 context gathered
-last_updated: "2026-12-24T10:47:07.076Z"
+stopped_at: Completed 94-02-PLAN.md
+last_updated: "2026-12-24T10:50:21.742Z"
 last_activity: 2026-12-24
-last_activity_desc: Phase 93 complete, transitioned to Phase 90
-state_head: 9225517613f5aadc17eb339fd4c37fff869f1539
+last_activity_desc: Phase 94 execution started
+state_head: 94da4be6f15137eb9180d4120143ec34891f3d71
 progress:
   total_phases: 5
   completed_phases: 2
   total_plans: 19
-  completed_plans: 15
+  completed_plans: 16
   percent: 40
 ---
 
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-24)
 
 **Core value:** Users can solve complex optimization problems with composable, performant genetic algorithms — without fighting the library
-**Current focus:** Phase 90 — MSRV Raise to 1.95
+**Current focus:** Phase 94 — Per-Run RNG for Island and NSGA-II Engines
 
 ## Current Position
 
-Phase: 94 (Per-Run RNG for Island and NSGA-II Engines) — READY TO EXECUTE
-Plan: 3
+Phase: 94 (Per-Run RNG for Island and NSGA-II Engines) — EXECUTING
+Plan: 2 of 4
 Status: Ready to execute
-Last activity: 2026-12-24 — Phase 93 complete, transitioned to Phase 90
+Last activity: 2026-12-24 — Phase 94 execution started
 
 Progress: [████░░░░░░] 40%
 Also planned: Phase 91 (Constraint Handling After Generation 0) — 3 plans
@@ -116,9 +116,9 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-24T10:02:41.869Z
-Stopped at: Phase 94 context gathered
-Resume file: .planning/phases/94-per-run-rng-for-island-and-nsga-ii-engines/94-CONTEXT.md
+Last session: 2026-12-24T10:50:21.642Z
+Stopped at: Completed 94-02-PLAN.md
+Resume file: None
 
 Next: `/gsd-verify-work 90`
 
@@ -141,6 +141,7 @@ Next: `/gsd-verify-work 90`
 | Phase 93 P04 | 35 min | 2 tasks | 2 files |
 | Phase 93 P05 | 25min | 2 tasks | 12 files |
 | Phase 93 P06 | 25 min | 2 tasks | 7 files |
+| Phase 94 P02 | 2min | 2 tasks | 3 files |
 
 ## Decisions
 
@@ -164,3 +165,4 @@ Next: `/gsd-verify-work 90`
 - [Phase 93]: 93-05: PIN_ISLAND_GA did not move under the stable survivor sorts, so only the Ga f64 fingerprint (engine_ga), rastrigin golden and 8 local search fingerprints were re-pinned
 - [Phase 93]: 93-06: docs state the thread-count guarantee for Ga only; other engines keep the same-seed-and-thread-count caveat until Phase 94
 - [Phase 93]: 93-06: test_operations has two flaky tests (local_search contract_runs_under_every_strategy, lexicase diversity) at 0820f71 too; deferred, see deferred-items.md
+- [Phase 94]: 94-02: the lexicase diversity test is its own test binary on a one-thread pool; the local search contract test uses with_rng_seed(42); seeds, assertions and thresholds unchanged
