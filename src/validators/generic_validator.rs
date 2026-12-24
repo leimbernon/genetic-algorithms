@@ -196,7 +196,10 @@ pub fn number_of_couples_is_set(configuration: &GaConfiguration) -> Result<(), G
 /// configured operator is in the valid set. Returns `Err(GaError::ConfigurationError)`
 /// if the configured operator is not in the valid set.
 ///
-/// Called from `Ga::build()` after the existing validator chain, before any run.
+/// Called from `Ga::build()` after the existing validator chain, before any run. It is
+/// also called from the [`LinearChromosome::check_operators`] override of the
+/// permutation chromosomes, which `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` call from
+/// `validate()`.
 pub fn operator_compat_check<U>(configuration: &GaConfiguration) -> Result<(), GaError>
 where
     U: LinearChromosome + OperatorCompat + Send + Sync + 'static + Clone,
