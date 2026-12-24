@@ -685,3 +685,40 @@ fn survivor_ties_thread_count_independent() {
         assert_same_on_pools(name, || onemax_survivor_run(survivor_by_name(name), 7));
     }
 }
+
+// ─── AOS operator choice and reward order (D-08) ──────────────────────────────
+
+/// A crossover portfolio of three and a mutation portfolio of three, a gate that
+/// fails for some couples, and a short reward window so the strategy (not only the
+/// uniform exploration phase) picks the operators.
+fn aos_run(strategy: genetic_algorithms::aos::AosStrategy, seed: u64) -> u64 {
+    let ga = range_base(seed, 30)
+        .with_crossover_probability_max(0.8)
+        .with_crossover_portfolio(vec![
+            Crossover::Uniform,
+            Crossover::SinglePoint,
+            Crossover::Clone,
+        ])
+        .with_mutation_portfolio(vec![
+            Mutation::Gaussian(GaussianParams { sigma: None }),
+            Mutation::Polynomial(PolynomialParams::default()),
+            Mutation::Swap,
+        ])
+        .with_aos_strategy(strategy)
+        .with_reward_window(10)
+        .with_fitness_fn(sphere);
+    run_range(ga)
+}
+
+#[test]
+fn aos_thread_count_independent() {
+    use genetic_algorithms::aos::AosStrategy;
+    let strategies: [(&str, fn() -> AosStrategy); 3] = [
+        ("probability matching", AosStrategy::pm_default),
+        ("adaptive pursuit", AosStrategy::ap_default),
+        ("multi-armed bandit", AosStrategy::mab_default),
+    ];
+    for (name, strategy) in strategies {
+        assert_same_on_pools(name, || aos_run(strategy(), 42));
+    }
+}
