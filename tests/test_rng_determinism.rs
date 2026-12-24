@@ -722,3 +722,37 @@ fn aos_thread_count_independent() {
         assert_same_on_pools(name, || aos_run(strategy(), 42));
     }
 }
+
+// ─── EdgeRecombination tie-break (D-10) ───────────────────────────────────────
+
+/// A seeded permutation run with EdgeRecombination. Tied adjacency lists are common on
+/// a small permutation, so the tie-break order reaches the result.
+fn erx_run(seed: u64) -> u64 {
+    let alphabet: Vec<i32> = (0..12).collect();
+    let mut ga: Ga<UniqueChromosome<i32>> = Ga::new()
+        .with_population_size(40)
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(12))
+        .with_max_generations(10)
+        .with_problem_solving(ProblemSolving::Maximization)
+        .with_selection_method(Selection::Random)
+        .with_crossover_method(Crossover::EdgeRecombination)
+        .with_mutation_method(Mutation::Swap)
+        .with_survivor_method(Survivor::Fitness)
+        .with_initialization_fn(move |_n, _| unique_random_initialization(&alphabet))
+        .with_fitness_fn(|dna: &[UniqueGenotype<i32>]| {
+            dna.iter()
+                .enumerate()
+                .filter(|(i, g)| *i as i32 == g.value)
+                .count() as f64
+        })
+        .with_rng_seed(seed)
+        .build()
+        .expect("GA build should succeed");
+    let population = ga.run().expect("GA run should succeed");
+    fingerprint(population, |g| g.value as u64)
+}
+
+#[test]
+fn erx_thread_count_independent() {
+    assert_same_on_pools("EdgeRecombination", || erx_run(42));
+}

@@ -186,3 +186,60 @@ fn erx_build_child(
     }
     child
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chromosomes::Binary as BinaryChromosome;
+    use crate::genotypes::Binary as BinaryGene;
+    use crate::rng::{EngineTag, RunStreams, Stage};
+
+    fn parent(ids: &[i32]) -> BinaryChromosome {
+        let mut c = BinaryChromosome::new();
+        c.set_dna(Cow::Owned(
+            ids.iter()
+                .map(|&id| BinaryGene {
+                    id,
+                    value: id % 2 == 0,
+                })
+                .collect(),
+        ));
+        c
+    }
+
+    fn ids(c: &BinaryChromosome) -> Vec<i32> {
+        c.dna().iter().map(|g| g.id()).collect()
+    }
+
+    /// The same parents under the same stream always give the same children, even when
+    /// every adjacency list ties (the identity and its reverse have the same edges).
+    #[test]
+    fn same_parents_and_stream_give_the_same_children() {
+        let forward: Vec<i32> = (0..8).collect();
+        let backward: Vec<i32> = (0..8).rev().collect();
+        let (p1, p2) = (parent(&forward), parent(&backward));
+        let run = || {
+            let _stage = RunStreams::new(Some(7), EngineTag::Ga).stage(0, Stage::Offspring);
+            let children = erx(&p1, &p2).expect("erx");
+            (ids(&children[0]), ids(&children[1]))
+        };
+        let reference = run();
+        for repetition in 1..20 {
+            assert_eq!(reference, run(), "repetition {repetition}");
+        }
+    }
+
+    /// When two unvisited neighbours have equally short adjacency lists, the smaller
+    /// gene id is chosen (D-10). From gene 1 of [1, 5, 3, 2, 4] the neighbours are 4
+    /// and 5, each left with one unvisited neighbour, so the tie goes to 4.
+    #[test]
+    fn tie_between_neighbours_goes_to_the_smallest_id() {
+        let p = parent(&[1, 5, 3, 2, 4]);
+        for repetition in 0..20 {
+            let _stage = RunStreams::new(Some(7), EngineTag::Ga).stage(0, Stage::Offspring);
+            let children = erx(&p, &p).expect("erx");
+            assert_eq!(ids(&children[0])[..2], [1, 4], "repetition {repetition}");
+            assert_eq!(ids(&children[1])[..2], [1, 4], "repetition {repetition}");
+        }
+    }
+}
