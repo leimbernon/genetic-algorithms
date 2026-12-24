@@ -129,6 +129,12 @@ for gen in 0..100 {
 - The module compiles for `wasm32-unknown-unknown` (no threading or time-dependency).
 - Sliding window rewards use a ring buffer — O(1) per reward insertion.
 
+## Reproducibility
+
+Seeded `Ga` runs with AOS portfolios give the same result at any thread count. Operators are
+chosen in couple order before the parallel crossover, and rewards are recorded in couple order
+afterwards, so the bandit state does not depend on thread scheduling.
+
 ## See Also
 
 - [Operations Overview](operations.md) — All operator categories and dispatch pattern

@@ -32,7 +32,7 @@ A typical single-objective run follows this path:
 
 1. The caller constructs a `Ga<U>` via the `ConfigurationT` fluent builder, supplying an initialization function and a fitness function.
 2. `Ga::run()` delegates to `Ga::run_with_callback()`, which first calls `validators::validator_factory` to reject invalid configuration early.
-3. If the population is empty, the initialization function is called to generate the initial `Vec<U>` of chromosomes. The optional RNG seed (`rng.rs`) is applied before any random operation.
+3. If the population is empty, the initialization function is called to generate the initial `Vec<U>` of chromosomes. The optional RNG seed (`rng.rs`) is applied before any random operation: it sets the legacy global seed, and inside the run `Ga` draws from per-run streams keyed by generation, stage and work item, so a seeded run gives the same result at any thread count.
 4. Initial fitness is calculated in parallel via `rayon` using the installed fitness function.
 5. For each generation the following steps execute in order:
    1. **Selection** — `selection::factory()` picks parent pairs using the configured `Selection` variant.
@@ -200,7 +200,7 @@ src/
 ├── population.rs      # Population<U> container and best-tracking
 ├── stats.rs           # GenerationStats
 ├── error.rs           # GaError enum
-├── rng.rs             # Seedable RNG wrapper
+├── rng.rs             # Legacy global seed + per-run streams used by Ga inside a run
 ├── initializers.rs    # Built-in initialization helpers (delegates to initializers/)
 ├── fitness.rs         # Fitness function wrapper types
 └── validators/        # Configuration validation

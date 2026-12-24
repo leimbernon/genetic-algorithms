@@ -148,7 +148,7 @@ GaConfiguration {
 | Builder method | Field | Default | Description |
 |----------------|-------|---------|-------------|
 | `with_adaptive_ga(bool)` | `adaptive_ga` | `false` | Enable adaptive crossover/mutation probabilities |
-| `with_threads(usize)` | `number_of_threads` | `1` | Parallel fitness evaluation threads (rayon) |
+| `with_threads(usize)` | `number_of_threads` | `1` | Kept for compatibility; does not change the thread count. The rayon pool decides it (global pool or a dedicated `ThreadPool` with `install`) |
 | `with_logs(LogLevel)` | `log_level` | `LogLevel::Off` | Logging verbosity |
 | `with_survivor_method(Survivor)` | `survivor` | `Survivor::Fitness` | Survivor-selection strategy |
 | `with_elitism(usize)` | `elitism_count` | `0` | Best individuals preserved unchanged |
@@ -475,12 +475,32 @@ genetic_algorithms = { version = "3.2.0", features = ["serde"] }
 ## RNG Seed (Reproducibility)
 
 Set via `with_rng_seed(u64)`. When set, all internal random number generators are seeded
-deterministically from this value. Two runs with the same seed and thread count produce identical
-results.
+deterministically from this value.
+
+For `Ga`, both run loops (`run` and `run_with_callback`) draw from per-run random streams keyed by
+the seed, the generation, the stage and the index of the work item (a couple, a contestant or an
+individual), so the result does not depend on thread scheduling:
+
+- The same seed gives the same result at any thread count.
+- The same seed gives the same result with or without the `parallel` feature.
+- The thread count is chosen with the rayon pool: a dedicated `rayon::ThreadPool` entered with
+  `install`, or `RAYON_NUM_THREADS` for the global pool. `with_threads` does not change it.
 
 ```rust
 // ga.with_rng_seed(42)
 ```
+
+Limits of the guarantee:
+
+- Callbacks and observers that call `make_rng` run outside a work item, so they draw from the
+  global seed and counter as in 3.1.
+- wasm32 and 64-bit hosts give different numbers for the same seed.
+- User code that starts its own rayon work inside a fitness function, repair, batch evaluator or
+  local search operator and draws from `make_rng()` there is not covered, because those threads
+  have no work item.
+- The other engines (`IslandGa`, `Nsga2Ga`, `IslandNsga2Ga`) keep the previous behaviour: a seeded
+  run is repeatable only when the thread count is also the same, and a different thread count may
+  change the result.
 
 ---
 

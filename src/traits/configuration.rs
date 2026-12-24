@@ -308,7 +308,12 @@ pub trait ConfigurationT:
     fn new() -> Self;
     /// Enables or disables the adaptive GA (crossover/mutation probabilities adjust dynamically).
     fn with_adaptive_ga(self, adaptive_ga: bool) -> Self;
-    /// Sets the number of threads used for parallel fitness evaluation.
+    /// Kept for compatibility; it does not change how many threads run.
+    ///
+    /// The thread count comes from the rayon pool the run executes in: the global
+    /// pool (sized by `RAYON_NUM_THREADS`) or a dedicated `rayon::ThreadPool`
+    /// entered with `install`. A seeded [`Ga`](crate::ga::Ga) run gives the same
+    /// result at any thread count.
     fn with_threads(self, number_of_threads: usize) -> Self;
     /// Sets the survivor-selection strategy (fitness-based or age-based).
     fn with_survivor_method(self, method: Survivor) -> Self;

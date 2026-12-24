@@ -45,7 +45,7 @@ These traits are the foundation for extending and customizing the library. Users
 |----------------------------------|------------------------------------------------------------------|----------------------------------------------------------|
 | `new`                           | `fn new() -> Self`                                               | Creates a new configuration instance.                    |
 | `with_adaptive_ga`              | `fn with_adaptive_ga(&mut self, adaptive_ga: bool) -> &mut Self` | Enables adaptive GA features.                            |
-| `with_threads`                  | `fn with_threads(&mut self, number_of_threads: i32) -> &mut Self`| Sets the number of threads for parallel execution.        |
+| `with_threads`                  | `fn with_threads(&mut self, number_of_threads: i32) -> &mut Self`| Kept for compatibility; the rayon pool sets the threads.  |
 | `with_logs`                     | `fn with_logs(&mut self, log_level: LogLevel) -> &mut Self`      | Sets the logging level.                                  |
 | `with_survivor_method`          | `fn with_survivor_method(&mut self, method: Survivor) -> &mut Self`| Sets survivor selection method.                        |
 | `with_problem_solving`          | `fn with_problem_solving(&mut self, problem_solving: ProblemSolving) -> &mut Self`| Sets problem-solving mode.          |
@@ -457,7 +457,7 @@ Trait for genetic algorithm configuration.
 |-------------------------------|------------------------------------------------------------------|----------------------------------------------------------|
 | `new`                         | `fn new() -> Self`                                               | Creates a new configuration.                             |
 | `with_adaptive_ga`            | `fn with_adaptive_ga(&mut self, adaptive_ga: bool) -> &mut Self` | Enables adaptive GA features.                            |
-| `with_threads`                | `fn with_threads(&mut self, number_of_threads: i32) -> &mut Self`| Sets number of threads.                                  |
+| `with_threads`                | `fn with_threads(&mut self, number_of_threads: i32) -> &mut Self`| Kept for compatibility; the rayon pool sets the threads. |
 | `with_logs`                   | `fn with_logs(&mut self, log_level: LogLevel) -> &mut Self`      | Sets logging level.                                      |
 | `with_survivor_method`        | `fn with_survivor_method(&mut self, method: Survivor) -> &mut Self`| Sets survivor selection method.                        |
 | `with_problem_solving`        | `fn with_problem_solving(&mut self, problem_solving: ProblemSolving) -> &mut Self`| Sets problem-solving mode.          |
