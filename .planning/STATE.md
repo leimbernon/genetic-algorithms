@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 milestone: v3.2.0
 milestone_name: Run Control, Reproducibility & Constraint Fixes
-current_phase: 90
-current_phase_name: MSRV Raise to 1.95
-status: verifying
+current_phase: 94
+current_phase_name: Per-Run RNG for Island and NSGA-II Engines
+status: executing
 stopped_at: Phase 94 context gathered
-last_updated: "2026-12-24T10:02:42.040Z"
+last_updated: "2026-12-24T10:47:07.076Z"
 last_activity: 2026-12-24
 last_activity_desc: Phase 93 complete, transitioned to Phase 90
-state_head: 759f77f83571ca264afa92491098c17e00790928
+state_head: 9225517613f5aadc17eb339fd4c37fff869f1539
 progress:
   total_phases: 5
   completed_phases: 2
-  total_plans: 15
+  total_plans: 19
   completed_plans: 15
   percent: 40
 ---
@@ -29,9 +29,9 @@ See: .planning/PROJECT.md (updated 2026-12-24)
 
 ## Current Position
 
-Phase: 90 — MSRV Raise to 1.95
+Phase: 94 (Per-Run RNG for Island and NSGA-II Engines) — READY TO EXECUTE
 Plan: 3
-Status: Phase complete — ready for verification
+Status: Ready to execute
 Last activity: 2026-12-24 — Phase 93 complete, transitioned to Phase 90
 
 Progress: [████░░░░░░] 40%
