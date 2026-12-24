@@ -1,33 +1,32 @@
 //! Seeded output of the three island and NSGA-II engines, pinned bit for bit.
 //!
-//! # What is pinned
+//! # What is checked
 //!
-//! The constants below are the seeded output of `IslandGa`, `Nsga2Ga` and
-//! `IslandNsga2Ga` as of commit c886516, before Phase 92 added a time limit and
-//! `run_with_callback` to them. Phase 92 must not change a run without a callback
-//! and without a time limit. For each of the three engines, a callback that always
-//! continues, a `run_with_callback(None, 0)` and an unreached time limit must give
-//! the same bits as `run()`.
+//! For `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga`, run control must not change a seeded
+//! result: a callback that always continues, a `run_with_callback(None, 0)` and an
+//! unreached time limit must give the same bits as `run()`, and `run()` must give the
+//! pinned bits below.
 //!
-//! Phase 93 made the survivor operators sort stably (D-07), which can change seeded
-//! `IslandGa` output. It was checked against `PIN_ISLAND_GA` and the value did not
-//! move: island populations are small enough that each sort stays in the stable
-//! insertion-sort range. `IslandGa` still draws from the legacy counter, so it is
-//! reproducible on one thread only. The NSGA-II pins are expected to move in Phase 94,
-//! which reworks the RNG of those engines; its plan re-pins them deliberately. Until
-//! then a change in `PIN_NSGA2` or `PIN_ISLAND_NSGA2` is a bug.
+//! # The pins after Phase 94
+//!
+//! In Phase 94 these engines moved to per-run streams and began to apply their seed
+//! before the initial population (`Nsga2Ga` already did). A seeded run of each now gives
+//! the same result at any thread count, so a change in any pin that no release announces
+//! is a bug.
+//!
+//! Only `PIN_ISLAND_NSGA2` was re-pinned in Phase 94. `PIN_ISLAND_GA` and `PIN_NSGA2`
+//! did not move, because their pin problems end at the optimum: the `IslandGa` best is
+//! all ones, and the `Nsga2Ga` front is 12 copies of the all-zeros individual. Those two
+//! values therefore do not detect a change in the random draws. They still catch a run
+//! that stops reaching the optimum. The thread-count guarantee itself is tested in
+//! `tests/test_rng_determinism.rs`.
 //!
 //! # Why a dedicated test binary
 //!
-//! `src/rng.rs` keeps its seed and counter in process-global atomics, so any other
-//! seeded test in the same binary would race with this one. A binary with exactly
-//! one test function is the only race-free layout; do not fold this file into an
-//! aggregator such as `tests/test_engines.rs`. Runs are reproducible only on one
-//! thread, so each run happens on a one-thread rayon pool when the `parallel`
-//! feature is on.
-//!
-//! The island engines initialise their populations before they apply the seed of
-//! the configuration, so the test calls `rng::set_seed` itself before every run.
+//! `src/rng.rs` keeps its global seed and counter in process-global atomics, and every
+//! engine run sets them. A binary with exactly one test function keeps any other test
+//! from interfering; do not fold this file into an aggregator such as
+//! `tests/test_engines.rs`.
 
 use std::borrow::Cow;
 use std::ops::ControlFlow;
@@ -52,13 +51,13 @@ use genetic_algorithms::traits::{
 
 const SEED: u64 = 42;
 
-/// Seeded `run()` fingerprints recorded at c886516 (built with the main tree's
-/// Cargo.lock). The sequential build (`--no-default-features`) gives the same values.
-/// All three values are still the c886516 ones: `PIN_ISLAND_GA` was re-checked after the
-/// Phase 93 stable survivor sorts and did not move.
+/// Seeded `run()` fingerprints. The sequential build (`--no-default-features`) gives the
+/// same values. `PIN_ISLAND_GA` and `PIN_NSGA2` date from c886516;
+/// `PIN_ISLAND_NSGA2` was re-pinned in Phase 94. See the module comment for what each
+/// value can detect.
 const PIN_ISLAND_GA: u64 = 0xaad0513c9bbea7d5;
 const PIN_NSGA2: u64 = 0x40afc6ef52734a25;
-const PIN_ISLAND_NSGA2: u64 = 0xb0f1ebd9faa17125;
+const PIN_ISLAND_NSGA2: u64 = 0xd3f7ec18a0f85725;
 const ISLAND_GENERATIONS: usize = 12;
 
 /// Two-objective binary chromosome: the ones in the first half and the ones in the
@@ -157,7 +156,10 @@ fn front_fingerprint<'a>(
     }))
 }
 
-/// Runs `f` on a one-thread pool, the only layout where a whole run is reproducible.
+/// Runs `f` on a one-thread pool. The pool is kept only so that the run layout is the same
+/// as when the values were first captured; the result no longer depends on it. The same
+/// holds for the `rng::set_seed` calls before each run, since every engine here applies
+/// the seed of its configuration when a run starts.
 fn on_one_thread<R: Send>(f: impl FnOnce() -> R + Send) -> R {
     #[cfg(feature = "parallel")]
     {

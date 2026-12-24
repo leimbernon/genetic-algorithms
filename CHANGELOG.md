@@ -48,8 +48,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `rng::set_seed`, `rng::make_rng` and `rng::make_rng_stream` keep their signatures and their values for direct callers. Callbacks and observers keep drawing from the global seed.
 - `with_threads` still does not change the thread count of the rayon pool; choose it with the pool, a dedicated `ThreadPool` and `install`, or `RAYON_NUM_THREADS`.
 - Numbers on wasm32 differ from those on 64-bit hosts.
-- `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` are not covered by the new guarantee yet, and keep their seeded output (`IslandGa` apart from the stable sorts).
 - The rastrigin, tsp_local_search and memetic_nqueens examples no longer force a one-thread pool and print the same output at any thread count.
+- See `MIGRATION.md`.
+
+### Changed — Per-run RNG for IslandGa and NSGA-II (GitHub #300, Phase 94)
+- Seeded `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` runs now draw from per-run random streams. They give the same result at any rayon thread count, with any per-island `number_of_threads`, and with or without the `parallel` feature.
+- The streams are keyed by what the work is. `IslandGa`: the island index for each island's initial population and generations, and the generation plus source island for migration. `Nsga2Ga`: the generation for the offspring and the individual index for evaluation. `IslandNsga2Ga`: the island index for each island's initial population and generations, plus the individual index when the initial population is evaluated.
+- `IslandGa` takes the seed of the run from island 0 (`config_for_island(0)`). The `rng_seed` of the other island configurations is ignored, and with no seed on island 0 the run is unseeded even when another island sets one.
+- Behaviour change: seeded numbers of the three engines change once, in this release. A 3.1 result cannot be reproduced with 3.2.
+- Behaviour change: `IslandGa` and `IslandNsga2Ga` apply their seed before they build the initial populations. In 3.1 they built them first, so a seed set only with `rng::set_seed` before `run()` reached those populations. It no longer does; use `with_rng_seed`.
+- The nsga2_zdt1 example now passes `--seed` to the engine and no longer forces a one-thread pool.
 - See `MIGRATION.md`.
 
 ## [3.1.0] - 2026-12-15

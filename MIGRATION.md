@@ -949,7 +949,7 @@ What changes (GitHub #300):
 
 - **A seeded `Ga` run no longer depends on the thread count.** The random numbers of a run come from streams keyed by the seed, the generation, the stage of the generation and the index of the individual or couple. It does not matter which worker handles an item or how many workers there are, and it holds with and without the `parallel` feature. In 3.1 a seeded run was reproducible only on a one-thread pool.
 - **The numbers change once.** The streams are new, so a seeded run gives a different result from 3.1. A result saved with 3.1 cannot be reproduced with 3.2. From 3.2 on, the same seed gives the same result at any thread count.
-- **Stable survivor sorts.** `Fitness`, `Age`, `MuPlusLambda` and `MuCommaLambda` sort stably, so ties no longer depend on the build. This can also change seeded `IslandGa` and `GpGa` output, even though those engines do not get the new guarantee.
+- **Stable survivor sorts.** `Fitness`, `Age`, `MuPlusLambda` and `MuCommaLambda` sort stably, so ties no longer depend on the build. This can also change seeded `GpGa` output, even though that engine does not get the new guarantee. `IslandGa` is covered in the next section.
 - **Adaptive operator selection (AOS)** chooses operators and records rewards in couple order. A seeded AOS run follows a different path from 3.1.
 - **`EdgeRecombination`** breaks ties by the smallest gene id, so its children differ from 3.1 for the same parents.
 - **The platform.** `SmallRng` is a different algorithm on 32-bit targets, so the same seed gives different numbers on wasm32 and on a 64-bit host. Compare seeded results on the same kind of host.
@@ -967,4 +967,25 @@ What to check after upgrading:
 - Code that relied on a one-thread pool to make a seeded run reproducible. It still works, and you can remove the pool.
 - Fitness functions or operators of your own that start rayon work and draw random numbers in it.
 
-`IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` do not have the thread-count guarantee yet.
+## Seeded `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` runs give new numbers, now at any thread count
+
+**Who is affected:** runs of these three engines that set `with_rng_seed`, and runs of `IslandGa` or `IslandNsga2Ga` that relied on `rng::set_seed` to seed the initial populations. No code change is needed to compile.
+
+What changes (GitHub #300):
+
+- **A seeded run no longer depends on the thread count.** It holds for any rayon thread count, any per-island `number_of_threads`, and with and without the `parallel` feature.
+- **The streams are keyed by the work, not by the worker.** `IslandGa` uses the island index for each island's initial population and generations, and the generation plus source island for migration. `Nsga2Ga` uses the generation for the offspring and the individual index for evaluation. `IslandNsga2Ga` uses the island index for each island's initial population and generations, plus the individual index when the initial population is evaluated. Islands with the same configuration still evolve differently.
+- **The seed of `IslandGa` comes from island 0.** It is the `rng_seed` of `config_for_island(0)`. The seeds of the other island configurations are ignored, and with no seed on island 0 the run is unseeded even when another island sets one.
+- **The numbers change once.** A seeded run gives a different result from 3.1, and a result saved with 3.1 cannot be reproduced with 3.2. A problem that always ends at its optimum can still give the same final result.
+- **The seed is applied before the initial populations.** `IslandGa` and `IslandNsga2Ga` built them first in 3.1, so the configured seed did not cover them, and a seed set with `rng::set_seed` before `run()` did. Now only the configured seed counts.
+- **Direct callers of `IslandGa::initialize()`.** On a configuration without `with_rng_seed` on island 0, `IslandGa::initialize()` now draws from entropy, even after `rng::set_seed`, because the initial populations come from the run's streams.
+- **The platform.** wasm32 and a 64-bit host give different numbers for the same seed.
+
+**What keeps working:** `rng::set_seed`, `rng::make_rng` and `rng::make_rng_stream` keep their signatures and give the same values to code that calls them directly. Callbacks and observers keep drawing from the global seed. Unseeded runs behave as before, apart from the initial populations described above.
+
+What to check after upgrading:
+
+- Saved reference results of seeded runs of these engines: capture the values again once.
+- Code that called `rng::set_seed` to make an `IslandGa` or `IslandNsga2Ga` run repeatable: call `with_rng_seed` instead (on island 0 for `IslandGa`).
+- Heterogeneous `IslandGa` configurations that set `rng_seed` on an island other than island 0 only: move the seed to island 0.
+- Fitness functions or operators of your own that start rayon work and draw random numbers in it. Those draws are still not covered.

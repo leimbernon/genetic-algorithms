@@ -46,7 +46,6 @@ use genetic_algorithms::genotypes::Range as RangeGenotype;
 use genetic_algorithms::initializers::range_random_initialization;
 use genetic_algorithms::nsga2::configuration::{Nsga2Configuration, ObjectiveDirection};
 use genetic_algorithms::nsga2::Nsga2Ga;
-use genetic_algorithms::rng;
 use genetic_algorithms::traits::{ChromosomeT, LinearChromosome, VectorFitness};
 use genetic_algorithms::{LogObserver, Nsga2Observer};
 
@@ -124,28 +123,14 @@ impl genetic_algorithms::traits::RealValuedMutation for Zdt1Chromosome {}
 
 fn main() {
     let _ = env_logger::try_init();
-    // Parse optional --seed <N> argument for reproducible runs (used by build_perf.sh golden capture).
-    // When --seed is provided, rayon is fixed to 1 thread so the counter-based RNG in
-    // rng::make_rng() is called in a deterministic order.
+    // Parse the optional --seed <N> argument. It makes the run reproducible at any thread
+    // count; the golden capture in bench/build_perf.sh relies on it.
     let args: Vec<String> = std::env::args().collect();
     let seed_opt: Option<u64> = args
         .iter()
         .position(|a| a == "--seed")
         .and_then(|pos| args.get(pos + 1))
         .and_then(|v| v.parse::<u64>().ok());
-
-    if let Some(s) = seed_opt {
-        #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
-        {
-            // Fix rayon to single thread for reproducible RNG counter ordering.
-            rayon::ThreadPoolBuilder::new()
-                .num_threads(1)
-                .build_global()
-                .ok(); // ignore error if pool already initialized
-        }
-        // Pre-set seed for initialization function (runs before nsga2.run()).
-        rng::set_seed(Some(s));
-    }
 
     const POP_SIZE: usize = 100;
     const MAX_GENERATIONS: usize = 250;
@@ -161,8 +146,11 @@ fn main() {
 
     use genetic_algorithms::traits::ConfigurationT;
     use genetic_algorithms::ChromosomeLength;
-    let ga_config =
+    let mut ga_config =
         GaConfiguration::default().with_chromosome_length(ChromosomeLength::Fixed(N_VARS));
+    if let Some(seed) = seed_opt {
+        ga_config = ga_config.with_rng_seed(seed);
+    }
 
     let alleles = vec![RangeGenotype::new(0, vec![(0.0_f64, 1.0_f64)], 0.0_f64)];
     let alleles_clone = alleles.clone();
