@@ -63,7 +63,6 @@ use genetic_algorithms::operations::{
     SimulatedAnnealing, SimulatedAnnealingConfig, Survivor,
 };
 use genetic_algorithms::population::Population;
-use genetic_algorithms::rng;
 use genetic_algorithms::stats::GenerationStats;
 use genetic_algorithms::traits::{
     ChromosomeT, ConfigurationT, CrossoverConfig, ElitismConfig, LinearChromosome, MutationConfig,
@@ -218,8 +217,6 @@ struct Outcome {
 fn run_variant(variant: Variant, dist: &Dist, optimum: f64) -> Outcome {
     let calls = Arc::new(AtomicU64::new(0));
     let mut ga = build_ga(variant, dist, &calls);
-    // The initialization function draws from the global RNG before `run`.
-    rng::set_seed(Some(SEED));
 
     println!("--- {} ---", variant.label());
     let name = variant.label();

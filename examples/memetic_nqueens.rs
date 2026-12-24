@@ -55,7 +55,6 @@ use genetic_algorithms::operations::{
     Crossover, HillClimbingConfig, LocalSearch, LocalSearchApplicationStrategy, LocalSearchContext,
     LocalSearchMode, Mutation, Selection, Survivor,
 };
-use genetic_algorithms::rng;
 use genetic_algorithms::traits::{
     ChromosomeLocalSearch, ChromosomeT, ConfigurationT, CrossoverConfig, ElitismConfig,
     LinearChromosome, LocalSearchConfig, MutationConfig, SelectionConfig, StoppingConfig,
@@ -231,9 +230,6 @@ fn run_ga(memetic: bool) -> f64 {
 }
 
 fn main() {
-    // Pre-set seed for initialization function (runs before ga.run()).
-    rng::set_seed(Some(SEED));
-
     println!(
         "=== N-Queens: Plain GA vs Memetic GA (board={}) ===",
         BOARD_SIZE
