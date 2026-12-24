@@ -5,16 +5,16 @@ milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 94
 current_phase_name: Per-Run RNG for Island and NSGA-II Engines
 status: executing
-stopped_at: Completed 94-01-PLAN.md
-last_updated: "2026-12-24T10:56:01.000Z"
+stopped_at: Completed 94-03-PLAN.md
+last_updated: "2026-12-24T11:04:33.674Z"
 last_activity: 2026-12-24
 last_activity_desc: Phase 94 execution started
-state_head: 5752a2711033fa97130b18e279def95fa26bf31e
+state_head: 7e9c58e5c9d1c7d06d3ce0d9c752fab68a71b470
 progress:
   total_phases: 5
   completed_phases: 2
   total_plans: 19
-  completed_plans: 17
+  completed_plans: 18
   percent: 40
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-24)
 ## Current Position
 
 Phase: 94 (Per-Run RNG for Island and NSGA-II Engines) — EXECUTING
-Plan: 3 of 4
+Plan: 4 of 4
 Status: Ready to execute
 Last activity: 2026-12-24 — Phase 94 execution started
 
@@ -116,8 +116,8 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-24T10:56:00.871Z
-Stopped at: Completed 94-01-PLAN.md
+Last session: 2026-12-24T11:04:33.540Z
+Stopped at: Completed 94-03-PLAN.md
 Resume file: None
 
 Next: `/gsd-verify-work 90`
@@ -143,6 +143,7 @@ Next: `/gsd-verify-work 90`
 | Phase 93 P06 | 25 min | 2 tasks | 7 files |
 | Phase 94 P02 | 2min | 2 tasks | 3 files |
 | Phase 94 P01 | 4 min | 2 tasks | 5 files |
+| Phase 94 P03 | 7 min | 3 tasks | 11 files |
 
 ## Decisions
 
@@ -169,3 +170,6 @@ Next: `/gsd-verify-work 90`
 - [Phase 94]: 94-02: the lexicase diversity test is its own test binary on a one-thread pool; the local search contract test uses with_rng_seed(42); seeds, assertions and thresholds unchanged
 - [Phase 94]: 94-01: IslandGa roots its streams in the rng_seed of island 0 only; migration has its own stage keyed by generation and source island
 - [Phase 94]: 94-01: PIN_ISLAND_GA did not move, it is the fingerprint of the all-ones OneMax optimum; 94-04 has no new IslandGa value to pin
+- [Phase 94]: Nsga2Ga and IslandNsga2Ga reuse Stage::Init and Stage::Offspring; EngineTag values 0x8000_0000_0000_4e32 and 0x8000_0000_0049_4e32
+- [Phase 94]: IslandNsga2Ga applies the seed before it builds its islands
+- [Phase 94]: PIN_NSGA2 and PIN_ISLAND_GA do not move (saturated optima); only PIN_ISLAND_NSGA2 has a new value, 0xd3f7ec18a0f85725, for 94-04

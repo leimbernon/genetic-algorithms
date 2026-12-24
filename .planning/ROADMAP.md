@@ -403,7 +403,7 @@ Plans:
   - Extend the CHANGELOG / MIGRATION entry from Phase 93 to name these engines; re-pin any seeded golden outputs they affect.
   - Follows Phase 92 (same run loops) and Phase 93 (the RNG context). Verifying this phase closes #300.
 
-**Plans**: 2/4 plans executed
+**Plans**: 3/4 plans executed
 
 Plans:
 **Wave 1**
@@ -413,7 +413,7 @@ Plans:
 - [x] 94-01-PLAN.md — `IslandGa` on per-run streams, including migration
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 94-03-PLAN.md — `Nsga2Ga` and `IslandNsga2Ga` on per-run streams, isolation tests, src rustdoc
+- [x] 94-03-PLAN.md — `Nsga2Ga` and `IslandNsga2Ga` on per-run streams, isolation tests, src rustdoc
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 94-04-PLAN.md — One re-pin commit, docs, phase gate
@@ -429,6 +429,6 @@ Phases execute in numeric order (90 → 91 → 92 → 93 → 94). After Phase 90
 | 91. Constraint Handling After Generation 0 | 3/3 | In Progress | - |
 | 92. Wall-Clock Limit & Cooperative Stop for Island and NSGA-II | 3/3 | In Progress | - |
 | 93. Per-Run RNG Context for Ga | 6/6 | In Progress | - |
-| 94. Per-Run RNG for Island and NSGA-II Engines | 2/4 | In Progress | - |
+| 94. Per-Run RNG for Island and NSGA-II Engines | 3/4 | In Progress | - |
 
 *Progress for shipped milestones is preserved in `.planning/milestones/` (v3.1.0: `v3.1.0-ROADMAP.md`; Phases 1-84: `v3.0.0-ROADMAP.md`).*
