@@ -467,11 +467,11 @@ Plans:
   - Reproduce first: #308 was found by reading the code. `Ga::build()` calls `operator_compat_check` (`src/validators/generic_validator.rs`); reuse it, do not write a second check.
   - Verifying this phase closes #308.
 
-**Plans**: 2 plans
+**Plans**: 1/2 plans executed
 
 Plans:
 **Wave 1**
-- [ ] 95-01-PLAN.md — `check_operators` on `LinearChromosome` and the operator check in `validate()` of the three engines, tests first (OPC-01, OPC-02)
+- [x] 95-01-PLAN.md — `check_operators` on `LinearChromosome` and the operator check in `validate()` of the three engines, tests first (OPC-01, OPC-02)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 95-02-PLAN.md — rustdoc, CHANGELOG, MIGRATION, docs pages and the phase gate (OPC-03)
@@ -692,7 +692,7 @@ Phases execute in numeric order (90 → 91 → 92 → 93 → 94 → 95 → … �
 | 92. Wall-Clock Limit & Cooperative Stop for Island and NSGA-II | 3/3 | Complete | 2026-12-22 |
 | 93. Per-Run RNG Context for Ga | 6/6 | Complete | 2026-12-24 |
 | 94. Per-Run RNG for Island and NSGA-II Engines | 4/4 | Complete | 2026-12-24 |
-| 95. Operator Compatibility Checks for Island and NSGA-II | 0/0 | Not started | - |
+| 95. Operator Compatibility Checks for Island and NSGA-II | 1/2 | In Progress | - |
 | 96. Clippy Gate Without Default Features | 0/0 | Not started | - |
 | 97. Close the Per-Run RNG Review Findings | 0/0 | Not started | - |
 | 98. Pre-Release Audit Defects | 0/0 | Not started | - |

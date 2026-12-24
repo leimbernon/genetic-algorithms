@@ -5,16 +5,16 @@ milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 95
 current_phase_name: Operator Compatibility Checks for Island and NSGA-II
 status: executing
-stopped_at: Phase 95 planned (2 plans), ready to execute
-last_updated: "2026-12-24T16:53:15.687Z"
+stopped_at: Completed 95-01-PLAN.md
+last_updated: "2026-12-24T17:08:14.218Z"
 last_activity: 2026-12-24
-last_activity_desc: v3.2.0 re-planned as Phases 95-104
-state_head: daba8a639a88780128b66a538eda36b7cc90e35f
+last_activity_desc: Phase 95 execution started
+state_head: 9abffb9f04bb786f19637d8820402fd838ea3f23
 progress:
   total_phases: 15
   completed_phases: 5
   total_plans: 21
-  completed_plans: 19
+  completed_plans: 20
   percent: 33
 ---
 
@@ -29,10 +29,10 @@ See: .planning/PROJECT.md (updated 2026-12-24)
 
 ## Current Position
 
-Phase: 95 (Operator Compatibility Checks for Island and NSGA-II) — READY TO EXECUTE
-Plan: Not started
+Phase: 95 (Operator Compatibility Checks for Island and NSGA-II) — EXECUTING
+Plan: 2 of 2
 Status: Ready to execute
-Last activity: 2026-12-24 — v3.2.0 re-planned as Phases 95-104 for issues #303-#312
+Last activity: 2026-12-24 — Phase 95 execution started
 
 Progress: [███░░░░░░░] 33%
 
@@ -117,9 +117,9 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-24T16:40:39.696Z
-Stopped at: Phase 95 planned (2 plans), ready to execute
-Resume file: .planning/phases/95-operator-compatibility-checks-for-island-and-nsga-ii/95-CONTEXT.md
+Last session: 2026-12-24T17:08:14.036Z
+Stopped at: Completed 95-01-PLAN.md
+Resume file: None
 
 Next: `/gsd-execute-phase 95`
 
@@ -146,6 +146,7 @@ Next: `/gsd-execute-phase 95`
 | Phase 94 P01 | 4 min | 2 tasks | 5 files |
 | Phase 94 P03 | 7 min | 3 tasks | 11 files |
 | Phase 94 P04 | 16min | 3 tasks | 9 files |
+| Phase 95 P01 | 12 min | 3 tasks | 12 files |
 
 ## Decisions
 
@@ -177,3 +178,5 @@ Next: `/gsd-execute-phase 95`
 - [Phase 94]: PIN_NSGA2 and PIN_ISLAND_GA do not move (saturated optima); only PIN_ISLAND_NSGA2 has a new value, 0xd3f7ec18a0f85725, for 94-04
 - [Phase 94]: Only PIN_ISLAND_NSGA2 was re-pinned; PIN_ISLAND_GA and PIN_NSGA2 keep their values because their pin problems end at the optimum and do not detect changed draws
 - [Phase 94]: Two flaky unseeded local search tests found by the phase gate are seeded with with_rng_seed(42); a minimization run that reaches 0 stops early
+- [Phase 95]: 95-01: LinearChromosome::check_operators (default Ok) is the engine hook; UniqueChromosome and MultiUniqueChromosome override it via operator_compat_check, no OperatorCompat bound on the engines (D-03)
+- [Phase 95]: 95-01: IslandGa checks every ga_configs entry after the migration_count loop and appends the config index; the NSGA-II engines return the check last in validate() (D-05, D-06, D-07)
