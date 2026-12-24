@@ -36,7 +36,7 @@ This is a template for users: edit genes in place, use only `ctx.rng`, store mat
 ## Notes
 
 1. **The same number of generations is not the same work** — local search adds fitness evaluations beyond the GA's own evaluations.
-2. **Seeded runs are only reproducible on one thread** (D-10). This example pins rayon to one thread so the output is identical on every run.
+2. **Seeded runs give the same result at any thread count.** The example runs on the default rayon pool, so the output is identical on every run.
 
 ## Run
 
@@ -44,15 +44,6 @@ This is a template for users: edit genes in place, use only `ctx.rng`, store mat
 cargo run --example memetic_nqueens
 ```
 */
-
-#[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
-fn pin_rayon_to_one_thread() {
-    // Fix rayon to single thread for reproducible RNG counter ordering.
-    rayon::ThreadPoolBuilder::new()
-        .num_threads(1)
-        .build_global()
-        .ok(); // ignore error if pool already initialized
-}
 
 use genetic_algorithms::chromosomes::UniqueChromosome;
 use genetic_algorithms::configuration::{LocalSearchConfiguration, ProblemSolving};
@@ -240,10 +231,6 @@ fn run_ga(memetic: bool) -> f64 {
 }
 
 fn main() {
-    // Pin rayon to one thread for reproducible seeded runs (D-10)
-    #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
-    pin_rayon_to_one_thread();
-
     // Pre-set seed for initialization function (runs before ga.run()).
     rng::set_seed(Some(SEED));
 

@@ -43,7 +43,7 @@ This example uses the defaults, so it does not call it.
 
 1. **The comparison is at equal generations, not at equal work.** The memetic runs spend
    more fitness evaluations. The example prints full and delta evaluations for every variant.
-2. **Seeded runs are only reproducible on one thread.** The example pins rayon to one thread.
+2. **Seeded runs give the same result at any thread count.** The example runs on the default rayon pool.
 
 ## Run
 
@@ -52,15 +52,6 @@ cargo run --example tsp_local_search --release
 RUST_LOG=debug cargo run --example tsp_local_search --release   # LogObserver lines
 ```
 */
-
-#[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
-fn pin_rayon_to_one_thread() {
-    // Fix rayon to a single thread for reproducible RNG counter ordering.
-    rayon::ThreadPoolBuilder::new()
-        .num_threads(1)
-        .build_global()
-        .ok(); // ignore error if pool already initialized
-}
 
 use genetic_algorithms::chromosomes::UniqueChromosome;
 use genetic_algorithms::configuration::ProblemSolving;
@@ -277,10 +268,6 @@ fn run_variant(variant: Variant, dist: &Dist, optimum: f64) -> Outcome {
 
 fn main() {
     let _ = env_logger::try_init();
-
-    // Pin rayon to one thread for reproducible seeded runs.
-    #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
-    pin_rayon_to_one_thread();
 
     let dist = distance_matrix(&circle_cities(N_CITIES));
     let optimum = circle_optimum(N_CITIES);

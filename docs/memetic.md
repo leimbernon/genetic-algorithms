@@ -358,7 +358,7 @@ When local search is configured, `GenerationStats.local_search` is `Some(LocalSe
 
 - **Penalised fitness**: When a penalty strategy is configured, the `fitness_fn` handed to the operator already returns penalised fitness. The engine does not penalise the result again, and delta hooks are bypassed. (D-01)
 - **FeasibilityRules ignored**: `ConstraintHandling::FeasibilityRules` does not affect local search. (D-03)
-- **Reproducibility**: The local search step is reproducible for any thread count (per-call RNG keyed by seed, generation, candidate index). A whole seeded `Ga` run is reproducible only on one thread; crossover and mutation use a call-order-dependent RNG. (D-10)
+- **Reproducibility**: The local search step is reproducible for any thread count (per-call RNG keyed by seed, generation, candidate index), and so is a whole seeded `Ga` run: with `with_rng_seed` it gives the same result at any rayon thread count. This covers `Ga` only. User code that starts its own rayon work inside a local search operator and draws from `make_rng()` there is not covered; use `ctx.rng`. (D-10)
 - **Deadline**: No new local search calls start after `with_max_duration_secs`; on wasm32 there is no deadline and `elapsed` stays 0.
 - **FixedFitness**: Treated as minimisation for `is_better`.
 - **Lexicase**: Under `run_lexicase`, an operator must update per-case scores itself.
@@ -431,15 +431,15 @@ Design choices, in the order the example makes them:
 - **A callback** prints the best tour length and the gap to the optimum every 10 generations.
 - **A final table** lists, per variant: best tour, gap, full fitness evaluations (counted with a wrapper around the fitness function), the part of those made by local search, and delta evaluations.
 
-**The comparison is at equal generations, not at equal evaluations.** The memetic variants spend far more work per generation, so reading "memetic wins" off the table without the evaluation columns would be misleading. One reference run (seed 42, single thread, release):
+**The comparison is at equal generations, not at equal evaluations.** The memetic variants spend far more work per generation, so reading "memetic wins" off the table without the evaluation columns would be misleading. One reference run (seed 42, release, default rayon pool; any thread count prints the same):
 
 | variant | best tour | gap | full evaluations | of which local search | delta evaluations |
 |---------|-----------|-----|------------------|-----------------------|-------------------|
-| plain GA | 23.5231 | 274.77 % | 3 660 | 0 | 0 |
-| memetic HC | 6.2767 | 0.00 % | 3 070 495 | 3 066 835 | 0 |
+| plain GA | 22.1723 | 253.25 % | 3 660 | 0 | 0 |
+| memetic HC | 6.2767 | 0.00 % | 2 902 389 | 2 898 729 | 0 |
 | memetic SA + 2-opt delta | 6.9005 | 9.94 % | 7 260 | 3 600 | 3 708 000 |
 
-Hill climbing without a hook pays for each move with a full evaluation, so on this instance it used about 840 times the evaluations of the plain GA. Simulated annealing with the hook needed only 3 600 extra full evaluations (the one verifying call after each of the 3 600 applications) and moved its work to about 3.7 million cheap delta calls. Whether a delta call is cheaper than a full evaluation depends on your objective: for a tour length it is O(1) against O(n).
+Hill climbing without a hook pays for each move with a full evaluation, so on this instance it used about 790 times the evaluations of the plain GA. Simulated annealing with the hook needed only 3 600 extra full evaluations (the one verifying call after each of the 3 600 applications) and moved its work to about 3.7 million cheap delta calls. Whether a delta call is cheaper than a full evaluation depends on your objective: for a tour length it is O(1) against O(n).
 
 The library has no TSP-specific code. The distance matrix, tour length and delta hook all live in the example.
 
