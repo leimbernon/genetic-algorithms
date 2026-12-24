@@ -7,8 +7,8 @@
 /// These tests use `include_str!` so that a missing .txt file is a compile
 /// error rather than a runtime panic.
 ///
-/// NOTE: The rastrigin example fixes rayon to 1 thread when `--seed` is
-/// provided, ensuring deterministic RNG counter ordering across repeated runs.
+/// NOTE: The rastrigin example runs on the default rayon pool. Its seeded output does not
+/// depend on the thread count, so this test also checks thread-count independence on CI.
 use std::process::Command;
 
 /// Path to the compiled `cargo` binary — reuse the same toolchain.

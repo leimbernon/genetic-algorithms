@@ -39,6 +39,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `run()` keeps its signature on all three engines, and seeded results of runs without a time limit and without a callback are unchanged. See `MIGRATION.md` and the Run control sections of `docs/engines.md`.
 - `docs/engines.md`, `docs/observer.md`, `docs/api-reference.md` and `README.md` no longer name island fields, an island hook, an NSGA-II builder path and an NSGA-II objective method that the crate does not have.
 
+### Changed — Per-run RNG for Ga (GitHub #300, Phase 93)
+- A seeded `Ga` run, in `run()` and in `run_lexicase()`, now draws from random streams keyed by the seed, the generation, the stage of the generation and the index of the item, instead of a global draw counter. It gives the same result at any rayon thread count and with or without the `parallel` feature. Before, a seeded run was reproducible only on a one-thread pool.
+- Behaviour change: seeded `Ga` numbers change once, in this release. A 3.1 result cannot be reproduced with 3.2. The new numbers are the same on every thread count from then on. The golden `rastrigin` best fitness for `--seed 42` moves from 0.000153 to 0.000247, and the eight seeded local search fingerprints move; they are pinned again in the tests.
+- The survivor operators (`Fitness`, `Age`, `MuPlusLambda`, `MuCommaLambda`) sort stably, so ties no longer depend on the build or the thread count. This also changes seeded `IslandGa` and `GpGa` output where the populations are large enough for a sort to reorder ties.
+- Adaptive operator selection chooses the operators in couple order and records the rewards in couple order, so it no longer depends on which worker finishes first.
+- `EdgeRecombination` breaks ties by the smallest gene id, which changes its seeded children.
+- `rng::set_seed`, `rng::make_rng` and `rng::make_rng_stream` keep their signatures and their values for direct callers. Callbacks and observers keep drawing from the global seed.
+- `with_threads` still does not change the thread count of the rayon pool; choose it with the pool, a dedicated `ThreadPool` and `install`, or `RAYON_NUM_THREADS`.
+- Numbers on wasm32 differ from those on 64-bit hosts.
+- `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` are not covered by the new guarantee yet, and keep their seeded output (`IslandGa` apart from the stable sorts).
+- The rastrigin, tsp_local_search and memetic_nqueens examples no longer force a one-thread pool and print the same output at any thread count.
+- See `MIGRATION.md`.
+
 ## [3.1.0] - 2026-12-15
 
 ### Added — Permutation local search (GitHub #296, #153, Phase 89)

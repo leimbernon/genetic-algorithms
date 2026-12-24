@@ -7,7 +7,9 @@
 //! strategy under both modes (4 x 2 = 8 cases). The fingerprints were captured on the
 //! UNMODIFIED tree before the first edit under `src/engines/ga/` (extraction), and
 //! re-captured after Plan 06 changes the RNG from the global counter to a per-call
-//! `ctx.rng` stream (locked decision 2 in ROADMAP.md). If any change to existing
+//! `ctx.rng` stream (locked decision 2 in ROADMAP.md), and once more in Phase 93, when
+//! seeded `Ga` runs moved to per-run streams keyed by (seed, generation, stage, item).
+//! If any change to existing
 //! seeded local-search results is unintentional, the single test below fails and names
 //! the offending case.
 //!
@@ -17,7 +19,9 @@
 //! test in the same binary would race with this one and make the fingerprints flaky.
 //! A binary with exactly one `#[test]` is the only race-free layout, so this file must
 //! NOT be folded into an aggregator such as `tests/test_engines.rs`. Each case runs
-//! inside a one-thread rayon pool so the counter order of `make_rng()` is repeatable.
+//! inside a one-thread rayon pool. Since Phase 93 the result does not depend on the
+//! thread count (`tests/test_rng_determinism.rs` checks that); the pool only keeps the
+//! case cheap and the capture repeatable on any host.
 //!
 //! # Why it is platform-pinned
 //!
@@ -163,17 +167,17 @@ fn all_cases() -> Vec<(&'static str, u64)> {
     ]
 }
 
-// ─── Expected fingerprints (captured on CAPTURE_PLATFORM, post-87-06 RNG change) ─────
+// ─── Expected fingerprints (captured on CAPTURE_PLATFORM, Phase 93 per-run streams) ─────
 
 const EXPECTED: &[(&str, u64)] = &[
-    ("all_offspring_lamarckian", 0x6d6b25c0c3948777),
-    ("all_offspring_baldwinian", 0x0de310dd543103be),
-    ("best_n_lamarckian", 0xbb752ab68798302c),
-    ("best_n_baldwinian", 0xb9586ef459047454),
-    ("probabilistic_lamarckian", 0x69a02ceba13e5c6f),
-    ("probabilistic_baldwinian", 0xd32944e04a8901b1),
-    ("every_n_generations_lamarckian", 0x9aa02e213fc34c76),
-    ("every_n_generations_baldwinian", 0x2af08af74b375f22),
+    ("all_offspring_lamarckian", 0xea7b8a56d65e9dec),
+    ("all_offspring_baldwinian", 0x36ef5aad3bd3c913),
+    ("best_n_lamarckian", 0xcb94e06198fa6573),
+    ("best_n_baldwinian", 0x72b73e122251c05d),
+    ("probabilistic_lamarckian", 0x6c77415374277d67),
+    ("probabilistic_baldwinian", 0x3e960e4a73dd4944),
+    ("every_n_generations_lamarckian", 0x14dfaa676b66396f),
+    ("every_n_generations_baldwinian", 0xa9e3ddce2fb9f4de),
 ];
 
 #[test]

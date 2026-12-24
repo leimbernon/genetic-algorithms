@@ -9,8 +9,13 @@
 //! continues, a `run_with_callback(None, 0)` and an unreached time limit must give
 //! the same bits as `run()`.
 //!
-//! The pins are expected to move in Phase 94, which reworks the RNG of these
-//! engines. Its plan re-pins them deliberately; until then a change here is a bug.
+//! Phase 93 made the survivor operators sort stably (D-07), which can change seeded
+//! `IslandGa` output. It was checked against `PIN_ISLAND_GA` and the value did not
+//! move: island populations are small enough that each sort stays in the stable
+//! insertion-sort range. `IslandGa` still draws from the legacy counter, so it is
+//! reproducible on one thread only. The NSGA-II pins are expected to move in Phase 94,
+//! which reworks the RNG of those engines; its plan re-pins them deliberately. Until
+//! then a change in `PIN_NSGA2` or `PIN_ISLAND_NSGA2` is a bug.
 //!
 //! # Why a dedicated test binary
 //!
@@ -49,6 +54,8 @@ const SEED: u64 = 42;
 
 /// Seeded `run()` fingerprints recorded at c886516 (built with the main tree's
 /// Cargo.lock). The sequential build (`--no-default-features`) gives the same values.
+/// All three values are still the c886516 ones: `PIN_ISLAND_GA` was re-checked after the
+/// Phase 93 stable survivor sorts and did not move.
 const PIN_ISLAND_GA: u64 = 0xaad0513c9bbea7d5;
 const PIN_NSGA2: u64 = 0x40afc6ef52734a25;
 const PIN_ISLAND_NSGA2: u64 = 0xb0f1ebd9faa17125;

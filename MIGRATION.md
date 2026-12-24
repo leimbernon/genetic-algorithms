@@ -940,3 +940,31 @@ What to check after upgrading:
 - `Nsga2Ga` and `IslandNsga2Ga` runs whose `GaConfiguration` sets `max_duration_secs`, for example a configuration shared with a `Ga` run. They can now end earlier than before and return a less converged front.
 
 See the Run control sections of [docs/engines.md](docs/engines.md) for the details.
+
+## Seeded `Ga` runs give new numbers, now at any thread count
+
+**Who is affected:** runs of `Ga` (`run()` and `run_lexicase()`) that set `with_rng_seed`, and seeded runs of `IslandGa` and `GpGa` that use a survivor operator that sorts. Unseeded runs behave as before.
+
+What changes (GitHub #300):
+
+- **A seeded `Ga` run no longer depends on the thread count.** The random numbers of a run come from streams keyed by the seed, the generation, the stage of the generation and the index of the individual or couple. It does not matter which worker handles an item or how many workers there are, and it holds with and without the `parallel` feature. In 3.1 a seeded run was reproducible only on a one-thread pool.
+- **The numbers change once.** The streams are new, so a seeded run gives a different result from 3.1. A result saved with 3.1 cannot be reproduced with 3.2. From 3.2 on, the same seed gives the same result at any thread count.
+- **Stable survivor sorts.** `Fitness`, `Age`, `MuPlusLambda` and `MuCommaLambda` sort stably, so ties no longer depend on the build. This can also change seeded `IslandGa` and `GpGa` output, even though those engines do not get the new guarantee.
+- **Adaptive operator selection (AOS)** chooses operators and records rewards in couple order. A seeded AOS run follows a different path from 3.1.
+- **`EdgeRecombination`** breaks ties by the smallest gene id, so its children differ from 3.1 for the same parents.
+- **The platform.** `SmallRng` is a different algorithm on 32-bit targets, so the same seed gives different numbers on wasm32 and on a 64-bit host. Compare seeded results on the same kind of host.
+
+**What keeps working:** `rng::set_seed`, `rng::make_rng` and `rng::make_rng_stream` keep their signatures and give the same values to code that calls them directly. Callbacks and observers keep drawing from the global seed. `with_threads` still does not change the thread count.
+
+**How to get a reproducible run:** call `with_rng_seed` and choose the thread count with the rayon pool, whichever way you like: the global pool, a dedicated `rayon::ThreadPool` with `install`, or the `RAYON_NUM_THREADS` environment variable. The result is the same for every choice.
+
+**The remaining gap:** user code that starts its own rayon work inside a fitness function, a repair operator, a batch evaluator or a local search operator, and draws from `rng::make_rng()` in that work, is not covered. Those draws come from threads the engine does not control, so the result can still depend on scheduling. Keep such work sequential, or derive the random numbers from the individual (for example with `rng::make_rng_stream`).
+
+What to check after upgrading:
+
+- Saved reference results of seeded `Ga` runs, and tests that compare a seeded result with a stored value: capture the values again once.
+- Seeded `IslandGa` and `GpGa` results, and runs that use adaptive operator selection or `EdgeRecombination`.
+- Code that relied on a one-thread pool to make a seeded run reproducible. It still works, and you can remove the pool.
+- Fitness functions or operators of your own that start rayon work and draw random numbers in it.
+
+`IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` do not have the thread-count guarantee yet.

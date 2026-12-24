@@ -33,8 +33,9 @@
 //! (capture mode never passes). Paste the table into [`EXPECTED`]. Only re-capture
 //! when an f64 behaviour change is intentional and documented.
 //!
-//! `Ga` is deliberately not fingerprinted: its rayon-parallel operator step calls
-//! `make_rng` on worker threads, so the counter order is nondeterministic.
+//! `Ga` is fingerprinted since Phase 93 (`engine_ga`, appended after the other engines):
+//! its seeded runs no longer depend on thread scheduling, so the case runs on the default
+//! rayon pool. The 20 entries before it were not touched by that phase.
 
 use std::borrow::Cow;
 
@@ -43,6 +44,7 @@ use genetic_algorithms::cma::{CmaConfiguration, CmaEngine};
 use genetic_algorithms::configuration::{CrossoverConfiguration, ProblemSolving};
 use genetic_algorithms::de::{DeConfiguration, DeEngine};
 use genetic_algorithms::eda::{EdaConfiguration, EdaRealEngine};
+use genetic_algorithms::ga::Ga;
 use genetic_algorithms::genotypes::{MultiRangeGenotype, Range as RangeGenotype};
 use genetic_algorithms::operations::crossover;
 use genetic_algorithms::operations::mutation;
@@ -50,12 +52,15 @@ use genetic_algorithms::operations::mutation::differential::differential_mutatio
 use genetic_algorithms::operations::mutation::non_uniform::non_uniform_mutation;
 use genetic_algorithms::operations::{
     CauchyParams, Crossover, GaussianParams, LevyFlightParams, Mutation, PolynomialParams,
-    SelfAdaptiveGaussianParams,
+    Selection, SelfAdaptiveGaussianParams, Survivor,
 };
 use genetic_algorithms::pso::{PsoConfiguration, PsoEngine};
 use genetic_algorithms::rng;
 use genetic_algorithms::scatter::{ScatterConfiguration, ScatterEngine};
-use genetic_algorithms::traits::LinearChromosome;
+use genetic_algorithms::traits::{
+    ChromosomeT, ConfigurationT, CrossoverConfig, LinearChromosome, MutationConfig,
+    SelectionConfig, StoppingConfig,
+};
 use rand::Rng;
 
 /// The `(OS, ARCH)` pair on which `EXPECTED` was captured. Elsewhere the test skips.
@@ -379,6 +384,37 @@ fn engine_eda_real() -> u64 {
     h
 }
 
+fn engine_ga() -> u64 {
+    let alleles = vec![RangeGenotype::new(0, vec![(-5.12_f64, 5.12_f64)], 0.0)];
+    let mut ga: Ga<RangeChromosome<f64>> = Ga::new()
+        .with_population_size(30)
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(5))
+        .with_max_generations(20)
+        .with_problem_solving(ProblemSolving::Minimization)
+        .with_selection_method(Selection::Tournament)
+        .with_crossover_method(Crossover::Uniform)
+        .with_mutation_method(Mutation::Gaussian(GaussianParams { sigma: None }))
+        .with_survivor_method(Survivor::Fitness)
+        .with_alleles(alleles)
+        .with_initialization_fn(
+            genetic_algorithms::initializers::range_random_initialization::<f64>,
+        )
+        .with_fitness_fn(sphere)
+        .with_rng_seed(42)
+        .build()
+        .expect("GA build should succeed");
+    let population = ga.run().expect("GA run should succeed");
+    let mut h = FNV_OFFSET;
+    for c in &population.chromosomes {
+        h = fold_range(h, c);
+        h = fnv1a(h, c.fitness().to_bits());
+    }
+    fold_best(
+        &population.best_chromosome,
+        population.best_chromosome.fitness(),
+    ) ^ h.rotate_left(17)
+}
+
 // ─── Expected fingerprints (captured on CAPTURE_PLATFORM, pre-f32 edit) ───────
 
 const EXPECTED: &[(&str, u64)] = &[
@@ -402,6 +438,7 @@ const EXPECTED: &[(&str, u64)] = &[
     ("engine_cma_es", 0x9bb44c81fca1322a),
     ("engine_pso", 0xd797263cf3241b2c),
     ("engine_eda_real", 0xa6b4dbe7221f013f),
+    ("engine_ga", 0xed450d833681b2d6),
 ];
 
 fn all_cases() -> Vec<(&'static str, u64)> {
@@ -432,6 +469,7 @@ fn all_cases() -> Vec<(&'static str, u64)> {
         ("engine_cma_es", engine_cma_es()),
         ("engine_pso", engine_pso()),
         ("engine_eda_real", engine_eda_real()),
+        ("engine_ga", engine_ga()),
     ]
 }
 
@@ -460,8 +498,8 @@ fn f64_fingerprints_unchanged() {
         panic!("capture mode: paste the table into EXPECTED");
     }
 
-    assert_eq!(EXPECTED.len(), 20, "EXPECTED must hold all 20 fingerprints");
-    assert_eq!(actual.len(), 20);
+    assert_eq!(EXPECTED.len(), 21, "EXPECTED must hold all 21 fingerprints");
+    assert_eq!(actual.len(), 21);
 
     let mut mismatches: Vec<String> = Vec::new();
     for ((name, got), (exp_name, exp)) in actual.iter().zip(EXPECTED.iter()) {
