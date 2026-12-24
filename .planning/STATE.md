@@ -5,17 +5,17 @@ milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 90
 current_phase_name: MSRV Raise to 1.95
 status: verifying
-stopped_at: Phase 93 complete, ready to verify Phase 90
-last_updated: "2026-12-24T08:52:27.802Z"
+stopped_at: Phase 94 context gathered
+last_updated: "2026-12-24T10:02:42.040Z"
 last_activity: 2026-12-24
 last_activity_desc: Phase 93 complete, transitioned to Phase 90
-state_head: 24a5495a860be9b6c4e9f606b86ef18551bffeeb
+state_head: 759f77f83571ca264afa92491098c17e00790928
 progress:
-  total_phases: 4
+  total_phases: 5
   completed_phases: 2
   total_plans: 15
   completed_plans: 15
-  percent: 50
+  percent: 40
 ---
 
 # Project State
@@ -34,7 +34,7 @@ Plan: 3
 Status: Phase complete — ready for verification
 Last activity: 2026-12-24 — Phase 93 complete, transitioned to Phase 90
 
-Progress: [█████░░░░░] 50%
+Progress: [████░░░░░░] 40%
 Also planned: Phase 91 (Constraint Handling After Generation 0) — 3 plans
 
 ## Accumulated Context
@@ -116,9 +116,9 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-24
-Stopped at: Phase 93 UAT passed (6/6), security verified; Phase 90 awaiting verification
-Resume file: None
+Last session: 2026-12-24T10:02:41.869Z
+Stopped at: Phase 94 context gathered
+Resume file: .planning/phases/94-per-run-rng-for-island-and-nsga-ii-engines/94-CONTEXT.md
 
 Next: `/gsd-verify-work 90`
 
