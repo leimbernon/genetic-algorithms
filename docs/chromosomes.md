@@ -19,7 +19,13 @@ All but `GpChromosome` implement `ChromosomeT` and `LinearChromosome`, have publ
 evaluated yet".
 
 The permutation types reject operators that would repeat or lose an element: `Ga::build()` returns
-an error for them (`OperatorCompat`).
+an error for them (`OperatorCompat`). `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` reject the same
+operators from `build()`, `validate()` and `run()`, with a `GaError::ConfigurationError`, through
+`LinearChromosome::check_operators`. The default crossover is `Uniform`, which `UniqueChromosome`
+rejects, so choose one such as `Order` or `Pmx` with `with_crossover_method`. A permutation type of
+your own is checked by these three engines only if it overrides `check_operators`; see
+[traits.md](traits.md#operatorcompat-and-the-engines). The other multi-objective engines do not
+check operators.
 
 `MultiUniqueChromosome<T>` cannot be used in an engine: the engines create chromosomes without groups,
 so `MultiGroupPmx` and `MultiGroupOx` return an error, and `Swap` and `Inversion` mix the groups. Call

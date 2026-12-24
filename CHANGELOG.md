@@ -61,6 +61,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The nsga2_zdt1 example now passes `--seed` to the engine and no longer forces a one-thread pool.
 - See `MIGRATION.md`.
 
+### Fixed — Operator compatibility checks for IslandGa and NSGA-II (GitHub #308, Phase 95)
+- `build()`, `validate()` and `run()` of `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` now return `GaError::ConfigurationError` for a crossover or a mutation that is not valid for the chromosome, with the same text as `Ga::build()`. Before, these engines ran a permutation chromosome with an operator that repeats or loses genes, such as `Crossover::Uniform`, and produced corrupt individuals. `IslandGa` checks every entry of its configurations, also those beyond `num_islands`, and the message names the config index.
+- Behaviour change: the default crossover is `Uniform`, which `UniqueChromosome` rejects, so a permutation run on these engines that never set a crossover now returns an error. Set a crossover that suits the type, for example `Crossover::Order` or `Crossover::Pmx`. The default mutation `Swap` is valid.
+- `UniqueChromosome` accepts the crossovers `Pmx`, `Order`, `Cycle`, `EdgeRecombination`, `Clone` and `Rejuvenate`, and the mutations `Swap`, `Inversion`, `Scramble` and `PermutationInsert`.
+- A run of the built-in `UniqueChromosome` on `Nsga2Ga` or `IslandNsga2Ga` already ended with an error after initialization, because that type gives no objective values; there, `build()` and `validate()` are what change.
+- New method `LinearChromosome::check_operators`, a default method that accepts everything. `UniqueChromosome` and `MultiUniqueChromosome` override it with `operator_compat_check`. Custom chromosomes compile unchanged. A custom type that implements only `OperatorCompat` is checked by `Ga` but not by these three engines until it overrides `check_operators`.
+- `Ga` is unchanged, and so are the seeded results. NSGA-III, MOEA/D, SPEA2, SMS-EMOA and IBEA do not check operators yet.
+- See `MIGRATION.md`.
+
 ### Fixed — Mutations that need engine state
 - `Mutation::NonUniform` now works. It returned an error in every engine although its message said that the engine applied it; `CellularEngine` and `AlpsEngine` hid the error and did not mutate. The engines now pass it the current generation and their `max_generations`.
 - `Mutation::Differential` now works in every engine with mutation, not only in `Ga`. `Nsga2Ga`, `Nsga3Ga` and `MoeaDGa` used to reject it, and the others failed or did nothing.

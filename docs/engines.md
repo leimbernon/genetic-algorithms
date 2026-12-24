@@ -98,6 +98,11 @@ Each island evolves with a `GaConfiguration`, the same one as a standard `Ga<U>`
 takes one `GaConfiguration` for all islands; `IslandGa::with_heterogeneous_configs` takes a list
 with one per island (the last entry repeats for the remaining islands).
 
+`validate()`, `build()` and `run()` check the crossover and the mutation of every configuration
+against the chromosome type, also the entries beyond `num_islands`, and return a
+`GaError::ConfigurationError` whose message names the config index. See
+[chromosomes.md](chromosomes.md) for the operators of the permutation types.
+
 An island accepts `ChromosomeLength::Variable` with the `Insertion` and `Deletion` mutations, and
 applies `with_length_penalty`, as `Ga` does. Its default mutation probability is `0.1`; in `Ga` it
 is `1.0`.
@@ -391,6 +396,10 @@ Pareto front rather than a single best chromosome.
 
 Chromosomes must implement `VectorFitness` and return their objective vector from
 `fitness_values()`. The engine does not use the scalar `fitness()` value.
+
+`Nsga2Ga` and `IslandNsga2Ga` check the crossover and the mutation against the chromosome type in
+`build()`, `validate()` and `run()`, and return a `GaError::ConfigurationError` when they do not suit
+it. See [chromosomes.md](chromosomes.md) for the operators of the permutation types.
 
 ### Run control
 

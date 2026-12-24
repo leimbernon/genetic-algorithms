@@ -109,6 +109,7 @@ What they share:
 - `run()` returns a `ParetoFront`; `NSGA-II` also has `run_with_callback`.
 - From `GaConfiguration` they read the crossover, the mutation, the chromosome length and the seed. They have their own parent and survivor selection, population size and generation limit, and ignore those of `GaConfiguration`.
 - The default mutation probability is `0.1`.
+- Only `Nsga2Ga` and `IslandNsga2Ga` check the crossover and the mutation against the chromosome type, through `LinearChromosome::check_operators`; with the other engines, choosing valid operators is up to you.
 - The chromosome length has to be `ChromosomeLength::Fixed`.
 - `Crossover::Sbx`, `BlendAlpha` and `Arithmetic` accept only the built-in `Range<T>`, whose fitness has a single value, so they do not work here. Use `Uniform`, `SinglePoint` or `MultiPoint`. For real-valued mutation, implement the methods of `ValueMutable` or `RealValuedMutation` in your type; see [Traits](traits.md).
 

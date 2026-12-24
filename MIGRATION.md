@@ -940,3 +940,47 @@ In 3.1 `IbeaGa` discarded all its offspring and returned the best part of the in
 ## `UniqueChromosome` accepts other operators
 
 `Ga::build()` now accepts `Crossover::Cycle` and `Mutation::PermutationInsert` with `UniqueChromosome`, and rejects `Mutation::Insertion`, which adds a gene and breaks the permutation. If you used `Mutation::Insertion`, change it to `Mutation::PermutationInsert`.
+
+## `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` check the operators of permutation chromosomes
+
+**Who is affected:** runs of `IslandGa`, `Nsga2Ga` or `IslandNsga2Ga` with a `UniqueChromosome` (or a custom permutation type that opts in, see below) that set a crossover or a mutation which the type rejects, or that never set a crossover. No code change is needed to compile.
+
+What changes (GitHub #308):
+
+- **The three engines return an error for operators that do not suit the chromosome.** `build()`, `validate()` and `run()` return `GaError::ConfigurationError` with the text that `Ga::build()` gives, also when you skip `build()`. `IslandGa` checks every entry of `ga_configs`, also those beyond `num_islands`, and the message ends with `(config index N)`. In 3.1 these engines accepted any operator, and a run with `Crossover::Uniform` or `Mutation::Insertion` on a `UniqueChromosome` could finish with individuals that repeat or lose genes.
+- **The default crossover is `Uniform`, which `UniqueChromosome` rejects, so a permutation run on these engines that never set a crossover now returns an error.** The default mutation, `Swap`, is valid for both permutation types, so a run that set neither operator only has to choose a crossover.
+- **On the NSGA-II engines the change is smaller than it looks.** A run of the built-in `UniqueChromosome` on `Nsga2Ga` or `IslandNsga2Ga` already ended with an error after initialization, because that type gives no objective values. There, `build()` and `validate()` are what change: they fail earlier. A custom type is affected only once it overrides `check_operators`. The runs that used to finish with corrupt individuals are `IslandGa` runs with `UniqueChromosome`.
+- **Seeded results of valid runs do not change.** The check adds no random draws.
+
+The operators that the built-in permutation types accept:
+
+| Type | Crossovers | Mutations |
+|------|------------|-----------|
+| `UniqueChromosome` | `Pmx`, `Order`, `Cycle`, `EdgeRecombination`, `Clone`, `Rejuvenate` | `Swap`, `Inversion`, `Scramble`, `PermutationInsert` |
+| `MultiUniqueChromosome` | `MultiGroupPmx`, `MultiGroupOx`, `Clone`, `Rejuvenate` | `Insertion`, `Swap`, `Inversion` |
+
+`MultiUniqueChromosome` cannot be used in an engine, because the engines create chromosomes without groups; its operators are listed for reference.
+
+**What to choose:** call `with_crossover_method(Crossover::Order)` or `with_crossover_method(Crossover::Pmx)`, and keep `Swap`, or pick `Inversion`, `Scramble` or `PermutationInsert`, for the mutation. `Mutation::Insertion` adds a gene and breaks the permutation, so use `Mutation::PermutationInsert`.
+
+**Custom chromosomes compile unchanged.** The check goes through a new method with a default body, `LinearChromosome::check_operators`, which accepts everything. No engine asks for an `OperatorCompat` bound. The limit: a custom permutation type that implements only `OperatorCompat` is checked by `Ga::build()`, but not by these three engines, until it also overrides `check_operators`:
+
+```rust,ignore
+use genetic_algorithms::validators::generic_validator::operator_compat_check;
+
+impl LinearChromosome for MyPermutation {
+    // dna, dna_mut, set_dna and set_fitness_fn as before
+
+    fn check_operators(configuration: &GaConfiguration) -> Result<(), GaError> {
+        operator_compat_check::<Self>(configuration)
+    }
+}
+```
+
+The other multi-objective engines (NSGA-III, MOEA/D, SPEA2, SMS-EMOA and IBEA) do not check operators yet.
+
+What to check after upgrading:
+
+- Permutation runs on `IslandGa`, `Nsga2Ga` or `IslandNsga2Ga` that never called `with_crossover_method`: set `Crossover::Order` or `Crossover::Pmx`.
+- Runs that used `Mutation::Insertion` or another mutation that is not in the table: choose one from the table.
+- Custom permutation types that implement `OperatorCompat`: add the `check_operators` override above if you want these engines to check them too.

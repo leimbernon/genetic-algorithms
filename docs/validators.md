@@ -6,8 +6,10 @@
 
 You rarely need this module directly. `Ga::build()` and every `Ga::run()` validate the configuration
 and return a `GaError` when something is wrong; the other engines have their own `validate()`, which
-`build()` and `run()` call. The functions are public so that code that builds configurations or
-populations by hand can check them early.
+`build()` and `run()` call. The `validate()` of `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` includes the
+operator check (`GaError::ConfigurationError` for a crossover or mutation that does not suit the
+chromosome). The functions are public so that code that builds configurations or populations by hand
+can check them early.
 
 ## What is checked
 
@@ -22,7 +24,7 @@ populations by hand can check them early.
 | `number_of_couples_is_set` | configuration | the number of couples is 0 (`Ga::build()` fills it in with half the population size) |
 | `validate_chromosome_length` | configuration | `ChromosomeLength::Variable` with `min == 0` or `min > max` |
 | `validate_length_penalty` | configuration | the parsimony penalty is negative |
-| `operator_compat_check` | configuration | the chromosome type rejects the crossover or the mutation (`OperatorCompat`) |
+| `operator_compat_check` | configuration | the chromosome type rejects the crossover or the mutation (`OperatorCompat`). `Ga::build()` calls it; `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` reach it through `LinearChromosome::check_operators` |
 | `local_search_check` | configuration, custom operator | the local search has no fitness function, or does not suit the chromosome type |
 
 `validators::validator_factory::validate` takes the same arguments as `generic_validator::validate`

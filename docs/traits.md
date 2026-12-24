@@ -13,7 +13,7 @@ You need this page only for types of your own. The built-in [chromosomes](chromo
 | `LinearChromosome` | chromosomes with a sequence of genes | All the engines but `GpGa` |
 | `ValueMutable` | chromosomes | `Value`, `ListValue`, `BitFlip`, `Creep` and `Gaussian` mutations |
 | `RealValuedMutation` | chromosomes | `Polynomial`, `Cauchy`, `LevyFlight`, `Uniform` and `SelfAdaptiveGaussian` mutations |
-| `OperatorCompat` | chromosomes | Rejecting operators in `Ga::build()` |
+| `OperatorCompat` | chromosomes | `Ga::build()` rejects operators that do not suit the type; see [below](#operatorcompat-and-the-engines) for the other engines |
 | `VectorFitness` | chromosomes | The multi-objective engines and lexicase selection |
 | `SelfAdaptive` | chromosomes | Step sizes that evolve with the individual |
 | [`RealGene`](#realgene) | genes | The DE, scatter search, CMA-ES, PSO and EDA engines |
@@ -22,6 +22,25 @@ You need this page only for types of your own. The built-in [chromosomes](chromo
 | `GaObserver` and others | observers | [Observing a run](observer.md) |
 
 `ValueMutable`, `RealValuedMutation` and `OperatorCompat` have a default for every method, so an empty `impl` is enough. A `ValueMutable` method that you do not write swaps two genes and logs a warning, and one of `RealValuedMutation` returns an error.
+
+### `OperatorCompat` and the engines
+
+`Ga::build()` reads `OperatorCompat` directly. `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` do not: they
+call `LinearChromosome::check_operators` from `validate()`, so `build()`, `validate()` and `run()`
+return the same `GaError::ConfigurationError`. Its default accepts everything, so a type that does not
+override it is never rejected. `UniqueChromosome` and `MultiUniqueChromosome` override it.
+
+A permutation type of your own that implements only `OperatorCompat` is therefore checked by `Ga` but
+not by these three engines. To have them check it too, override `check_operators` with a call to
+`validators::generic_validator::operator_compat_check` for `Self`:
+
+```rust,ignore
+fn check_operators(configuration: &GaConfiguration) -> Result<(), GaError> {
+    operator_compat_check::<Self>(configuration)
+}
+```
+
+The other multi-objective engines do not check operators.
 
 Import the traits whose methods you call. For example, `with_population_size` needs `ConfigurationT` in scope and `with_max_generations` needs `StoppingConfig`.
 
