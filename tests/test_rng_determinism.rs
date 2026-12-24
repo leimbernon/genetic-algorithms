@@ -768,7 +768,11 @@ fn erx_thread_count_independent() {
 
 use genetic_algorithms::island::configuration::MigrationPolicy;
 use genetic_algorithms::island::topology::MigrationTopology;
-use rng_engines::{island_engine, island_ga_config, island_setup, run_island};
+use rng_engines::{
+    island_engine, island_fingerprint, island_ga_config, island_population_fingerprints,
+    island_setup, run_island,
+};
+use std::ops::ControlFlow;
 
 /// The tracer run: Ring, BestReplaceWorst, one shared configuration.
 fn island_tracer_run(seed: u64) -> u64 {
@@ -785,5 +789,124 @@ fn island_thread_count_independent() {
         on_pool(4, || island_tracer_run(42)),
         on_pool(4, || island_tracer_run(43)),
         "seed 43 must give a different result than seed 42"
+    );
+}
+
+/// The callback runs on the legacy path and advances the global counter, which
+/// migration must not read.
+#[test]
+fn island_migration_own_streams() {
+    let engine = || {
+        island_engine(
+            island_setup(
+                MigrationPolicy::RandomReplaceRandom,
+                MigrationTopology::FullyConnected,
+            ),
+            vec![island_ga_config(Some(42))],
+        )
+    };
+    let plain = run_island(engine());
+
+    let mut with_callback = engine().build().expect("IslandGa build should succeed");
+    let best = with_callback
+        .run_with_callback(
+            Some(|_: &usize, _: &RangeChromosome<f64>| {
+                let _: u64 = genetic_algorithms::rng::make_rng().random();
+                ControlFlow::Continue(())
+            }),
+            1,
+        )
+        .expect("IslandGa run should succeed");
+    assert_eq!(
+        plain,
+        island_fingerprint(&with_callback, &best),
+        "a callback that draws changed the run"
+    );
+}
+
+#[test]
+fn island_migration_policies_thread_count_independent() {
+    for policy in [
+        MigrationPolicy::BestReplaceWorst,
+        MigrationPolicy::RandomReplaceWorst,
+        MigrationPolicy::RandomReplaceRandom,
+        MigrationPolicy::TournamentMigrant,
+    ] {
+        for topology in [MigrationTopology::Ring, MigrationTopology::FullyConnected] {
+            assert_same_on_pools(&format!("{policy:?}, {topology:?}"), || {
+                run_island(island_engine(
+                    island_setup(policy, topology.clone()),
+                    vec![island_ga_config(Some(42))],
+                ))
+            });
+        }
+    }
+}
+
+#[test]
+fn island_identical_islands_diverge() {
+    let mut engine = island_engine(
+        island_setup(MigrationPolicy::BestReplaceWorst, MigrationTopology::Ring)
+            // No migration in the 12 generations of the run.
+            .with_migration_interval(100),
+        vec![island_ga_config(Some(42))],
+    );
+    let assert_distinct = |prints: Vec<u64>, when: &str| {
+        assert_eq!(prints.len(), 4);
+        for i in 0..prints.len() {
+            for j in i + 1..prints.len() {
+                assert_ne!(prints[i], prints[j], "{when}: islands {i} and {j}");
+            }
+        }
+    };
+    engine.initialize().expect("initialize should succeed");
+    assert_distinct(
+        island_population_fingerprints(&engine),
+        "after initialize()",
+    );
+    engine.run().expect("IslandGa run should succeed");
+    assert_distinct(island_population_fingerprints(&engine), "after run()");
+}
+
+#[test]
+fn island_mixed_threads_thread_count_independent() {
+    let run = |threads: &[usize]| {
+        run_island(island_engine(
+            island_setup(MigrationPolicy::BestReplaceWorst, MigrationTopology::Ring),
+            threads
+                .iter()
+                .map(|&t| island_ga_config(Some(42)).with_threads(t))
+                .collect(),
+        ))
+    };
+    let reference = on_pool(1, || run(&[1]));
+    assert_eq!(reference, on_pool(4, || run(&[4])), "4 threads on pool 4");
+    for pool in [1, 4] {
+        assert_eq!(
+            reference,
+            on_pool(pool, || run(&[1, 4, 2, 8])),
+            "mixed threads on pool {pool}"
+        );
+    }
+}
+
+#[test]
+fn island_seed_comes_from_island_zero() {
+    let run = |seeds: [Option<u64>; 4]| {
+        run_island(island_engine(
+            island_setup(MigrationPolicy::BestReplaceWorst, MigrationTopology::Ring),
+            seeds.into_iter().map(island_ga_config).collect(),
+        ))
+    };
+    assert_eq!(
+        run([Some(42), Some(7), Some(8), Some(9)]),
+        run([Some(42); 4]),
+        "the seeds of islands 1 to 3 must be ignored"
+    );
+    let unseeded = [None, Some(7), Some(7), Some(7)];
+    assert_ne!(
+        run(unseeded),
+        run(unseeded),
+        "with no seed on island 0 the run must be unseeded"
     );
 }
