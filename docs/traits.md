@@ -23,6 +23,8 @@ You need this page only for types of your own. The built-in [chromosomes](chromo
 
 `ValueMutable`, `RealValuedMutation` and `OperatorCompat` have a default for every method, so an empty `impl` is enough. A `ValueMutable` method that you do not write swaps two genes and logs a warning, and one of `RealValuedMutation` returns an error.
 
+Import the traits whose methods you call. For example, `with_population_size` needs `ConfigurationT` in scope and `with_max_generations` needs `StoppingConfig`.
+
 ### `OperatorCompat` and the engines
 
 `Ga::build()` reads `OperatorCompat` directly. `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` do not: they
@@ -41,8 +43,6 @@ fn check_operators(configuration: &GaConfiguration) -> Result<(), GaError> {
 ```
 
 The other multi-objective engines do not check operators.
-
-Import the traits whose methods you call. For example, `with_population_size` needs `ConfigurationT` in scope and `with_max_generations` needs `StoppingConfig`.
 
 ## A chromosome of your own
 

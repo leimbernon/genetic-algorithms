@@ -28,7 +28,7 @@ A crossover operator takes two parents and returns two offspring. `Undx`, `Spx` 
 | `Clone` | any | Copies the parents |
 | `Rejuvenate` | any | Copies the parents with age 0 |
 
-"Permutation" means that no gene id is repeated in the DNA, as in `UniqueChromosome<T>`. "Real-valued" means that the genes implement [`RealGene`](../traits.md#realgene), as `Range<f64>` and `Range<f32>` do. `Ga::build()` returns an error for the combinations of operator and built-in chromosome that cannot work.
+"Permutation" means that no gene id is repeated in the DNA, as in `UniqueChromosome<T>`. "Real-valued" means that the genes implement [`RealGene`](../traits.md#realgene), as `Range<f64>` and `Range<f32>` do. `Ga::build()` returns an error for the combinations of operator and built-in chromosome that cannot work. `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` check only the permutation types, see [Chromosomes](../chromosomes.md).
 
 ### Common Parameters
 

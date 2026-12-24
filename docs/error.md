@@ -61,11 +61,11 @@ match best_fitness(0) {
 }
 ```
 
-The multi-objective engines work in the same way. Their `build()` returns the variant of the engine, for example `InvalidNsga3Configuration`.
+The multi-objective engines work in the same way. Their `build()` returns the variant of the engine, for example `InvalidNsga3Configuration`. An operator that the chromosome type rejects is the exception: `Nsga2Ga` and `IslandNsga2Ga` return `ConfigurationError` for it.
 
 ## Operator Failures
 
-An operator that the chromosome does not support returns an error from `run()`, for example `Mutation::Polynomial` on a `Binary` chromosome. `UniqueChromosome` declares which operators it accepts, so there `Ga::build()` rejects the others. The tables in [Operations](operations.md) list what each operator accepts.
+An operator that the chromosome does not support returns an error from `run()`, for example `Mutation::Polynomial` on a `Binary` chromosome. `UniqueChromosome` declares which operators it accepts, so there the `build()` of `Ga`, `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` rejects the others with a `ConfigurationError`. The tables in [Operations](operations.md) list what each operator accepts.
 
 ## Performance Considerations
 

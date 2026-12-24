@@ -162,22 +162,24 @@ pub trait LinearChromosome: ChromosomeT {
     ///
     /// # Example
     ///
-    /// ```rust,no_run
-    /// // no_run: API illustration, `MyPermutation` is a user-defined type.
+    /// ```rust
+    /// use genetic_algorithms::chromosomes::{Binary, UniqueChromosome};
     /// use genetic_algorithms::configuration::GaConfiguration;
-    /// use genetic_algorithms::error::GaError;
-    /// use genetic_algorithms::traits::{ChromosomeT, LinearChromosome, OperatorCompat};
-    /// use genetic_algorithms::validators::generic_validator::operator_compat_check;
+    /// use genetic_algorithms::traits::LinearChromosome;
     ///
-    /// // impl OperatorCompat for MyPermutation { /* valid_crossovers, valid_mutations */ }
-    /// //
-    /// // impl LinearChromosome for MyPermutation {
-    /// //     /* dna, dna_mut, set_dna, set_fitness_fn */
-    /// //
-    /// //     fn check_operators(configuration: &GaConfiguration) -> Result<(), GaError> {
-    /// //         operator_compat_check::<Self>(configuration)
-    /// //     }
-    /// // }
+    /// // The default crossover, `Uniform`, does not suit a permutation.
+    /// let configuration = GaConfiguration::default();
+    /// assert!(UniqueChromosome::<i32>::check_operators(&configuration).is_err());
+    /// assert!(Binary::check_operators(&configuration).is_ok());
+    /// ```
+    ///
+    /// The override for a type that implements `OperatorCompat`:
+    ///
+    /// ```text
+    /// // inside `impl LinearChromosome for MyPermutation`
+    /// fn check_operators(configuration: &GaConfiguration) -> Result<(), GaError> {
+    ///     operator_compat_check::<Self>(configuration)
+    /// }
     /// ```
     fn check_operators(_configuration: &GaConfiguration) -> Result<(), GaError> {
         Ok(())

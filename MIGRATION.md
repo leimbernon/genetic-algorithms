@@ -961,7 +961,7 @@ The operators that the built-in permutation types accept:
 
 `MultiUniqueChromosome` cannot be used in an engine, because the engines create chromosomes without groups; its operators are listed for reference.
 
-**What to choose:** call `with_crossover_method(Crossover::Order)` or `with_crossover_method(Crossover::Pmx)`, and keep `Swap`, or pick `Inversion`, `Scramble` or `PermutationInsert`, for the mutation. `Mutation::Insertion` adds a gene and breaks the permutation, so use `Mutation::PermutationInsert`.
+**What to choose for `UniqueChromosome`:** call `with_crossover_method(Crossover::Order)` or `with_crossover_method(Crossover::Pmx)`, and keep `Swap`, or pick `Inversion`, `Scramble` or `PermutationInsert`, for the mutation. `Mutation::Insertion` adds a gene and breaks the permutation, so use `Mutation::PermutationInsert`.
 
 **Custom chromosomes compile unchanged.** The check goes through a new method with a default body, `LinearChromosome::check_operators`, which accepts everything. No engine asks for an `OperatorCompat` bound. The limit: a custom permutation type that implements only `OperatorCompat` is checked by `Ga::build()`, but not by these three engines, until it also overrides `check_operators`:
 
