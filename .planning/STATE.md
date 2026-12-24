@@ -5,16 +5,16 @@ milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 93
 current_phase_name: Per-Run RNG Context for Ga
 status: executing
-stopped_at: Completed 93-04-PLAN.md
-last_updated: "2026-12-24T08:28:12.787Z"
+stopped_at: Completed 93-05-PLAN.md
+last_updated: "2026-12-24T08:32:37.056Z"
 last_activity: 2026-12-24
 last_activity_desc: Phase 93 execution started
-state_head: 7836fbd8402d41ff0b0d4db81ad785dd2c53f9c8
+state_head: 52059d7185f12b9875686295259b0fce8ee40b4d
 progress:
   total_phases: 4
   completed_phases: 2
   total_plans: 15
-  completed_plans: 13
+  completed_plans: 14
   percent: 50
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-20)
 ## Current Position
 
 Phase: 93 (Per-Run RNG Context for Ga) — EXECUTING
-Plan: 5 of 6
+Plan: 6 of 6
 Status: Ready to execute
 Last activity: 2026-12-24 — Phase 93 execution started
 
@@ -115,8 +115,8 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-24T08:28:12.708Z
-Stopped at: Completed 93-04-PLAN.md
+Last session: 2026-12-24T08:32:36.959Z
+Stopped at: Completed 93-05-PLAN.md
 Resume file: None
 
 Next: `/gsd-plan-phase 90`
@@ -138,6 +138,7 @@ Next: `/gsd-plan-phase 90`
 | Phase 93 P02 | 55 min | 2 tasks | 4 files |
 | Phase 93 P03 | 50 min | 3 tasks | 8 files |
 | Phase 93 P04 | 35 min | 2 tasks | 2 files |
+| Phase 93 P05 | 25min | 2 tasks | 12 files |
 
 ## Decisions
 
@@ -158,3 +159,4 @@ Next: `/gsd-plan-phase 90`
 - [Phase 93]: AOS picks each couple's operators in a sequential pre-pass in couple order under its own fork; rewards are returned per couple and recorded in couple order (D-08)
 - [Phase 93]: EdgeRecombination sorts unvisited neighbours so ties go to the smallest gene id (D-10)
 - [Phase 93]: 93-04: isolation tests passed on first run, no src change; make_rng_stream pinned at 0820f71 values; unseeded ga_run bench within 1.4 % of 0820f71
+- [Phase 93]: 93-05: PIN_ISLAND_GA did not move under the stable survivor sorts, so only the Ga f64 fingerprint (engine_ga), rastrigin golden and 8 local search fingerprints were re-pinned
