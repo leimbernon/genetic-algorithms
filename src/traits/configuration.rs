@@ -343,7 +343,9 @@ pub trait ConfigurationT:
 
     /// Sets the RNG seed for reproducible runs.
     ///
-    /// Two runs with the same seed (and thread count) produce identical results.
+    /// A seeded `Ga` run gives the same result at any rayon thread count. The
+    /// other engines (`IslandGa`, `Nsga2Ga`, `IslandNsga2Ga`) are reproducible
+    /// only on the same thread count.
     fn with_rng_seed(self, seed: u64) -> Self;
 
     // --- Adaptive Operator Selection (AOS) configuration ---
