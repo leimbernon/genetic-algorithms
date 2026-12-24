@@ -656,10 +656,10 @@ fn survivor_by_name(name: &str) -> Survivor {
 /// survivor sort is stable (D-07).
 #[cfg(target_pointer_width = "64")]
 const CROSS_BUILD_PINS: [(&str, u64); 4] = [
-    ("Fitness", 0x0),
-    ("Age", 0x0),
-    ("MuPlusLambda", 0x0),
-    ("MuCommaLambda", 0x0),
+    ("Fitness", 0x268f9b48c7b1c845),
+    ("Age", 0x2abb5cb047c916d5),
+    ("MuPlusLambda", 0x268f9b48c7b1c845),
+    ("MuCommaLambda", 0x2abb5cb047c916d5),
 ];
 
 #[cfg(target_pointer_width = "64")]
