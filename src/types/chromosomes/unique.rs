@@ -12,11 +12,14 @@
 //! keeping gene structs lightweight (`id + value` only). Cloning a chromosome
 //! is O(n) for the DNA vector and O(1) for the alphabet (atomic refcount).
 
+use crate::configuration::GaConfiguration;
+use crate::error::GaError;
 use crate::fitness::FitnessFnWrapper;
 use crate::genotypes::UniqueGenotype;
 use crate::operations::mutation::ValueMutable;
 use crate::operations::{Crossover, Mutation};
 use crate::traits::{ChromosomeT, LinearChromosome, OperatorCompat, VectorFitness};
+use crate::validators::generic_validator::operator_compat_check;
 use std::borrow::Cow;
 use std::fmt;
 use std::fmt::Debug;
@@ -32,7 +35,9 @@ use std::sync::Arc;
 ///
 /// `UniqueChromosome<T>` only accepts permutation-safe operators.
 /// Configuring an incompatible operator causes `Ga::build()` to return
-/// `Err(GaError::ConfigurationError)` before any generation runs.
+/// `Err(GaError::ConfigurationError)` before any generation runs. `IslandGa`,
+/// `Nsga2Ga` and `IslandNsga2Ga` reject it too, through
+/// [`LinearChromosome::check_operators`].
 ///
 /// | Category | Allowed |
 /// |----------|---------|
@@ -189,6 +194,11 @@ impl<T: Sync + Send + Clone + Default + Debug + 'static> LinearChromosome for Un
     {
         self.fitness_fn = FitnessFnWrapper::new(fitness_fn);
         self
+    }
+
+    /// Applies the `OperatorCompat` sets of this type through the shared check.
+    fn check_operators(configuration: &GaConfiguration) -> Result<(), GaError> {
+        operator_compat_check::<Self>(configuration)
     }
 }
 

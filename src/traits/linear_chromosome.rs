@@ -1,3 +1,5 @@
+use crate::configuration::GaConfiguration;
+use crate::error::GaError;
 use crate::traits::{ChromosomeT, GeneT};
 use std::borrow::Cow;
 
@@ -121,5 +123,14 @@ pub trait LinearChromosome: ChromosomeT {
     /// `Ga::build()` time.
     fn group_ranges(&self) -> Vec<(usize, usize)> {
         vec![]
+    }
+
+    /// Checks that the configured crossover and mutation suit this chromosome type.
+    ///
+    /// The default accepts everything. `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga`
+    /// call it from `validate()`, so `build()`, `validate()` and `run()` return the
+    /// same error. Plan 95-02 completes this documentation.
+    fn check_operators(_configuration: &GaConfiguration) -> Result<(), GaError> {
+        Ok(())
     }
 }

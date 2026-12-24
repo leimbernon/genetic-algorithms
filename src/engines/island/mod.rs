@@ -379,6 +379,17 @@ where
                 )));
             }
         }
+        // Operators that corrupt the chromosome type: every entry, also those beyond
+        // `num_islands`. A loop of its own, so that an older error in a later entry
+        // is not hidden by an operator error in an earlier one.
+        for (i, config) in self.ga_configs.iter().enumerate() {
+            U::check_operators(config).map_err(|error| match error {
+                GaError::ConfigurationError(message) => {
+                    GaError::ConfigurationError(format!("{message} (config index {i})"))
+                }
+                other => other,
+            })?;
+        }
         Ok(())
     }
 

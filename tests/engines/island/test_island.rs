@@ -1,12 +1,12 @@
 use genetic_algorithms::chromosomes::{Binary, ChromosomeLength, UniqueChromosome};
+use genetic_algorithms::configuration::GaConfiguration;
 use genetic_algorithms::error::GaError;
 use genetic_algorithms::genotypes::UniqueGenotype;
 use genetic_algorithms::initializers::unique_random_initialization;
-use genetic_algorithms::validators::generic_validator::operator_compat_check;
-use genetic_algorithms::configuration::GaConfiguration;
 use genetic_algorithms::island::configuration::IslandConfiguration;
 use genetic_algorithms::island::IslandGa;
 use genetic_algorithms::traits::ConfigurationT;
+use genetic_algorithms::validators::generic_validator::operator_compat_check;
 
 use genetic_algorithms::configuration::ProblemSolving;
 use genetic_algorithms::ga::TerminationCause;
