@@ -22,10 +22,10 @@ progress:
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-20)
+See: .planning/PROJECT.md (updated 2026-12-24)
 
 **Core value:** Users can solve complex optimization problems with composable, performant genetic algorithms — without fighting the library
-**Current focus:** Phase 93 — Per-Run RNG Context for Ga
+**Current focus:** Phase 90 — MSRV Raise to 1.95
 
 ## Current Position
 
@@ -99,7 +99,8 @@ None yet.
   - Phase 90: lint fixes for the new toolchain can touch many `src/` files — merge before other phases branch
   - Phase 91: `process_constraints_population` is called only with generation 0 today; parents already hold adjusted fitness, so per-generation processing must not double-apply penalties. `apply_feasibility_rules` computes `worst_feasible` direction-blind; Adaptive window picks "best" with a max-fitness fold regardless of `ProblemSolving`
   - Phase 92: no `on_run_end` call site found in `src/engines/island/` or `src/engines/nsga2/` — confirm run-end notification before wiring RUN-07
-  - Phase 93 (highest risk): about 92 `make_rng()` call sites, operator trait signatures cannot change; selection operators use `into_par_iter` with per-item `make_rng()` so streams must be keyed by item index; avoid collisions with the v3.1.0 local-search streams; re-pin f64 fingerprints and seeded goldens deliberately
+  - [Phase 93] Done and UAT-verified 2026-12-24. Open info item: CHANGELOG does not yet mention that legacy `rng::set_seed` values >= 2^63 now seed instead of falling back to entropy — add before the milestone docs audit
+  - [Phase 93] Two pre-existing flaky tests under `--all-features` (see 93 deferred-items.md)
 - `.planning/config.json` is absent: `phase_id_convention` defaults to `sequential`; granularity assumed standard (5 phases)
 - `Cargo.toml` already at version 3.2.0 (commit 88ac296); `rust-version` is still 1.81.0 until Phase 90
 
@@ -115,11 +116,11 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-24T08:43:05.646Z
-Stopped at: Phase 93 complete, ready to verify Phase 90
+Last session: 2026-12-24
+Stopped at: Phase 93 UAT passed (6/6), security verified; Phase 90 awaiting verification
 Resume file: None
 
-Next: `/gsd-plan-phase 90`
+Next: `/gsd-verify-work 90`
 
 ## Performance Metrics
 
