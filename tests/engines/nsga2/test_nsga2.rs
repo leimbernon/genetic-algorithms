@@ -590,3 +590,142 @@ fn nsga2_generation_limit_outcome() {
         assert!(recorder.last_is_terminated());
     }
 }
+
+// ============================================================================
+// Phase 95: operator compatibility checks (GitHub #308)
+// ============================================================================
+
+use crate::structures::PermutationMoChromosome;
+use genetic_algorithms::chromosomes::{ChromosomeLength, UniqueChromosome};
+use genetic_algorithms::genotypes::UniqueGenotype;
+use genetic_algorithms::initializers::unique_random_initialization;
+use genetic_algorithms::traits::LinearChromosome;
+use genetic_algorithms::validators::generic_validator::operator_compat_check;
+
+/// 8 genes, population 20 and 10 generations, with the given operators.
+fn compat_config(crossover: Crossover, mutation: Mutation) -> GaConfiguration {
+    GaConfiguration::default()
+        .with_chromosome_length(ChromosomeLength::Fixed(8))
+        .with_crossover_method(crossover)
+        .with_mutation_method(mutation)
+        .with_mutation_probability_max(1.0)
+}
+
+fn compat_nsga2_config() -> Nsga2Configuration {
+    Nsga2Configuration::new()
+        .with_num_objectives(2)
+        .with_population_size(20)
+        .with_max_generations(10)
+}
+
+/// `Nsga2Ga` over `UniqueChromosome` (rejection tests: it never reaches a run).
+fn unique_engine(ga_config: GaConfiguration) -> Nsga2Ga<UniqueChromosome<i32>> {
+    let alphabet: Vec<i32> = (0..8).collect();
+    Nsga2Ga::<UniqueChromosome<i32>>::new(compat_nsga2_config(), ga_config)
+        .with_initialization_fn(move |_, _| unique_random_initialization(&alphabet))
+}
+
+/// The text `Ga::build()` gives for `config` on `UniqueChromosome<i32>`.
+fn expected_compat_message(config: &GaConfiguration) -> String {
+    match operator_compat_check::<UniqueChromosome<i32>>(config) {
+        Err(GaError::ConfigurationError(text)) => text,
+        other => panic!("the configuration must be rejected by operator_compat_check: {other:?}"),
+    }
+}
+
+fn is_permutation(dna: &[UniqueGenotype<i32>]) -> bool {
+    let mut values: Vec<i32> = dna.iter().map(|gene| gene.value).collect();
+    values.sort_unstable();
+    values == (0..8).collect::<Vec<i32>>()
+}
+
+#[test]
+fn operator_compat_rejects_the_default_crossover_at_build() {
+    // The default crossover is `Uniform`, which `UniqueChromosome` does not allow.
+    let config = GaConfiguration::default().with_chromosome_length(ChromosomeLength::Fixed(8));
+    let expected = expected_compat_message(&config);
+
+    let error = unique_engine(config).build().err();
+
+    assert_eq!(error, Some(GaError::ConfigurationError(expected)));
+}
+
+#[test]
+fn operator_compat_rejects_an_invalid_mutation_at_build() {
+    let config = compat_config(Crossover::Order, Mutation::Insertion);
+    let expected = expected_compat_message(&config);
+    assert!(expected.contains("Mutation::Insertion"), "{expected}");
+
+    let error = unique_engine(config).build().err();
+
+    assert_eq!(error, Some(GaError::ConfigurationError(expected)));
+}
+
+#[test]
+fn operator_compat_gives_the_same_error_from_build_validate_and_run() {
+    let config = compat_config(Crossover::Uniform, Mutation::Swap);
+    let expected = Some(GaError::ConfigurationError(expected_compat_message(
+        &config,
+    )));
+
+    // Each call is made on an engine that did not go through `build()` first.
+    assert_eq!(unique_engine(config.clone()).build().err(), expected);
+    assert_eq!(unique_engine(config.clone()).validate().err(), expected);
+    assert_eq!(unique_engine(config).run().err(), expected);
+}
+
+#[test]
+fn operator_compat_keeps_the_older_error_when_both_are_invalid() {
+    // Zero objectives and the default crossover: the older error comes first.
+    let config = GaConfiguration::default().with_chromosome_length(ChromosomeLength::Fixed(8));
+    let alphabet: Vec<i32> = (0..8).collect();
+    let engine = Nsga2Ga::<UniqueChromosome<i32>>::new(
+        Nsga2Configuration::new().with_num_objectives(0),
+        config,
+    )
+    .with_initialization_fn(move |_, _| unique_random_initialization(&alphabet));
+
+    assert!(matches!(
+        engine.validate(),
+        Err(GaError::InvalidNsga2Configuration(_))
+    ));
+}
+
+#[test]
+fn operator_compat_run_with_valid_operators_keeps_permutations() {
+    let alphabet: Vec<i32> = (0..8).collect();
+    let mut engine = Nsga2Ga::<PermutationMoChromosome>::new(
+        compat_nsga2_config(),
+        compat_config(Crossover::Order, Mutation::Swap),
+    )
+    .with_initialization_fn(move |_, _| unique_random_initialization(&alphabet))
+    .build()
+    .expect("Order and Swap are valid for a permutation");
+
+    let checked = Cell::new(0usize);
+    let outcome = engine
+        .run_with_callback(
+            Some(
+                |_: &usize, front: &[ParetoIndividual<PermutationMoChromosome>]| {
+                    assert!(!front.is_empty());
+                    for individual in front {
+                        assert!(
+                            is_permutation(individual.chromosome.dna()),
+                            "corrupt individual: {:?}",
+                            individual.chromosome.dna()
+                        );
+                        checked.set(checked.get() + 1);
+                    }
+                    ControlFlow::Continue(())
+                },
+            ),
+            1,
+        )
+        .expect("the run completes");
+
+    assert!(checked.get() >= 10, "every generation reaches the callback");
+    assert!(!outcome.front().individuals.is_empty());
+    for individual in &outcome.front().individuals {
+        assert!(is_permutation(individual.chromosome.dna()));
+    }
+}
