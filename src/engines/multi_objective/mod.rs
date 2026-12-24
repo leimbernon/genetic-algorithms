@@ -66,5 +66,14 @@ pub enum ObjectiveDirection {
     Maximize,
 }
 
+/// The objectives as costs, where lower is better whatever the direction.
+pub(crate) fn costs(objectives: &[f64], directions: &[ObjectiveDirection]) -> Vec<f64> {
+    let cost = |(&value, direction): (&f64, &ObjectiveDirection)| match direction {
+        ObjectiveDirection::Minimize => value,
+        ObjectiveDirection::Maximize => -value,
+    };
+    objectives.iter().zip(directions).map(cost).collect()
+}
+
 /// Type alias for a single objective function shared across multi-objective engines.
 pub type ObjectiveFn<G> = dyn Fn(&[G]) -> f64 + Send + Sync;

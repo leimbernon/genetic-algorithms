@@ -357,7 +357,7 @@ fn calibrate<U: LinearChromosome>(
         if !candidate.is_finite() {
             continue;
         }
-        let g = gain(ctx.problem_solving, current, candidate);
+        let g = gain(ctx.goal(), current, candidate);
         if g.is_finite() && g < 0.0 {
             loss_sum += -g;
             losses += 1;
@@ -428,7 +428,7 @@ fn anneal<U: LinearChromosome>(
             let evaluation = evaluate_move(individual, mv, current, fitness_fn, hook, ctx);
             let candidate = evaluation.candidate;
             let accepted = candidate.is_finite() && {
-                let g = gain(ctx.problem_solving, current, candidate);
+                let g = gain(ctx.goal(), current, candidate);
                 let u: f64 = ctx.rng.random();
                 accept(g, temperature, u)
             };

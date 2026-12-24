@@ -166,7 +166,8 @@ impl<U: LinearChromosome + Clone> HillClimbEngine<U> {
 
             // Early stop on fitness target.
             if let Some(target) = self.config.fitness_target {
-                if self.is_better(current.fitness(), target) {
+                let fitness = current.fitness();
+                if self.is_better(fitness, target) || (fitness - target).abs() < 1e-6 {
                     break;
                 }
             }

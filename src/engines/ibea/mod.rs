@@ -23,7 +23,6 @@
 //!    until the population reaches the target size.
 //! 4. Create offspring via binary tournament + crossover + mutation.
 //! 5. Merge offspring into the population.
-//! 6. (Optionally) trim population back to pop_size to prevent unbounded growth.
 //!
 //! IBEA does **not** require a reference point (unlike SMS-EMOA) and works
 //! with any binary quality indicator that can be paired with the exponential
@@ -51,14 +50,12 @@
 //! | `population_size` | `usize` | `100` | Population size (≥ 2). |
 //! | `max_generations` | `usize` | `250` | Maximum generations. |
 //! | `init_fn` | `Fn` | — | Chromosome initialisation. |
-//! | `objective_fns` | `Vec<ObjectiveFn>` | — | One per objective. |
 //!
 //! ### Optional Parameters
 //!
 //! | Parameter | Type | Default | Description |
 //! |-----------|------|---------|-------------|
 //! | `objective_directions` | `Vec<ObjectiveDirection>` | All `Minimize` | Per-objective Min/Max. |
-//! | `kappa` (config) | `f64` | `0.05` | Exponential scaling factor. |
 //! | `ga_config` | `GaConfiguration` | `Default` | GA operators, limits, RNG seed. |
 //! | `observer` | `IbeaObserver<U>` | `None` | Lifecycle observer. |
 //!
@@ -77,11 +74,7 @@
 //!
 //! let ga_config = GaConfiguration::default();
 //! // let mut ibea = IbeaGa::<MyChromosome>::new(ibea_config, ga_config)
-//! //     .with_initialization_fn(|n, alleles, repeat| { /* ... */ })
-//! //     .with_objective_fns(vec![
-//! //         Box::new(|dna| { /* ZDT1 f1 */ 0.0 }),
-//! //         Box::new(|dna| { /* ZDT1 f2 */ 0.0 }),
-//! //     ])
+//! //     .with_initialization_fn(|n, alleles| { /* ... */ })
 //! //     .build()?;
 //! //
 //! // let pareto_front = ibea.run()?;
@@ -90,9 +83,6 @@
 //!
 //! ## Configuration Tips
 //!
-//! - The `kappa` scaling parameter controls selection pressure: smaller kappa
-//!   → higher pressure (faster convergence); larger kappa → more relaxed
-//!   (better diversity). Default is 0.05.
 //! - IBEA's O(N²) fitness computation is the main bottleneck. For large
 //!   populations (> 200), consider using SMS-EMOA or NSGA-II instead.
 //! - The iterative environmental selection removes one individual at a time
@@ -105,8 +95,8 @@
 //! |-----------|------|----------|
 //! | Indicator | I_eps+ (additive epsilon) | Hypervolume (S-metric) |
 //! | Reference point | Not needed | Required |
-//! | Objectives | 2+ | 2–3 (HV cost) |
-//! | Cost per gen | O(K·N²) iterative removal | O(N·2^M) HV contribution |
+//! | Objectives | 2+ | 2 |
+//! | Cost per gen | O(K·N²) iterative removal | One HV contribution per individual |
 //! | Steady-state | No (batch offspring) | Yes (μ+1 one offspring) |
 //!
 //! ## References
@@ -124,7 +114,7 @@ use crate::multi_objective::pareto::{ParetoFront, ParetoIndividual};
 use crate::nsga2::configuration::ObjectiveDirection;
 use crate::observer::IbeaObserver;
 use crate::operations::{crossover, mutation};
-use crate::traits::{InitializationFn, LinearChromosome, MutationOperator, VectorFitness};
+use crate::traits::{InitializationFn, LinearChromosome, VectorFitness};
 use rand::Rng;
 #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
 use rayon::prelude::*;
@@ -163,6 +153,15 @@ where
     pub initialization_fn: Option<Arc<InitializationFn<U::Gene>>>,
     /// Optional structured lifecycle observer for IBEA-specific events.
     pub observer: Option<Arc<dyn IbeaObserver<U> + Send + Sync>>,
+}
+
+/// The indicator fitness of a population and what it was computed from.
+struct IndicatorFitness {
+    fitness: Vec<f64>,
+    /// `indicators[i][j]` is I_eps+(i, j).
+    indicators: Vec<Vec<f64>>,
+    /// Scaling factor.
+    c: f64,
 }
 
 impl<U> IbeaGa<U>
@@ -272,15 +271,11 @@ where
     ///
     /// Fitness F(x) = sum_{y in pop\{x}} -exp(-I_eps+(y, x) / c)
     /// where c = max |I_eps+| (scaling factor). Higher fitness = better.
-    /// Recalculates fitnesses from scratch.
     fn compute_indicator_fitness(
         population: &[ParetoIndividual<U>],
         directions: &[ObjectiveDirection],
-    ) -> Vec<f64> {
+    ) -> IndicatorFitness {
         let n = population.len();
-        if n == 0 {
-            return vec![];
-        }
 
         // Compute pairwise I_eps+ matrix
         let mut indicators = vec![vec![0.0f64; n]; n];
@@ -318,31 +313,48 @@ where
             *fi = -sum;
         }
 
-        fitness
+        IndicatorFitness {
+            fitness,
+            indicators,
+            c,
+        }
     }
 
     /// Performs environmental selection for IBEA.
     ///
-    /// Iteratively removes the individual with the lowest indicator fitness,
-    /// recalculating fitnesses after each removal, until population reaches target size.
+    /// Iteratively removes the individual with the lowest indicator fitness until the
+    /// population reaches `target_size`. After each removal, the others lose the term that
+    /// the removed individual contributed to their fitness. Returns the number removed.
     fn environmental_selection(
         population: &mut Vec<ParetoIndividual<U>>,
         target_size: usize,
-        directions: &[ObjectiveDirection],
+        indicator_fitness: IndicatorFitness,
     ) -> usize {
-        let mut total_removed = 0usize;
-        while population.len() > target_size {
-            let fitness = Self::compute_indicator_fitness(population, directions);
-            // Find index of minimum fitness (worst individual)
-            let min_idx = fitness
-                .iter()
-                .enumerate()
-                .min_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
-                .map(|(i, _)| i)
-                .unwrap_or(0);
-            population.remove(min_idx);
-            total_removed += 1;
+        let IndicatorFitness {
+            mut fitness,
+            indicators,
+            c,
+        } = indicator_fitness;
+        let mut kept: Vec<usize> = (0..population.len()).collect();
+        while kept.len() > target_size {
+            let mut worst = 0;
+            for k in 1..kept.len() {
+                if fitness[kept[k]] < fitness[kept[worst]] {
+                    worst = k;
+                }
+            }
+            let removed = kept.remove(worst);
+            for &i in &kept {
+                fitness[i] += (-indicators[removed][i] / c).exp();
+            }
         }
+        let total_removed = population.len() - kept.len();
+        let mut keep = vec![false; population.len()];
+        for i in kept {
+            keep[i] = true;
+        }
+        let mut keep = keep.into_iter();
+        population.retain(|_| keep.next().unwrap_or(false));
         total_removed
     }
 }
@@ -412,6 +424,7 @@ where
     fn create_offspring(
         &self,
         population: &[ParetoIndividual<U>],
+        gen: usize,
     ) -> Result<Vec<ParetoIndividual<U>>, GaError> {
         let pop_size = self.ibea_config.population_size;
         let mut rng = crate::rng::make_rng();
@@ -438,12 +451,24 @@ where
                 vec![parent_a.clone(), parent_b.clone()]
             };
 
-            for mut child in children {
+            for (mut child, parent) in children
+                .into_iter()
+                .zip([p1_idx, p2_idx].into_iter().cycle())
+            {
                 let mp: f64 = rng.random();
                 if mp <= mut_prob {
-                    mutation_config
-                        .method
-                        .mutate(&mut child, &mutation_config.method)?;
+                    crate::operations::mutation::context::mutate_in_context(
+                        &mutation_config.method,
+                        &mut child,
+                        &crate::operations::mutation::context::MutationContext {
+                            population_size: population.len(),
+                            individual_at: &|i| &population[i].chromosome,
+                            parent,
+                            generation: gen,
+                            max_generations: self.ibea_config.max_generations,
+                            chromosome_length: self.ga_config.limit_configuration.chromosome_length,
+                        },
+                    )?;
                 }
                 offspring.push(child);
                 if offspring.len() >= pop_size {
@@ -507,6 +532,11 @@ where
         }
 
         for gen in 0..max_gens {
+            // (a) Create offspring via binary tournament + crossover + mutation, and let them
+            // compete with their parents
+            let mut offspring = self.create_offspring(&population, gen)?;
+            population.append(&mut offspring);
+
             // Timing for observers
             let t_fitness: Option<Instant> = if self.observer.is_some() {
                 #[cfg(not(target_arch = "wasm32"))]
@@ -521,10 +551,10 @@ where
                 None
             };
 
-            // (a) Compute indicator fitness
-            let mut _fitness = Self::compute_indicator_fitness(&population, &directions);
+            // (b) Compute indicator fitness
+            let fitness = Self::compute_indicator_fitness(&population, &directions);
 
-            // (b) Notify observer -- on_indicator_fitness_assigned
+            // (c) Notify observer -- on_indicator_fitness_assigned
             if let Some(start) = t_fitness {
                 self.notify(|obs| {
                     obs.on_indicator_fitness_assigned(
@@ -535,28 +565,11 @@ where
                 });
             }
 
-            // Copy original population sizes for observer tracking
-            let orig_size = population.len();
+            // (d) Environmental selection: remove the worst individuals
+            let removed = Self::environmental_selection(&mut population, pop_size, fitness);
 
-            // (c) Environmental selection: remove worst individuals
-            let removed = Self::environmental_selection(&mut population, orig_size, &directions);
-
-            // (d) Notify observer -- on_environmental_selection
+            // (e) Notify observer -- on_environmental_selection
             self.notify(|obs| obs.on_environmental_selection(gen, population.len(), removed));
-
-            // (e) Create offspring via binary tournament + crossover + mutation
-            if population.len() < 2 {
-                // Refill if selection removed too many
-                population = self.initialize_population()?;
-                continue;
-            }
-            let mut offspring = self.create_offspring(&population)?;
-
-            // (f) Merge offspring into population
-            population.append(&mut offspring);
-
-            // Trim population back to pop_size to prevent unbounded growth
-            population.truncate(pop_size);
         }
 
         // Post-hoc non-dominated sort over final population -> ParetoFront

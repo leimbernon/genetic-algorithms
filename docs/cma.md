@@ -47,32 +47,46 @@ Public exports: `CmaEngine`, `CmaConfiguration`, `CmaResult`, `RestartStrategy`.
 
 ## Complete Example
 
-```rust,ignore
+```rust
+use genetic_algorithms::chromosomes::Range;
 use genetic_algorithms::cma::{CmaConfiguration, CmaEngine, RestartStrategy};
-use genetic_algorithms::configuration::ProblemSolving;
+use genetic_algorithms::genotypes::Range as Gene;
+use genetic_algorithms::initializers::range_random_initialization;
+use genetic_algorithms::traits::{ChromosomeT, LinearChromosome};
+use std::borrow::Cow;
 
 const DIMENSIONS: usize = 10;
 
-// default_for_dim sets population_size = 4 + floor(3·ln(n)) automatically
+let population = |n: usize| -> Vec<Range<f64>> {
+    let alleles = [Gene::new(0, vec![(-5.12, 5.12)], 0.0)];
+    (0..n)
+        .map(|_| {
+            let mut c = Range::new();
+            c.set_dna(Cow::Owned(range_random_initialization(DIMENSIONS, Some(&alleles))));
+            c
+        })
+        .collect()
+};
+let rastrigin = |dna: &[Gene<f64>]| -> f64 {
+    dna.iter()
+        .map(|g| 10.0 + g.value.powi(2) - 10.0 * (2.0 * std::f64::consts::PI * g.value).cos())
+        .sum()
+};
+
+// The population size is 4 + floor(3 ln(n)).
 let config = CmaConfiguration::default_for_dim(DIMENSIONS)
-    // Search domain [-5.12, 5.12] → range 10.24 → sigma0 ≈ 10.24 / 3 ≈ 3.4
+    // A third of the range of the variables.
     .with_sigma0(3.4)
     .with_max_generations(1000)
-    .with_problem_solving(ProblemSolving::Minimization)
-    // IPOP restarts for multimodal landscapes (e.g. Rastrigin)
+    // Restarts help when there are many local minima.
     .with_restart_strategy(RestartStrategy::Ipop {
         population_scale: 2.0,
         stagnation_threshold: 50,
-        max_restarts: 9,
-    })
-    // Optional: cache repeated DNA evaluations
-    .with_fitness_cache(256);
+        max_restarts: 3,
+    });
 
-let mut engine = CmaEngine::new(config, init_population, fitness_fn);
-let result = engine.run().expect("CMA-ES run should succeed");
-
-println!("Generations: {}", result.generations);
-println!("Best fitness: {:.6}", result.best_fitness);
+let result = CmaEngine::new(config, population, rastrigin).run().unwrap();
+println!("{} generations, best fitness {:.6}", result.generations, result.best_fitness);
 ```
 
 ## Configuration Tips

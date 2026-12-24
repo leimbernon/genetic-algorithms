@@ -63,7 +63,7 @@ A typical single-objective run follows this path:
 | `SurvivorOperator` | `src/traits/operators.rs` | `select_survivors(&mut Vec<U>, pop_size, limits) -> Result<(), GaError>`. |
 | `ExtensionOperator` | `src/traits/operators.rs` | `apply_extension(&mut Vec<U>, pop_size, problem, config) -> Result<(), GaError>`. |
 | `ConfigurationT` | `src/traits/configuration.rs` | Supertrait combining `SelectionConfig`, `CrossoverConfig`, `MutationConfig`, `StoppingConfig`, `NichingConfig`, `ElitismConfig`, `ExtensionConfig`. Implemented by all engine builders. |
-| `GaObserver<U>` | `src/observe/observer/mod.rs` | Structured lifecycle observer with 12 hooks (run start/end, generation start/end, per-operator timing, new-best, stagnation, extension). Stored as `Arc<dyn GaObserver + Send + Sync>`. |
+| `GaObserver<U>` | `src/observe/observer/mod.rs` | Structured lifecycle observer with 14 hooks (run start/end, generation start/end, per-operator timing, new-best, stagnation, extension, restart, local search). Stored as `Arc<dyn GaObserver + Send + Sync>`. |
 | `GaError` | `src/error.rs` | Unified error enum returned by all fallible operations. |
 | `GenerationStats` | `src/stats.rs` | Per-generation fitness metrics (best, worst, avg, std_dev, diversity, dynamic_mutation_probability). |
 
@@ -71,19 +71,15 @@ A typical single-objective run follows this path:
 
 Every operator category follows the same **enum + factory function** pattern to provide runtime dispatch without vtable overhead in the common case:
 
-```rust
-// Caller configures via enum variant
+```rust,ignore
+// The caller chooses a variant.
 .with_selection_method(Selection::Tournament)
 
-// Engine dispatches to a concrete impl
-let parents = selection::factory(
-    &population.chromosomes,
-    configuration.selection_configuration,
-    number_of_threads,
-)?;
+// The engine calls the operator of that variant.
+let parents = selection::factory(chromosomes, configuration, number_of_threads)?;
 ```
 
-The concrete operator structs live in `src/operations/<type>/` subdirectories. Custom operators can be implemented by providing a type that satisfies the corresponding `*Operator` trait; the engine accepts them via the `with_*_fn` builder overrides where available.
+The concrete operator structs live in `src/operations/<type>/` subdirectories. The enums are closed, so an engine cannot take an operator that is not in them. [Traits](traits.md#operators-of-your-own) lists the places for your own logic.
 
 ## Engines
 
@@ -92,7 +88,7 @@ The concrete operator structs live in `src/operations/<type>/` subdirectories. C
 | `Ga<U>` | `src/engines/ga/` | Single-population single-objective GA. The primary entry point. Split from a single 3342-line file in Phase 69 Action #4 into 11 submodules (mod.rs, lifecycle.rs, generation.rs, adaptive.rs, aos.rs, extension.rs, cache.rs, batch.rs, stats.rs, observer.rs, stopping.rs); `constraint_handling.rs` and `memetic.rs` have been added since, making 13. See `.planning/intel/ga-internals.md` for per-submodule responsibilities and visibility rules. |
 | `Nsga2Ga<U>` | `src/engines/nsga2/` | NSGA-II for multi-objective optimization. Uses `ParetoIndividual<U>` wrapper, non-dominated sorting, and crowding-distance survivor selection. |
 | `Nsga3Ga<U>` | `src/engines/nsga3/` | NSGA-III: reference-point based selection for many-objective (3+) problems with Das-Dennis weights and ASF normalization. |
-| `MoeaDGa<U>` | `src/engines/moead/` | MOEA/D: decomposes the multi-objective problem into scalar sub-problems via Tchebycheff, PBI, or weighted-sum aggregation. |
+| `MoeaDGa<U>` | `src/engines/moead/` | MOEA/D: decomposes the multi-objective problem into scalar sub-problems via Tchebycheff or PBI aggregation. |
 | `Spea2Ga<U>` | `src/engines/spea2/` | SPEA2: strength-Pareto approach with an external archive and k-nearest neighbour density estimation. |
 | `SmsEmoaGa<U>` | `src/engines/sms_emoa/` | SMS-EMOA: steady-state (µ+1) MOEA that selects the individual with the smallest hypervolume contribution for removal. |
 | `IbeaGa<U>` | `src/engines/ibea/` | IBEA: indicator-based MOEA using the I_eps+ binary indicator with exponential fitness scaling. |
@@ -139,7 +135,7 @@ The engine-specific `IslandGaObserver<U>` and `Nsga2Observer<U>` traits extend t
 
 ## Directory Structure
 
-```
+```text
 src/
 ├── engines/           # GA engine orchestrators
 │   ├── ga/            # Single-objective GA (Ga<U>) — 13 submodules (Phase 69 Action #4, Phase 91)

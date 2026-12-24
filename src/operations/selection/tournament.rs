@@ -1,7 +1,7 @@
 //! Tournament selection operator.
 //!
 //! Pairs of randomly chosen individuals compete, and the one with the higher
-//! fitness wins. Winners are then paired into mating couples. The tournament
+//! fitness wins (inside a run, the better one for its `ProblemSolving`). Winners are then paired into mating couples. The tournament
 //! runs in parallel using Rayon for large populations.
 
 use crate::traits::ChromosomeT;

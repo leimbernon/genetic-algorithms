@@ -1926,40 +1926,9 @@ fn test_fitness_target_reached_minimization() {
 // Task 6.1 — Seedable / injectable RNG
 // ============================================================================
 
-/// Verifies that `with_rng_seed` is accepted by the builder and that
-/// `rng::set_seed` / `rng::make_rng` produce deterministic values.
-///
-/// Requires `--test-threads=1` because it relies on the global RNG counter
-/// not being modified by concurrent tests.
-#[test]
-#[ignore]
-fn test_rng_seed_api_is_functional() {
-    use genetic_algorithms::rng;
-    use rand::Rng;
-
-    // Verify deterministic RNG creation
-    rng::set_seed(Some(777));
-    let mut r1 = rng::make_rng();
-    let v1: f64 = r1.random();
-
-    rng::set_seed(Some(777));
-    let mut r2 = rng::make_rng();
-    let v2: f64 = r2.random();
-
-    assert_eq!(
-        v1, v2,
-        "Same seed + same counter position should yield identical values"
-    );
-    rng::set_seed(None); // clean up
-}
-
 /// Verifies that two GA runs with the same seed produce identical final populations.
-///
-/// This test is ignored by default because reproducibility requires that no
-/// concurrent code calls `rng::make_rng()` while the two runs execute. Run it
-/// with `cargo test test_rng_seed -- --test-threads=1 --ignored`.
+/// A seeded run draws from its own streams, so the tests running beside this one do not matter.
 #[test]
-#[ignore]
 fn test_rng_seed_produces_reproducible_results() {
     use genetic_algorithms::chromosomes::Range as RangeChromosome;
     use genetic_algorithms::genotypes::Range as RangeGene;
@@ -2608,4 +2577,43 @@ mod batch_evaluator_tests {
             );
         }
     }
+}
+
+/// A second run on the same engine reports its own cause, not the one of the first run.
+#[test]
+fn second_run_reports_its_own_termination_cause() {
+    use genetic_algorithms::chromosomes::Binary;
+    use genetic_algorithms::initializers::binary_random_initialization;
+    use std::ops::ControlFlow;
+
+    let mut ga: Ga<Binary> = Ga::new()
+        .with_chromosome_length(ChromosomeLength::Fixed(8))
+        .with_population_size(10)
+        .with_initialization_fn(binary_random_initialization)
+        .with_fitness_fn(genetic_algorithms::fitness::count_true::count_true)
+        .with_selection_method(Selection::Tournament)
+        .with_crossover_method(Crossover::Uniform)
+        .with_mutation_method(Mutation::BitFlip)
+        .with_problem_solving(ProblemSolving::Maximization)
+        .with_survivor_method(Survivor::Fitness)
+        .with_max_generations(3)
+        .build()
+        .expect("Invalid configuration");
+
+    ga.run_with_callback(
+        Some(
+            |_: &usize, _: &Population<Binary>, _: &GenerationStats, _: &TerminationCause| {
+                ControlFlow::Break(())
+            },
+        ),
+        1,
+    )
+    .unwrap();
+    assert_eq!(ga.termination_cause, TerminationCause::CallbackRequested);
+
+    ga.run().unwrap();
+    assert_eq!(
+        ga.termination_cause,
+        TerminationCause::GenerationLimitReached
+    );
 }

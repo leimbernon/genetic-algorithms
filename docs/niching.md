@@ -4,7 +4,7 @@
 
 ## Overview
 
-Fitness sharing (also called niching) is a diversity-preserving mechanism that penalizes individuals that are too similar to others in the population. The adjusted fitness of each individual is reduced by a factor proportional to the number of other individuals within its "niche" — a region of the genotype or fitness space defined by the sharing radius.
+Fitness sharing (also called niching) is a diversity-preserving mechanism that penalizes individuals that are too similar to others in the population. The adjusted fitness of each individual is reduced by a factor proportional to the number of other individuals within its "niche" — a region of the genotype space defined by the sharing radius.
 
 The key idea: instead of converging on a single elite solution, the population maintains multiple distinct solutions across different peaks of the fitness landscape.
 
@@ -15,11 +15,23 @@ The key idea: instead of converging on a single elite solution, the population m
 1. For each individual `i`, compute the **niche count** `m_i` — the sum of sharing function values with all other individuals.
 2. Compute **adjusted fitness** as `f'_i = f_i / m_i`.
 3. The sharing function is defined as:
-   ```
+   ```text
    sh(d_ij) = 1 - (d_ij / sigma_share)^alpha   if d_ij < sigma_share
    sh(d_ij) = 0                                  otherwise
    ```
    where `d_ij` is the distance between individuals i and j, `sigma_share` is the sharing radius, and `alpha` controls the shape of the sharing function.
+
+The distance is measured on the DNA:
+
+| Genes | Distance |
+|-------|----------|
+| `Range<T>`, `MultiRangeGenotype<T>` with `T` one of `f64`, `f32`, `i32`, `i64` | Euclidean distance of the values |
+| `Binary` | Number of positions with a different value |
+| `List<T>`, `UniqueGenotype<T>` and your own types | Number of positions with a different `id()` |
+
+Choose `sigma_share` in those units.
+
+`Ga` makes a crowded individual worse in the direction of the problem: it divides the fitness by the niche count when maximising, multiplies it when minimising (the other way round for negative values), and multiplies the distance to the target for `FixedFitness`.
 
 With constraint functions set, the feasibility rules are applied again after sharing, so an infeasible individual still ranks below every feasible one. The best individual is judged on its un-shared fitness. See [Constraints](constraints.md).
 
@@ -42,75 +54,50 @@ The sharing radius `sigma_share` is the most important parameter. Guidelines:
 
 ## Usage Example
 
-```rust,ignore
-use genetic_algorithms::ga::Ga;
-use genetic_algorithms::chromosomes::Range as RangeChromosome;
-use genetic_algorithms::genotypes::Range as RangeGenotype;
-use genetic_algorithms::initializers::range_random_initialization;
+```rust
+use genetic_algorithms::chromosomes::{ChromosomeLength, Range};
 use genetic_algorithms::configuration::ProblemSolving;
-use genetic_algorithms::niching::configuration::NichingConfiguration;
-use genetic_algorithms::operations::{Crossover, Mutation, Selection, Survivor};
+use genetic_algorithms::ga::Ga;
+use genetic_algorithms::genotypes::Range as Gene;
+use genetic_algorithms::initializers::range_random_initialization;
+use genetic_algorithms::operations::{GaussianParams, Mutation};
+use genetic_algorithms::traits::{
+    ChromosomeT, ConfigurationT, LinearChromosome, MutationConfig, NichingConfig, StoppingConfig,
+};
 
-type MyChromosome = RangeChromosome<f64>;
-
-let alleles = vec![RangeGenotype::new(0, vec![(-5.12, 5.12)], 0.0_f64)];
-let alleles_clone = alleles.clone();
-
-// Configure niching
-let niching_config = NichingConfiguration::new()
-    .with_enabled(true)
-    .with_sigma_share(2.0)
-    .with_alpha(1.0);
-
-let mut ga = Ga::new()
-    .with_genes_per_chromosome(1_usize)
-    .with_population_size(200)
-    .with_initialization_fn(move |genes, _, _| {
-        range_random_initialization(genes, Some(&alleles_clone), Some(false))
-    })
-    .with_fitness_fn(|dna: &[RangeGenotype<f64>]| -> f64 {
-        // Multimodal function with two peaks
+let alleles = vec![Gene::new(0, vec![(-5.0, 5.0)], 0.0)];
+let mut ga = Ga::<Range<f64>>::new()
+    .with_population_size(100)
+    .with_chromosome_length(ChromosomeLength::Fixed(1))
+    .with_initialization_fn(move |n, _| range_random_initialization(n, Some(&alleles)))
+    // Two equal peaks, at -2 and 2.
+    .with_fitness_fn(|dna: &[Gene<f64>]| {
         let x = dna[0].value;
         (-(x - 2.0).powi(2) / 0.5).exp() + (-(x + 2.0).powi(2) / 0.5).exp()
     })
-    .with_selection_method(Selection::Tournament)
-    .with_crossover_method(Crossover::Uniform)
-    .with_mutation_method(Mutation::Gaussian)
-    .with_survivor_method(Survivor::Fitness)
+    .with_mutation_method(Mutation::Gaussian(GaussianParams { sigma: Some(0.2) }))
     .with_problem_solving(ProblemSolving::Maximization)
-    .with_max_generations(500)
-    .with_niching_config(niching_config)
+    .with_max_generations(50)
+    .with_niching_enabled(true)
+    .with_niching_sigma_share(1.0)
+    .with_niching_alpha(1.0)
     .build()
-    .expect("Valid configuration");
+    .unwrap();
 
-ga.run().expect("GA run failed");
+let population = ga.run().unwrap();
+let near = |peak: f64| {
+    let close = |x: f64| (x - peak).abs() < 0.5;
+    population.chromosomes.iter().filter(|c| close(c.dna()[0].value)).count()
+};
+println!("{} individuals near -2, {} near 2", near(-2.0), near(2.0));
 ```
 
-## Configuration
-
-Use `Ga`'s builder method to attach niching:
-
-```rust,ignore
-use genetic_algorithms::niching::configuration::NichingConfiguration;
-
-// Enable with custom parameters
-let config = NichingConfiguration::new()
-    .with_enabled(true)
-    .with_sigma_share(1.5)
-    .with_alpha(2.0);
-
-let mut ga = Ga::new()
-    // ... other configuration
-    .with_niching_config(config)
-    .build()?;
-```
+Niching belongs to `Ga`. During the run the stored fitness of the individuals is the shared one, and `best_chromosome` is the best by that fitness. With constraints, it is the best by the fitness before sharing. To get the original value, call your fitness function on the DNA.
 
 ## Performance Considerations
 
-- Fitness sharing distance computation is O(N^2) in the worst case (pairwise distances). The library uses a single-pass O(N) computation with pre-computed distances where possible.
-- Sigma share is in **fitness space** by default (distance measured as fitness value difference). Genotypic distance is not yet supported.
-- For large populations (> 1000), consider disabling niching or increasing sigma_share to reduce effective niche comparisons.
-- Niching is applied during fitness evaluation, so it does NOT add an extra pass over the population.
+- Fitness sharing compares every pair of individuals, so its cost grows with the square of the population size, in every generation. For large populations (> 1000), measure it before you enable it.
+- It needs no extra fitness evaluations.
 
 ## See Also
 

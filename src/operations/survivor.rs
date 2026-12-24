@@ -37,9 +37,22 @@ impl SurvivorOperator for Survivor {
                 mu_plus_lambda(chromosomes, population_size, limit_configuration)
             }
             Survivor::MuCommaLambda => {
-                mu_comma_lambda(chromosomes, population_size, limit_configuration)
+                let mut parents: Vec<U> = chromosomes.extract_if(.., |c| c.age() > 0).collect();
+                mu_comma_lambda(chromosomes, population_size, limit_configuration);
+                // A crossover probability below 1 can leave fewer offspring than places.
+                // The best parents take the rest, or the population would shrink every
+                // generation until none is left.
+                let missing = population_size.saturating_sub(chromosomes.len());
+                if missing > 0 {
+                    let goal = limit_configuration.goal();
+                    parents.sort_by(|a, b| goal.rank(a.fitness(), b.fitness()));
+                    parents.truncate(missing);
+                    chromosomes.append(&mut parents);
+                }
             }
-            Survivor::DeterministicCrowding => deterministic_crowding(chromosomes),
+            Survivor::DeterministicCrowding => {
+                deterministic_crowding::crowding_for(chromosomes, limit_configuration.goal())
+            }
         }
         Ok(())
     }

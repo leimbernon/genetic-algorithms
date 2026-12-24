@@ -12,7 +12,7 @@ The library provides:
 - A `total_violation()` helper function to add up per-constraint violations in your own code.
 - `Ga::with_repair_operator`, which takes a closure that repairs infeasible chromosomes. It runs on the initial population and on the offspring of every generation, before the penalty is applied.
 
-**Penalty direction**: For **Minimization** and **FixedFitness** problems, penalties are **added** to the raw fitness (violations increase the score, making the candidate worse). For **Maximization** problems, penalties are **subtracted** from the raw fitness (violations decrease the score, making the candidate worse). This ensures violations always make the penalised fitness worse regardless of the optimisation direction.
+**Penalty direction**: For **Minimization** problems, penalties are **added** to the raw fitness (violations increase the score, making the candidate worse). For **FixedFitness** problems they move the fitness **away from the target**: added at or above it, subtracted below it. For **Maximization** problems, penalties are **subtracted** from the raw fitness (violations decrease the score, making the candidate worse). This ensures violations always make the penalised fitness worse regardless of the optimisation direction.
 
 ## Key Concepts
 
@@ -25,7 +25,7 @@ The library provides:
 | `Dynamic { c, alpha, beta }` | `fitness + (C*g)^a * sum(v^b)` | `fitness - (C*g)^a * sum(v^b)` | Joines & Houck (1994) — penalty increases with generation |
 | `Adaptive { initial_coefficient, window_size }` | `fitness + R * sum(violations)` | `fitness - R * sum(violations)` | Bean & Hadj-Alouane (1997) — R starts at `initial_coefficient`. After each window of `window_size` generations it is raised by 10 % if the best individual was infeasible for the whole window, and lowered by 10 % if it was feasible for the whole window (see [How the Adaptive coefficient moves](#how-the-adaptive-coefficient-moves)) |
 
-> **Note**: For `FixedFitness`, penalties are added (same as Minimization). The formulas above show Minimization; for Maximization the penalty is subtracted so violations always worsen the penalised fitness.
+> **Note**: For `FixedFitness`, penalties move the fitness away from the target. The formulas above show Minimization; for Maximization the penalty is subtracted so violations always worsen the penalised fitness.
 
 ### ConstraintHandling
 
@@ -48,17 +48,20 @@ With `ConstraintHandling::FeasibilityRules` and constraint functions set:
 
 Each constraint function receives the DNA of one individual and returns a violation as an `f64`: 0 means satisfied and any positive value means violated. The engine adds up the values of all constraint functions itself, and an individual is feasible when the total is not positive. `total_violation(&[f64])` is a helper for your own code, for example to check a result afterwards:
 
-```rust,ignore
-let violations = vec![
-    (2.0 - x).max(0.0),  // x >= 2
-    (x - 5.0).max(0.0),  // x <= 5
+```rust
+use genetic_algorithms::constraints::total_violation;
+
+let x = 1.5_f64;
+let violations = [
+    (2.0 - x).max(0.0), // x >= 2
+    (x - 5.0).max(0.0), // x <= 5
 ];
-let total = genetic_algorithms::constraints::total_violation(&violations);
+assert_eq!(total_violation(&violations), 0.5);
 ```
 
 ## Usage Example
 
-```rust,ignore
+```rust
 use genetic_algorithms::chromosomes::Range as RangeChromosome;
 use genetic_algorithms::configuration::ProblemSolving;
 use genetic_algorithms::constraints::PenaltyStrategy;
@@ -135,16 +138,7 @@ Configure constraints on `Ga` using:
 .with_constraint_handling(ConstraintHandling::FeasibilityRules)
 ```
 
-The constraint functions are provided with `.with_constraint_fns(vec![..])`, one function per constraint, each returning one `f64`:
-
-```rust,ignore
-let constraints: Vec<fn(&[RangeGene<f64>]) -> f64> = vec![
-    |dna| (2.0 - dna[0].value).max(0.0),
-    |dna| (dna[1].value - 5.0).max(0.0),
-];
-
-.with_constraint_fns(constraints)
-```
+The constraint functions are given with `with_constraint_fns(vec![..])`, as in the example above.
 
 ## How the Adaptive coefficient moves
 

@@ -18,7 +18,7 @@ Each engine has a dedicated guide covering algorithm description, when-to-use gu
 
 - [Engines Overview](engines.md) — Decision matrix: which engine to choose for your problem
 - [Standard GA](engines.md#gau--standard-genetic-algorithm) — Single-population genetic algorithm with full operator support
-- [Differential Evolution](engines.md#deengine--differential-evolution) — DE with 5 mutation strategies and JADE/L-SHADE adaptive variants
+- [Differential Evolution](engines.md#deengineu--differential-evolution) — DE with 5 mutation strategies and JADE/L-SHADE adaptive variants
 - [Scatter Search](engines.md#scatterengineu--scatter-search) — Reference-set metaheuristic for combinatorial optimization
 - [Cellular GA](engines.md#cellularengineu--cellular-genetic-algorithm) — Neighborhood-based evolution on a 2D toroidal grid
 - [ALPS](engines.md#alpsengineu--age-layered-population-structure) — Age-layered diversity with 3 age schemes (Linear, Fibonacci, Polynomial)

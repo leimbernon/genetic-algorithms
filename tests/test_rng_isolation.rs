@@ -52,6 +52,40 @@ static LOCK: Mutex<()> = Mutex::new(());
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
+/// A thread that keeps writing the legacy global seed until the value is dropped.
+///
+/// It stops in `drop`, so a run that panics beside it does not leave it spinning
+/// and overwriting the seed of the tests that follow.
+struct SeedHolder {
+    stop: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl SeedHolder {
+    fn start() -> Self {
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_in = Arc::clone(&stop);
+        let thread = std::thread::spawn(move || {
+            while !stop_in.load(Ordering::Relaxed) {
+                rng::set_seed(Some(5));
+            }
+        });
+        SeedHolder {
+            stop,
+            thread: Some(thread),
+        }
+    }
+}
+
+impl Drop for SeedHolder {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
 const FNV_OFFSET: u64 = 0xcbf29ce484222325;
 
 fn fnv1a(h: u64, x: u64) -> u64 {
@@ -439,16 +473,9 @@ fn unseeded_runs_differ() {
     let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     assert_ne!(run_u(), run_u(), "two unseeded runs");
 
-    let stop = Arc::new(AtomicBool::new(false));
-    let stop_in = Arc::clone(&stop);
-    let holder = std::thread::spawn(move || {
-        while !stop_in.load(Ordering::Relaxed) {
-            rng::set_seed(Some(5));
-        }
-    });
+    let holder = SeedHolder::start();
     let (x, y) = (run_u(), run_u());
-    stop.store(true, Ordering::Relaxed);
-    holder.join().expect("holder thread");
+    drop(holder);
     assert_ne!(x, y, "two unseeded runs beside a global seed");
     rng::set_seed(None);
 }
@@ -666,16 +693,9 @@ fn unseeded_engine_runs_differ() {
     for (name, run, _) in ENGINE_RUNS {
         assert_ne!(run(None), run(None), "{name}: two unseeded runs");
 
-        let stop = Arc::new(AtomicBool::new(false));
-        let stop_in = Arc::clone(&stop);
-        let holder = std::thread::spawn(move || {
-            while !stop_in.load(Ordering::Relaxed) {
-                rng::set_seed(Some(5));
-            }
-        });
+        let holder = SeedHolder::start();
         let (x, y) = (run(None), run(None));
-        stop.store(true, Ordering::Relaxed);
-        holder.join().expect("holder thread");
+        drop(holder);
         assert_ne!(x, y, "{name}: two unseeded runs beside a global seed");
     }
     rng::set_seed(None);

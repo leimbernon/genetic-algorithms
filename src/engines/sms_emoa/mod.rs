@@ -26,16 +26,14 @@
 //!
 //! ## When to Use
 //!
-//! - **Problem type:** Multi-objective (2+ objectives, best at 2–3)
+//! - **Problem type:** Multi-objective (2 objectives)
 //! - **Variable type:** Continuous (real-valued), binary
 //! - **Population structure:** Single population, steady-state
 //! - **Key strength:** Hypervolume-based selection naturally balances
 //!   convergence and diversity without requiring additional diversity
 //!   preservation mechanisms.
-//! - **Key weakness:** Hypervolume computation is expensive (O(N·2^M) for
-//!   M objectives). Practical for 2–3 objectives; becomes prohibitive at 4+
-//!   objectives. Requires a reference point that strictly dominates all
-//!   solutions.
+//! - **Key weakness:** The hypervolume is computed for 2 objectives only.
+//!   Needs a reference point worse than the solutions in every objective.
 //!
 //! ## Quick Reference
 //!
@@ -43,11 +41,10 @@
 //!
 //! | Parameter | Type | Default | Description |
 //! |-----------|------|---------|-------------|
-//! | `num_objectives` | `usize` | `2` | Number of objectives (≥ 2). |
+//! | `num_objectives` | `usize` | `2` | Number of objectives; only 2 works. |
 //! | `population_size` | `usize` | `100` | Population size (≥ 2). |
 //! | `max_generations` | `usize` | `250` | Maximum generations. |
 //! | `init_fn` | `Fn` | — | Chromosome initialisation. |
-//! | `objective_fns` | `Vec<ObjectiveFn>` | — | One per objective. |
 //!
 //! ### Optional Parameters
 //!
@@ -73,11 +70,7 @@
 //!
 //! let ga_config = GaConfiguration::default();
 //! // let mut sms_emoa = SmsEmoaGa::<MyChromosome>::new(sms_config, ga_config)
-//! //     .with_initialization_fn(|n, alleles, repeat| { /* ... */ })
-//! //     .with_objective_fns(vec![
-//! //         Box::new(|dna| { /* ZDT1 f1 */ 0.0 }),
-//! //         Box::new(|dna| { /* ZDT1 f2 */ 0.0 }),
-//! //     ])
+//! //     .with_initialization_fn(|n, alleles| { /* ... */ })
 //! //     .build()?;
 //! //
 //! // let pareto_front = sms_emoa.run()?;
@@ -88,12 +81,9 @@
 //!
 //! - If `hypervolume_reference_point` is not set, it is auto-computed from the
 //!   initial population as `max(objective) + 1.0` per dimension. For better
-//!   control, set it explicitly to a point that strictly dominates all expected
-//!   solutions.
+//!   control, set it explicitly to a point worse than all expected solutions.
 //! - SMS-EMOA produces one offspring per generation, so `max_generations` is
 //!   the number of fitness evaluations. A typical setting is 10× population_size.
-//! - Hypervolume computation allocates O(2^M) space; for M > 4 the `indicators`
-//!   module is more efficient than the naive per-individual contribution calc.
 //!
 //! ## When to Choose This vs IBEA
 //!
@@ -102,7 +92,7 @@
 //! | Selection | Hypervolume contribution | I_eps+ indicator fitness |
 //! | Indicator | Hypervolume (quality metric) | Additive epsilon (dominance shift) |
 //! | Reference point | Required (auto or explicit) | Not needed |
-//! | Objectives | 2–3 (HV cost) | 2+ (pairwise O(N²)) |
+//! | Objectives | 2 | 2+ (pairwise O(N²)) |
 //! | Environmental sel. | One removal per gen | Iterative removal + recalculation |
 //!
 //! ## References
@@ -117,10 +107,11 @@ use crate::configuration::GaConfiguration;
 use crate::error::GaError;
 use crate::multi_objective::indicators::hypervolume;
 use crate::multi_objective::pareto::{ParetoFront, ParetoIndividual};
+use crate::multi_objective::{costs, ObjectiveDirection};
 use crate::observer::SmsEmoaObserver;
 use crate::operations::{crossover, mutation};
 use crate::sms_emoa::configuration::SmsEmoaConfiguration;
-use crate::traits::{InitializationFn, LinearChromosome, MutationOperator, VectorFitness};
+use crate::traits::{InitializationFn, LinearChromosome, VectorFitness};
 use rand::Rng;
 #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
 use rayon::prelude::*;
@@ -243,35 +234,34 @@ where
     /// Computes hypervolume contribution for each individual in a set of points.
     ///
     /// The contribution of point `p` is: HV(front) - HV(front \ {p}).
-    /// Uses the Phase 39 `hypervolume()` function with the given reference point.
+    /// The objectives count as costs, and a point that the reference point does not bound
+    /// contributes nothing.
     fn compute_hypervolume_contributions(
         points: &[ParetoIndividual<U>],
         reference_point: &[f64],
+        directions: &[ObjectiveDirection],
     ) -> Result<Vec<f64>, GaError> {
-        let n = points.len();
-        if n == 1 {
-            // Only one point: the contribution is the full hypervolume
-            return Ok(vec![hypervolume(
-                &[points[0].objectives.clone()],
-                reference_point,
-            )?]);
+        let reference_point = costs(reference_point, directions);
+        let (bounded, costs): (Vec<usize>, Vec<Vec<f64>>) = points
+            .iter()
+            .map(|p| costs(&p.objectives, directions))
+            .enumerate()
+            .filter(|(_, cost)| cost.iter().zip(&reference_point).all(|(c, r)| c < r))
+            .unzip();
+        let mut contributions = vec![0.0; points.len()];
+        if costs.is_empty() {
+            return Ok(contributions);
         }
-
-        let obj_slices: Vec<Vec<f64>> = points.iter().map(|p| p.objectives.clone()).collect();
-        let total_hv = hypervolume(&obj_slices, reference_point)?;
-
-        let mut contributions = Vec::with_capacity(n);
-        for i in 0..n {
-            let without: Vec<Vec<f64>> = obj_slices
-                .iter()
-                .enumerate()
-                .filter(|(j, _)| *j != i)
-                .map(|(_, v)| v.clone())
-                .collect();
-            let hv_without = hypervolume(&without, reference_point)?;
-            contributions.push(total_hv - hv_without);
+        let total_hv = hypervolume(&costs, &reference_point)?;
+        for (k, &i) in bounded.iter().enumerate() {
+            let mut without = costs.clone();
+            without.remove(k);
+            contributions[i] = if without.is_empty() {
+                total_hv
+            } else {
+                total_hv - hypervolume(&without, &reference_point)?
+            };
         }
-
         Ok(contributions)
     }
 }
@@ -337,7 +327,11 @@ where
     }
 
     /// Creates one offspring via binary tournament selection, crossover, and mutation.
-    fn create_one_offspring(&self, population: &[ParetoIndividual<U>]) -> Result<U, GaError> {
+    fn create_one_offspring(
+        &self,
+        population: &[ParetoIndividual<U>],
+        gen: usize,
+    ) -> Result<U, GaError> {
         let mut rng = crate::rng::make_rng();
         let n = population.len();
 
@@ -357,12 +351,24 @@ where
 
         let mutation_config = &self.ga_config.mutation_configuration;
         let mut_prob = mutation_config.probability_max.unwrap_or(0.1);
-        for child in children.iter_mut() {
+        for (child, parent) in children
+            .iter_mut()
+            .zip([p1_idx, p2_idx].into_iter().cycle())
+        {
             let mp: f64 = rng.random();
             if mp <= mut_prob {
-                mutation_config
-                    .method
-                    .mutate(child, &mutation_config.method)?;
+                crate::operations::mutation::context::mutate_in_context(
+                    &mutation_config.method,
+                    child,
+                    &crate::operations::mutation::context::MutationContext {
+                        population_size: population.len(),
+                        individual_at: &|i| &population[i].chromosome,
+                        parent,
+                        generation: gen,
+                        max_generations: self.sms_config.max_generations,
+                        chromosome_length: self.ga_config.limit_configuration.chromosome_length,
+                    },
+                )?;
             }
         }
 
@@ -409,30 +415,28 @@ where
         }
 
         // Auto-compute reference point if not provided
-        // Use max of each objective across the initial population + 1.0 margin
-        let reference_point: Vec<f64> =
-            if let Some(ref rp) = self.sms_config.hypervolume_reference_point {
-                rp.clone()
-            } else {
-                let mut ref_pt = vec![f64::NEG_INFINITY; self.sms_config.num_objectives];
-                for ind in &population {
-                    for (j, &val) in ind.objectives.iter().enumerate() {
-                        if val > ref_pt[j] {
-                            ref_pt[j] = val;
-                        }
-                    }
+        // Use the worst value of each objective across the initial population, with a margin of 1.0
+        let reference_point: Vec<f64> = if let Some(ref rp) =
+            self.sms_config.hypervolume_reference_point
+        {
+            rp.clone()
+        } else {
+            let mut ref_pt = vec![f64::NEG_INFINITY; self.sms_config.num_objectives];
+            for ind in &population {
+                for (worst, cost) in ref_pt.iter_mut().zip(costs(&ind.objectives, &directions)) {
+                    *worst = worst.max(cost);
                 }
-                // Add margin of 1.0 per objective to ensure strict domination
-                for val in ref_pt.iter_mut().take(self.sms_config.num_objectives) {
-                    *val += 1.0;
-                }
-                ref_pt
-            };
+            }
+            for worst in &mut ref_pt {
+                *worst += 1.0;
+            }
+            costs(&ref_pt, &directions) // back to the units of the objectives
+        };
 
         // Generation loop
         for gen in 0..max_gens {
             // (a) Create one offspring via binary tournament + crossover + mutation
-            let offspring_chrom = self.create_one_offspring(&population)?;
+            let offspring_chrom = self.create_one_offspring(&population, gen)?;
 
             // (b) Evaluate offspring objectives
             let mut offspring_chrom = offspring_chrom;
@@ -490,6 +494,7 @@ where
                     .cloned()
                     .collect::<Vec<_>>(),
                 &reference_point,
+                &directions,
             )?;
 
             // Notify observer -- on_hypervolume_contribution_assigned

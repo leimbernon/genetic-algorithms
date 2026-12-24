@@ -288,7 +288,12 @@ where
             } else {
                 None
             };
-            let pairs = selection::factory(&pop, sel_cfg, 1, 2)?;
+            // The offspring are born at age 0, so everyone here has to be older than that.
+            for c in pop.iter_mut() {
+                c.set_age(c.age() + 1);
+            }
+            let goal = self.config.limit_configuration().goal();
+            let pairs = selection::factory_for(&pop, sel_cfg, 1, 2, goal)?;
             if let Some(t) = t_sel {
                 self.notify(|obs| obs.on_selection_complete(gen, t.elapsed(), pairs.len()));
             }
@@ -374,6 +379,8 @@ where
                     }
                 }
 
+                c1.set_age(0);
+                c2.set_age(0);
                 offspring.push(c1);
                 offspring.push(c2);
             }

@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 
 use rand::Rng;
 
-use crate::configuration::ProblemSolving;
+use crate::configuration::{Goal, ProblemSolving};
 use crate::error::GaError;
 use crate::ga::TerminationCause;
 use crate::observer::GaObserver;
@@ -315,7 +315,10 @@ where
         U::Gene: Debug,
     {
         let mut rng = make_rng();
-        let is_maximization = matches!(self.config.problem_solving, ProblemSolving::Maximization);
+        let goal = Goal {
+            problem_solving: self.config.problem_solving,
+            target: self.config.fitness_target,
+        };
 
         // D-05: bootstrap cache handle at run() start.
         if let Some(size) = self.config.fitness_cache_size {
@@ -482,8 +485,7 @@ where
 
             // ── Generation stats ──────────────────────────────────────────────
             let fitness_values: Vec<f64> = pop.iter().map(|c| c.fitness()).collect();
-            let mut stats =
-                GenerationStats::from_fitness_values(gen, &fitness_values, is_maximization);
+            let mut stats = GenerationStats::for_goal(gen, &fitness_values, goal);
             if let Some(ref ch) = self.fitness_cache {
                 let c = ch.lock().map_err(|_| {
                     GaError::InternalError("fitness cache mutex poisoned".to_string())

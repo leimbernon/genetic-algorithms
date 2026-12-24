@@ -12,4 +12,5 @@
 
 pub mod configuration;
 pub mod distance;
+pub(crate) mod genotype;
 pub mod sharing;

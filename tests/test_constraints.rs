@@ -2079,6 +2079,11 @@ mod baldwinian {
         ga
     }
 
+    /// Everybody ages by 1 in every generation, and the offspring are born at age 0.
+    fn is_initial(index: usize, c: &RangeChromosome<f64>) -> bool {
+        c.age() > index
+    }
+
     fn sign(problem_solving: ProblemSolving) -> f64 {
         match problem_solving {
             ProblemSolving::Maximization => -1.0,
@@ -2096,8 +2101,8 @@ mod baldwinian {
                     .with_constraint_fns(vec![always_violated])
                     .with_penalty_strategy(adaptive(4.0, 2));
                 run_checked(with_baldwinian(ga, map), |index, c| {
-                    // Individuals of the initial population (age 0) were never refined.
-                    let raw = if c.age() == 0 {
+                    // Individuals of the initial population were never refined.
+                    let raw = if is_initial(index, c) {
                         fitness(c.dna())
                     } else {
                         fitness(&mapped(c.dna(), map))
@@ -2167,8 +2172,8 @@ mod baldwinian {
                 let ga = builder(problem_solving, 5, fitness)
                     .with_constraint_fns(vec![always_violated])
                     .with_penalty_strategy(strategy);
-                run_checked(with_baldwinian(ga, clamp), |_, c| {
-                    (c.age() > 0).then(|| {
+                run_checked(with_baldwinian(ga, clamp), |index, c| {
+                    (!is_initial(index, c)).then(|| {
                         let refined = mapped(c.dna(), clamp);
                         fitness(&refined)
                             + sign(problem_solving) * coefficient * always_violated(&refined)
@@ -2198,8 +2203,8 @@ mod baldwinian {
                 .with_mutation_method(Mutation::Swap)
                 .with_penalty_strategy(adaptive(1.0, 1))
                 .with_constraint_handling(ConstraintHandling::FeasibilityRules);
-            run_checked(with_baldwinian(ga, |_| 1.5), |_, c| {
-                (c.age() > 0 && excess(c.dna()) <= 0.0)
+            run_checked(with_baldwinian(ga, |_| 1.5), |index, c| {
+                (!is_initial(index, c) && excess(c.dna()) <= 0.0)
                     .then(|| fitness(&mapped(c.dna(), |_| 1.5)) + sign(problem_solving) * 2.5)
             });
         }

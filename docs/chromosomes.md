@@ -1,189 +1,60 @@
 # Chromosome Types
 
-> Defines the core chromosome structures for genetic algorithms, including binary and range-based representations.
+> The built-in chromosomes: which one to choose and how to use them.
 
-## Overview
+## Which one to use
 
-Chromosomes are fundamental building blocks in genetic algorithms, representing candidate solutions as sequences of genes. This module provides two primary chromosome types: `Binary` and `Range`. Each type is tailored for different problem domains and supports essential operations such as fitness evaluation, mutation, and phenotype extraction.
+| Type | DNA | Typical use |
+|------|-----|-------------|
+| `Binary` | `Vec<genotypes::Binary>` | Feature selection, knapsack, bit strings |
+| `Range<T>` | `Vec<genotypes::Range<T>>` | Numeric parameters with bounds (`i32`, `i64`, `f32`, `f64`) |
+| `ListChromosome<T>` | `Vec<genotypes::List<T>>` | Values of a finite allele set |
+| `UniqueChromosome<T>` | `Vec<UniqueGenotype<T>>` | Permutations (TSP, orderings) |
+| `MultiUniqueChromosome<T>` | several groups of `UniqueGenotype<T>` | Several independent permutations at once |
+| `MultiRangeChromosome<T>` | `Vec<MultiRangeGenotype<T>>` | Numeric parameters with bounds and mutation rate per gene |
+| `gp::GpChromosome<N>` | an expression tree | Genetic programming, see [below](#gpchromosome) |
 
-The `Binary` chromosome is suitable for problems where solutions can be encoded as sequences of bits (true/false values), such as feature selection or classic optimization tasks. The `Range` chromosome, on the other hand, is designed for scenarios where genes represent values within specified ranges, making it ideal for parameter optimization and numerical problems.
+All but `GpChromosome` implement `ChromosomeT` and `LinearChromosome`, have public `dna`, `fitness`
+(`f64`), `age` (`usize`) and `fitness_fn` fields, and start with a NaN fitness, which means "not
+evaluated yet".
 
-Both chromosome types implement the `ChromosomeT` trait, ensuring compatibility with the library's genetic algorithm framework. Users can customize fitness functions, manipulate DNA, and integrate these chromosomes into their own evolutionary workflows.
+The permutation types reject operators that would repeat or lose an element: `Ga::build()` returns
+an error for them (`OperatorCompat`).
 
-## Key Concepts
+`MultiUniqueChromosome<T>` cannot be used in an engine: the engines create chromosomes without groups,
+so `MultiGroupPmx` and `MultiGroupOx` return an error, and `Swap` and `Inversion` mix the groups. Call
+the two crossovers directly on chromosomes made with `MultiUniqueChromosome::new(groups)`.
 
-### Chromosome Types
-
-| Type      | Description                                            | Typical Use Cases             |
-|-----------|--------------------------------------------------------|-------------------------------|
-| `Binary`  | Encodes DNA as a vector of binary genes (`true`/`false`)| Feature selection, bitstring optimization |
-| `Range<T>`| Encodes DNA as a vector of ranged genes (`T` values)    | Parameter optimization, numeric GA        |
-
-### Fields
-
-#### Binary
-
-| Field         | Type                                 | Description                                 |
-|---------------|--------------------------------------|---------------------------------------------|
-| `dna`         | `Vec<BinaryGenotype>`                | Sequence of binary genes                    |
-| `fitness`     | `f64`                                | Fitness score of the chromosome             |
-| `age`         | `i32`                                | Age of the chromosome                       |
-| `fitness_fn`  | `FitnessFnWrapper<BinaryGenotype>`   | Fitness function used for evaluation        |
-
-#### Range
-
-| Field         | Type                                        | Description                                 |
-|---------------|---------------------------------------------|---------------------------------------------|
-| `dna`         | `Vec<RangeGenotype<T>>`                     | Sequence of ranged genes                    |
-| `fitness`     | `f64`                                       | Fitness score of the chromosome             |
-| `age`         | `i32`                                       | Age of the chromosome                       |
-| `fitness_fn`  | `FitnessFnWrapper<RangeGenotype<T>>`        | Fitness function used for evaluation        |
-
-### Generic Parameter `T` in `Range<T>`
-
-- `T` must implement `Sync`, `Send`, `Clone`, `Default`, and `Debug`.
-- Typical choices: numeric types such as `i32`, `f64`.
-- Allows chromosomes to represent genes with arbitrary value types within specified ranges.
-
-### Mutation Traits
-
-| Chromosome | Mutation Trait         | Supported Mutation Methods      |
-|------------|-----------------------|---------------------------------|
-| `Binary`   | `ValueMutable`        | `bit_flip_mutate`               |
-| `Range`    | _(Not implemented)_   | _(Mutation must be implemented separately)_ |
+ Which mutation suits which type is in
+[operators/mutation.md](operators/mutation.md).
 
 ## Usage
 
-### Basic Example
+The engines create and evaluate chromosomes for you. By hand it looks like this:
 
 ```rust
 use genetic_algorithms::chromosomes::{Binary, Range};
-use genetic_algorithms::genotypes::{Binary as BinaryGenotype, Range as RangeGenotype};
-use genetic_algorithms::traits::ChromosomeT;
+use genetic_algorithms::fitness::count_true;
+use genetic_algorithms::genotypes::Range as RangeGene;
+use genetic_algorithms::traits::{ChromosomeT, LinearChromosome};
 
-// Binary chromosome example
 let mut binary = Binary::new();
-binary.dna = vec![BinaryGenotype::True, BinaryGenotype::False, BinaryGenotype::True];
-binary.set_fitness_fn(|dna| dna.iter().filter(|g| **g == BinaryGenotype::True).count() as f64);
+binary.dna_from_string("10101").unwrap(); // Err for anything but '0' and '1'
+binary.set_fitness_fn(count_true);
 binary.calculate_fitness();
-println!("Binary fitness: {}", binary.get_fitness());
+assert_eq!(binary.fitness(), 3.0);
+assert_eq!(binary.phenotype(), "10101");
 
-// Range chromosome example
 let mut range = Range::<i32>::new();
-range.dna.push(RangeGenotype::new(0, vec![(0, 10)], 5));
-range.set_fitness_fn(|dna| dna.iter().map(|g| g.value as f64).sum());
+range.dna.push(RangeGene::new(0, vec![(0, 10)], 7));
+range.dna.push(RangeGene::new(1, vec![(0, 5)], 3));
+range.set_fitness_fn(|dna| dna.iter().map(|gene| gene.value() as f64).sum());
 range.calculate_fitness();
-println!("Range fitness: {}", range.get_fitness());
+assert_eq!(range.fitness(), 10.0);
+assert_eq!(range.dna().len(), 2);
 ```
 
-### Advanced Example
-
-```rust
-use genetic_algorithms::chromosomes::{Binary, Range};
-use genetic_algorithms::genotypes::{Binary as BinaryGenotype, Range as RangeGenotype};
-use genetic_algorithms::traits::ChromosomeT;
-
-// Binary chromosome with mutation and phenotype
-let mut binary = Binary::new();
-binary.dna_from_string("10101").unwrap();
-binary.set_fitness_fn(|dna| dna.iter().filter(|g| **g == BinaryGenotype::True).count() as f64);
-binary.calculate_fitness();
-println!("Binary phenotype: {}", binary.phenotype());
-binary.bit_flip_mutate();
-println!("Mutated DNA: {:?}", binary.dna);
-
-// Range chromosome with custom fitness and phenotype
-let mut range = Range::<i32>::new();
-range.dna.push(RangeGenotype::new(0, vec![(0, 10)], 7));
-range.dna.push(RangeGenotype::new(1, vec![(0, 5)], 3));
-range.set_fitness_fn(|dna| dna.iter().map(|g| g.value as f64).sum());
-range.calculate_fitness();
-println!("Range phenotype: {}", range.phenotype());
-```
-
-## API Reference
-
-### `Binary`
-
-A chromosome using a binary genotype (bitstring).
-
-**Fields:**
-
-| Name         | Type                        | Description                        |
-|--------------|-----------------------------|------------------------------------|
-| `dna`        | `Vec<BinaryGenotype>`       | Sequence of binary genes           |
-| `fitness`    | `f64`                       | Fitness score                      |
-| `age`        | `i32`                       | Age of the chromosome              |
-| `fitness_fn` | `FitnessFnWrapper<BinaryGenotype>` | Fitness function wrapper   |
-
-**Methods:**
-
-| Name                | Signature                                                                                      | Description                                                                                  |
-|---------------------|-----------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------|
-| `new`               | `fn new() -> Self`                                                                            | Creates a new `Binary` chromosome with default values.                                       |
-| `phenotype`         | `fn phenotype(&self) -> String`                                                               | Returns the phenotype (string representation) of the chromosome.                             |
-| `dna_from_string`   | `fn dna_from_string(&mut self, s: &str) -> Result<(), GaError>`                               | Sets DNA from a string of '1'/'0'. Returns error if invalid input.                           |
-| `get_dna`           | `fn get_dna(&self) -> &[BinaryGenotype]`                                                      | Returns a reference to the DNA sequence.                                                     |
-| `set_dna`           | `fn set_dna<'a>(&mut self, dna: Cow<'a, [BinaryGenotype]>) -> &mut Self`                      | Sets the DNA sequence (clones or moves depending on ownership).                              |
-| `set_fitness_fn`    | `fn set_fitness_fn<F>(&mut self, fitness_fn: F) -> &mut Self`                                 | Sets the fitness function.                                                                   |
-| `calculate_fitness` | `fn calculate_fitness(&mut self)`                                                             | Calculates and updates the fitness score using the fitness function.                         |
-| `get_fitness`       | `fn get_fitness(&self) -> f64`                                                                | Returns the current fitness score.                                                           |
-| `set_fitness`       | `fn set_fitness(&mut self, fitness: f64) -> &mut Self`                                        | Sets the fitness score manually.                                                             |
-| `set_age`           | `fn set_age(&mut self, age: i32) -> &mut Self`                                                | Sets the chromosome's age.                                                                   |
-| `get_age`           | `fn get_age(&self) -> i32`                                                                    | Returns the chromosome's age.                                                                |
-| `bit_flip_mutate`   | `fn bit_flip_mutate(&mut self)`                                                               | Applies bit-flip mutation to the DNA.                                                        |
-
-**Trait Implementations:**
-
-- `ChromosomeT` (core chromosome trait)
-- `ValueMutable` (mutation trait, supports `bit_flip_mutate`)
-
-**Error Handling:**
-
-- `dna_from_string` returns `Err(GaError::ValidationError)` if input contains characters other than '1' or '0'.
-
-### `Range<T>`
-
-A chromosome using a range genotype. Generic over `T`.
-
-**Fields:**
-
-| Name         | Type                                    | Description                        |
-|--------------|-----------------------------------------|------------------------------------|
-| `dna`        | `Vec<RangeGenotype<T>>`                 | Sequence of ranged genes           |
-| `fitness`    | `f64`                                   | Fitness score                      |
-| `age`        | `i32`                                   | Age of the chromosome              |
-| `fitness_fn` | `FitnessFnWrapper<RangeGenotype<T>>`    | Fitness function wrapper           |
-
-**Methods:**
-
-| Name                | Signature                                                                                      | Description                                                                                  |
-|---------------------|-----------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------|
-| `new`               | `fn new() -> Self`                                                                            | Creates a new `Range` chromosome with default values.                                        |
-| `phenotype`         | `fn phenotype(&self) -> String`                                                               | Returns the phenotype (string representation) of the chromosome.                             |
-| `get_dna`           | `fn get_dna(&self) -> &[RangeGenotype<T>]`                                                    | Returns a reference to the DNA sequence.                                                     |
-| `set_dna`           | `fn set_dna<'a>(&mut self, dna: Cow<'a, [RangeGenotype<T>]>) -> &mut Self`                    | Sets the DNA sequence (clones or moves depending on ownership).                              |
-| `set_fitness_fn`    | `fn set_fitness_fn<F>(&mut self, fitness_fn: F) -> &mut Self`                                 | Sets the fitness function.                                                                   |
-| `calculate_fitness` | `fn calculate_fitness(&mut self)`                                                             | Calculates and updates the fitness score using the fitness function.                         |
-| `get_fitness`       | `fn get_fitness(&self) -> f64`                                                                | Returns the current fitness score.                                                           |
-| `set_fitness`       | `fn set_fitness(&mut self, fitness: f64) -> &mut Self`                                        | Sets the fitness score manually.                                                             |
-| `set_age`           | `fn set_age(&mut self, age: i32) -> &mut Self`                                                | Sets the chromosome's age.                                                                   |
-| `get_age`           | `fn get_age(&self) -> i32`                                                                    | Returns the chromosome's age.                                                                |
-
-**Trait Implementations:**
-
-- `ChromosomeT` (core chromosome trait)
-- _(Mutation trait not implemented; mutation must be handled externally or via custom operator.)_
-
-**Generic Parameter `T`:**
-
-- Must implement: `Sync`, `Send`, `Clone`, `Default`, `Debug`
-- Typical values: numeric types (`i32`, `f64`)
-- Used for gene values within specified ranges
-
-**Error Handling:**
-
-- Methods do not return errors directly; DNA manipulation and fitness calculation are assumed to be infallible unless custom fitness functions introduce errors.
+To write a chromosome of your own, see [traits.md](traits.md#a-chromosome-of-your-own).
 
 ## ChromosomeLength
 
@@ -209,17 +80,18 @@ let variable = ChromosomeLength::Variable { min: 2, max: 20 };
 **Builder integration:**
 
 ```rust
-use genetic_algorithms::chromosomes::ChromosomeLength;
+use genetic_algorithms::chromosomes::{ChromosomeLength, Range};
+use genetic_algorithms::ga::Ga;
 use genetic_algorithms::operations::Mutation;
-use genetic_algorithms::traits::MutationConfig;
+use genetic_algorithms::traits::{ConfigurationT, MutationConfig, SurvivorConfig};
 
-let mut ga = Ga::new()
-    .with_mutation_method(Mutation::Insertion)
+let ga: Ga<Range<f64>> = Ga::new()
+    .with_population_size(50)
     .with_chromosome_length(ChromosomeLength::Variable { min: 2, max: 20 })
-    .with_length_penalty(0.005)   // optional parsimony pressure
-    // ...
+    .with_mutation_method(Mutation::Insertion)
+    .with_length_penalty(0.005) // optional parsimony pressure
     .build()
-    .unwrap();
+    .expect("valid configuration");
 ```
 
 **Added in:** v3.0.0

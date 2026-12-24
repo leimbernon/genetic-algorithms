@@ -135,7 +135,10 @@ impl<U: ChromosomeT + Clone> PermutateEngine<U> {
 
             // Early stop on fitness target.
             if let Some(target) = self.config.fitness_target {
-                if is_new_best && self.is_better(candidate.fitness(), target) {
+                let fitness = candidate.fitness();
+                if is_new_best
+                    && (self.is_better(fitness, target) || (fitness - target).abs() < 1e-6)
+                {
                     break;
                 }
             }

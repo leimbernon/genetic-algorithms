@@ -58,28 +58,43 @@ Public exports: `PsoEngine`, `PsoConfiguration`, `PsoInertia`, `PsoTopology`.
 
 ## Complete Example
 
-```rust,ignore
+```rust
+use genetic_algorithms::chromosomes::Range;
 use genetic_algorithms::pso::{PsoConfiguration, PsoEngine, PsoInertia, PsoTopology};
-use genetic_algorithms::configuration::ProblemSolving;
+use genetic_algorithms::genotypes::Range as Gene;
+use genetic_algorithms::initializers::range_random_initialization;
+use genetic_algorithms::traits::{ChromosomeT, LinearChromosome};
+use std::borrow::Cow;
 
-// Typical recommended config: LinearDecay + Ring for multimodal landscapes.
-// Clerc's constriction: Constant(0.729) with c1=c2=1.49445 is a stable alternative.
+const DIMENSIONS: usize = 10;
+
+let population = |n: usize| -> Vec<Range<f64>> {
+    let alleles = [Gene::new(0, vec![(-5.12, 5.12)], 0.0)];
+    (0..n)
+        .map(|_| {
+            let mut c = Range::new();
+            c.set_dna(Cow::Owned(range_random_initialization(DIMENSIONS, Some(&alleles))));
+            c
+        })
+        .collect()
+};
+let rastrigin = |dna: &[Gene<f64>]| -> f64 {
+    dna.iter()
+        .map(|g| 10.0 + g.value.powi(2) - 10.0 * (2.0 * std::f64::consts::PI * g.value).cos())
+        .sum()
+};
+
 let config = PsoConfiguration::default()
     .with_population_size(50)
-    .with_max_generations(1000)
-    .with_problem_solving(ProblemSolving::Minimization)
+    .with_max_generations(500)
     .with_inertia(PsoInertia::LinearDecay { w_start: 0.9, w_end: 0.4 })
+    // Slower than `Global`, and better with many local minima.
     .with_topology(PsoTopology::Ring { neighborhood_size: 2 })
     .with_c1(1.49445)
-    .with_c2(1.49445)
-    // Optional: cache repeated DNA evaluations
-    .with_fitness_cache_size(256);
+    .with_c2(1.49445);
 
-let mut engine = PsoEngine::new(config, init_population, fitness_fn);
-let result = engine.run().expect("PSO run should succeed");
-
-println!("Generations: {}", result.generations);
-println!("Best fitness: {:.6}", result.best_fitness);
+let result = PsoEngine::new(config, population, rastrigin).run().unwrap();
+println!("{} generations, best fitness {:.6}", result.generations, result.best_fitness);
 ```
 
 ## Configuration Tips

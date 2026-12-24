@@ -69,7 +69,7 @@ where
         if self.constraint_fns.is_none() {
             return;
         }
-        let problem_solving = self.configuration.limit_configuration.problem_solving;
+        let goal = self.configuration.limit_configuration.goal();
         for c in chromosomes.iter_mut() {
             let penalized = crate::constraints::penalize(
                 c.fitness(),
@@ -77,7 +77,7 @@ where
                 &self.penalty_strategy,
                 generation,
                 self.penalty_coefficient,
-                problem_solving,
+                goal,
             );
             c.set_fitness(penalized);
         }
@@ -215,9 +215,8 @@ where
         if !violation.is_finite() {
             return c.fitness();
         }
-        let problem_solving = self.configuration.limit_configuration.problem_solving;
-        let shifted =
-            crate::constraints::penalize(c.fitness(), violation, shift, 0, 0.0, problem_solving);
+        let goal = self.configuration.limit_configuration.goal();
+        let shifted = crate::constraints::penalize(c.fitness(), violation, shift, 0, 0.0, goal);
         if shifted.is_nan() {
             c.fitness()
         } else {
@@ -250,20 +249,13 @@ where
         let (own_violation, refined_violation) = (self.violation(own), self.violation(refined));
         let mut learned = refined.fitness();
         if own_violation != refined_violation {
-            let problem_solving = self.configuration.limit_configuration.problem_solving;
+            let goal = self.configuration.limit_configuration.goal();
             for (violation, coefficient) in [
                 (refined_violation, -self.penalty_coefficient),
                 (own_violation, self.penalty_coefficient),
             ] {
                 let strategy = PenaltyStrategy::Static { coefficient };
-                learned = crate::constraints::penalize(
-                    learned,
-                    violation,
-                    &strategy,
-                    0,
-                    0.0,
-                    problem_solving,
-                );
+                learned = crate::constraints::penalize(learned, violation, &strategy, 0, 0.0, goal);
             }
         }
         if learned.is_finite() {
@@ -315,19 +307,10 @@ where
         if window_size == 0 || self.constraint_fns.is_none() || self.rules_active() {
             return;
         }
-        let problem_solving = self.configuration.limit_configuration.problem_solving;
-        let target = self
-            .configuration
-            .limit_configuration
-            .fitness_target
-            .unwrap_or(0.0);
+        let goal = self.configuration.limit_configuration.goal();
 
         // The generation's best in the problem's direction (D-03); NaN is ignored.
-        let beats = |a: f64, b: f64| match problem_solving {
-            ProblemSolving::Maximization => a > b,
-            ProblemSolving::Minimization => a < b,
-            ProblemSolving::FixedFitness => (a - target).abs() < (b - target).abs(),
-        };
+        let beats = |a: f64, b: f64| goal.is_better(a, b);
         let mut best: Option<f64> = None;
         for f in self.population.chromosomes.iter().map(|c| c.fitness()) {
             if !f.is_nan() && best.is_none_or(|b| beats(f, b)) {
@@ -403,7 +386,7 @@ where
         if values.is_empty() {
             return false;
         }
-        let problem_solving = self.configuration.limit_configuration.problem_solving;
+        let goal = self.configuration.limit_configuration.goal();
         let rules = self.rules_active();
         let violations: Vec<f64> = if rules {
             self.population
@@ -423,12 +406,7 @@ where
             } else if a_violation > 0.0 {
                 false
             } else {
-                match problem_solving {
-                    ProblemSolving::Maximization | ProblemSolving::FixedFitness => {
-                        a_fitness > b_fitness
-                    }
-                    ProblemSolving::Minimization => a_fitness < b_fitness,
-                }
+                goal.is_better(a_fitness, b_fitness)
             }
         };
 
@@ -483,8 +461,7 @@ where
     /// best included, and scored once. Without constraint functions nothing is
     /// evaluated again.
     pub(crate) fn score_initial_population(&mut self, resumed: bool) -> Result<(), GaError> {
-        let problem_solving = self.configuration.limit_configuration.problem_solving;
-        let threads = self.configuration.number_of_threads;
+        let goal = self.configuration.limit_configuration.goal();
         let has_constraints = self.constraint_fns.is_some();
         self.adaptive_penalty_counter = 0;
         self.repricings = (0.0, 0.0);
@@ -492,10 +469,9 @@ where
         let had_best = prior && self.population.best_chromosome_is_set;
 
         if prior {
-            self.reevaluate_loaded_population(had_best, threads, problem_solving)?;
+            self.reevaluate_loaded_population(had_best, goal)?;
         } else {
-            self.population
-                .fitness_calculation(threads, problem_solving);
+            self.population.evaluate(goal);
         }
         if !has_constraints {
             return Ok(());
@@ -545,12 +521,7 @@ where
     /// offspring: chromosomes that compute their own fitness go back to their raw
     /// value. A built-in chromosome loaded from a checkpoint has no function of
     /// its own then and gets 0.0, like its offspring.
-    fn reevaluate_loaded_population(
-        &mut self,
-        had_best: bool,
-        threads: usize,
-        problem_solving: ProblemSolving,
-    ) -> Result<(), GaError> {
+    fn reevaluate_loaded_population(&mut self, had_best: bool, goal: Goal) -> Result<(), GaError> {
         if had_best {
             let best = self.population.best_chromosome.clone();
             self.population.chromosomes.push(best);
@@ -573,8 +544,7 @@ where
                 c.set_fitness(f64::NAN);
             }
             // Evaluates exactly the NaN fitness set above.
-            self.population
-                .fitness_calculation(threads, problem_solving);
+            self.population.evaluate(goal);
         }
         Ok(())
     }

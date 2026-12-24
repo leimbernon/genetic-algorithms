@@ -167,17 +167,18 @@ fn all_cases() -> Vec<(&'static str, u64)> {
     ]
 }
 
-// ─── Expected fingerprints (captured on CAPTURE_PLATFORM, Phase 93 per-run streams) ─────
+// ─── Expected fingerprints (captured on CAPTURE_PLATFORM after parent
+// selection started to follow `ProblemSolving`) ─────
 
 const EXPECTED: &[(&str, u64)] = &[
-    ("all_offspring_lamarckian", 0xea7b8a56d65e9dec),
-    ("all_offspring_baldwinian", 0x36ef5aad3bd3c913),
-    ("best_n_lamarckian", 0xcb94e06198fa6573),
-    ("best_n_baldwinian", 0x72b73e122251c05d),
-    ("probabilistic_lamarckian", 0x6c77415374277d67),
-    ("probabilistic_baldwinian", 0x3e960e4a73dd4944),
-    ("every_n_generations_lamarckian", 0x14dfaa676b66396f),
-    ("every_n_generations_baldwinian", 0xa9e3ddce2fb9f4de),
+    ("all_offspring_lamarckian", 0x0250f3cc71b8c76e),
+    ("all_offspring_baldwinian", 0xc93ae47d1f1a63a4),
+    ("best_n_lamarckian", 0x4e982374eb38f4fd),
+    ("best_n_baldwinian", 0x555e383aa3af65c7),
+    ("probabilistic_lamarckian", 0x07f4b943afd3e0ca),
+    ("probabilistic_baldwinian", 0xf2e0e83c87301d6f),
+    ("every_n_generations_lamarckian", 0xf2e9d1b14be97c68),
+    ("every_n_generations_baldwinian", 0xcfa3934603a8d6df),
 ];
 
 #[test]

@@ -123,18 +123,19 @@ pub mod migration;
 pub mod nsga2;
 pub mod topology;
 
-use crate::configuration::{GaConfiguration, ProblemSolving};
+use crate::configuration::{GaConfiguration, Goal, ProblemSolving};
 use crate::error::GaError;
 use crate::ga::TerminationCause;
 use crate::island::configuration::IslandConfiguration;
-use crate::island::migration::migrate;
+use crate::island::migration::migrate_for;
 use crate::observer::IslandGaObserver;
 use crate::operations::mutation;
 use crate::population::Population;
 use crate::rng::{EngineTag, RunStreams, Stage};
 use crate::run_control::{CallbackCadence, RunClock};
 use crate::stats::GenerationStats;
-use crate::traits::{FitnessFn, InitializationFn, LinearChromosome, MutationOperator};
+use crate::traits::{FitnessFn, InitializationFn, LinearChromosome};
+use rand::Rng;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
@@ -418,23 +419,30 @@ where
             let _item = items.enter(island_idx);
             let cfg = self.config_for_island(island_idx);
             let pop_size = cfg.limit_configuration.population_size;
-            let genes_per_chrom = match cfg.limit_configuration.chromosome_length {
-                crate::chromosomes::ChromosomeLength::Fixed(n) => n,
-                crate::chromosomes::ChromosomeLength::Variable { .. } => {
-                    return Err(GaError::InvalidIslandConfiguration(
-                        "ChromosomeLength::Variable is not yet supported (Phase 52). Use ChromosomeLength::Fixed.".into(),
-                    ));
+            let create = |count: usize, length: usize| {
+                crate::traits::initialize_chromosomes::<U>(
+                    count,
+                    length,
+                    alleles,
+                    init_fn,
+                    Some(fitness_fn),
+                    0,
+                )
+            };
+            let chromosomes = match cfg.limit_configuration.chromosome_length {
+                crate::chromosomes::ChromosomeLength::Fixed(length) => create(pop_size, length),
+                crate::chromosomes::ChromosomeLength::Variable { min, max } => {
+                    if min == 0 || min > max {
+                        return Err(GaError::InvalidIslandConfiguration(format!(
+                            "ChromosomeLength::Variable needs 1 <= min <= max, got min {min} and max {max}"
+                        )));
+                    }
+                    let mut rng = crate::rng::make_rng();
+                    (0..pop_size)
+                        .flat_map(|_| create(1, rng.random_range(min..=max)))
+                        .collect()
                 }
             };
-
-            let chromosomes = crate::traits::initialize_chromosomes::<U>(
-                pop_size,
-                genes_per_chrom,
-                alleles,
-                init_fn,
-                Some(fitness_fn),
-                0,
-            );
 
             self.islands.push(Population::new(chromosomes));
         }
@@ -462,19 +470,14 @@ where
     }
 
     /// Returns the best chromosome across all islands.
-    fn global_best(&self, problem_solving: ProblemSolving) -> U {
+    fn global_best(&self, goal: Goal) -> U {
         let mut best: Option<&U> = None;
 
         for island in &self.islands {
             for chrom in &island.chromosomes {
                 let is_better = match best {
                     None => true,
-                    Some(current_best) => match problem_solving {
-                        ProblemSolving::Minimization | ProblemSolving::FixedFitness => {
-                            chrom.fitness() < current_best.fitness()
-                        }
-                        ProblemSolving::Maximization => chrom.fitness() > current_best.fitness(),
-                    },
+                    Some(current_best) => goal.is_better(chrom.fitness(), current_best.fitness()),
                 };
                 if is_better {
                     best = Some(chrom);
@@ -609,6 +612,7 @@ where
         let base_config = self.config_for_island(0);
         let max_generations = base_config.limit_configuration.max_generations;
         let problem_solving = base_config.limit_configuration.problem_solving;
+        let goal = base_config.limit_configuration.goal();
         let fitness_target = base_config.limit_configuration.fitness_target;
         let max_duration_secs = base_config.max_duration_secs();
 
@@ -619,13 +623,13 @@ where
 
         for gen in 0..max_generations {
             // Evolve each island for one generation
-            self.evolve_islands_one_generation(gen, problem_solving)?;
+            self.evolve_islands_one_generation(gen, goal)?;
             self.generations_evolved = gen + 1;
 
             // Periodic callback: the global best is built only when a call is due
             if let Some(func) = &callback {
                 if cadence.due() {
-                    let best = self.global_best(problem_solving);
+                    let best = self.global_best(goal);
                     if func(&gen, &best).is_break() {
                         self.termination_cause = TerminationCause::CallbackRequested;
                         break;
@@ -635,9 +639,15 @@ where
 
             // Check fitness target
             if let Some(target) = fitness_target {
-                let best = self.global_best(problem_solving);
-                let dist = (best.fitness() - target).abs();
-                if dist < 1e-10 {
+                let best = self.global_best(goal);
+                let fitness = best.fitness();
+                // The best can jump over the target, so past it counts as reached too.
+                let past_target = match problem_solving {
+                    ProblemSolving::Maximization => fitness >= target,
+                    ProblemSolving::Minimization => fitness <= target,
+                    ProblemSolving::FixedFitness => false,
+                };
+                if past_target || (fitness - target).abs() < 1e-10 {
                     self.termination_cause = TerminationCause::FitnessTargetReached;
                     break;
                 }
@@ -657,7 +667,7 @@ where
                 let migration_count = self.island_config.migration_count;
                 {
                     let _g = self.rng_streams().stage(gen, Stage::Migration);
-                    migrate(&mut self.islands, &self.island_config, problem_solving)?;
+                    migrate_for(&mut self.islands, &self.island_config, goal)?;
                 }
                 self.notify(|obs| obs.on_migration_triggered(gen, migration_count));
             }
@@ -670,19 +680,14 @@ where
         self.notify(|obs| obs.on_island_run_end(0));
         let (cause, generations) = (self.termination_cause, self.generations_evolved);
         self.notify(|obs| obs.on_island_run_terminated(cause, generations));
-        Ok(self.global_best(problem_solving))
+        Ok(self.global_best(goal))
     }
 
     /// Performs one generation of evolution on each island.
     ///
     /// Each island uses its own `GaConfiguration` for operator parameters.
-    fn evolve_islands_one_generation(
-        &mut self,
-        gen: usize,
-        problem_solving: ProblemSolving,
-    ) -> Result<(), GaError> {
-        use crate::operations::{crossover, mutation, selection, survivor};
-        use rand::Rng;
+    fn evolve_islands_one_generation(&mut self, gen: usize, goal: Goal) -> Result<(), GaError> {
+        use crate::operations::{crossover, selection, survivor};
 
         let fitness_fn = self
             .fitness_fn
@@ -695,18 +700,29 @@ where
         let observer_clone: Option<Arc<dyn IslandGaObserver<U> + Send + Sync>> =
             self.observer.as_ref().map(Arc::clone);
 
-        let is_maximization = matches!(problem_solving, ProblemSolving::Maximization);
+        let max_generations = self
+            .config_for_island(0)
+            .limit_configuration
+            .max_generations;
 
         // Build a per-island config snapshot so we can move into the parallel closure.
-        // Each tuple holds (selection, crossover, mutation, survivor, limit, num_threads).
+        // Each tuple holds (selection, crossover, mutation, survivor, length penalty, limit, num_threads).
         let island_configs: Vec<_> = (0..self.islands.len())
             .map(|i| {
                 let cfg = self.config_for_island(i);
+                let mut selection_config = cfg.selection_configuration;
+                // Not configured: half the population, as in `Ga`. With no couples there would
+                // be no offspring.
+                if selection_config.number_of_couples == 0 {
+                    selection_config.number_of_couples =
+                        (cfg.limit_configuration.population_size / 2).max(1);
+                }
                 (
-                    cfg.selection_configuration,
+                    selection_config,
                     cfg.crossover_configuration,
                     cfg.mutation_configuration,
                     cfg.survivor,
+                    cfg.length_penalty,
                     cfg.limit_configuration,
                     cfg.number_of_threads,
                 )
@@ -719,223 +735,133 @@ where
         let _g = self.rng_streams().stage(gen, Stage::Offspring);
         let (items, _fork) = crate::rng::fork();
 
+        let evolve = |(idx, island): (usize, &mut Population<U>)| -> Result<(), GaError> {
+            // A nested rayon job can run this item inside another island's stream; leave
+            // it, so that nothing outside `_item` below draws from it.
+            let _outer = crate::rng::suspend();
+            let (
+                selection_config,
+                crossover_config,
+                mutation_config,
+                survivor_method,
+                length_penalty,
+                limit_config,
+                num_threads,
+            ) = island_configs[idx];
+            let pop_size = limit_config.population_size;
+
+            // The offspring are born at age 0, so everyone here has to be older than that.
+            for c in island.chromosomes.iter_mut() {
+                c.set_age(c.age() + 1);
+            }
+
+            let mut offspring: Vec<U> = {
+                let _item = items.enter(idx);
+
+                // Selection: returns Vec<Vec<usize>> parent index groups (island uses 2-parent crossover)
+                let parent_pairs = selection::factory_for(
+                    &island.chromosomes,
+                    selection_config,
+                    num_threads,
+                    2,
+                    limit_config.goal(),
+                )?;
+
+                // Crossover: iterate over parent groups
+                let mut rng = crate::rng::make_rng();
+                let crossover_prob = crossover_config.probability_max.unwrap_or(1.0);
+
+                let mut offspring: Vec<U> = Vec::new();
+                // Index of the parent of each offspring.
+                let mut parents: Vec<usize> = Vec::new();
+                for group in &parent_pairs {
+                    let idx_a = group[0];
+                    let idx_b = group[1];
+                    let p: f64 = rng.random();
+                    if p <= crossover_prob {
+                        let children = crossover::factory(
+                            &island.chromosomes[idx_a],
+                            &island.chromosomes[idx_b],
+                            crossover_config,
+                        )?;
+                        offspring.extend(children);
+                    } else {
+                        offspring.push(island.chromosomes[idx_a].clone());
+                        offspring.push(island.chromosomes[idx_b].clone());
+                    }
+                    let first = parents.len();
+                    parents.extend((first..offspring.len()).map(|i| group[(i - first) % 2]));
+                }
+
+                // Mutation
+                let mut_prob = mutation_config.probability_max.unwrap_or(0.1);
+                for (child, &parent) in offspring.iter_mut().zip(&parents) {
+                    let p: f64 = rng.random();
+                    if p <= mut_prob {
+                        crate::operations::mutation::context::mutate_in_context(
+                            &mutation_config.method,
+                            child,
+                            &crate::operations::mutation::context::MutationContext {
+                                population_size: island.chromosomes.len(),
+                                individual_at: &|i| &island.chromosomes[i],
+                                parent,
+                                generation: gen,
+                                max_generations,
+                                chromosome_length: limit_config.chromosome_length,
+                            },
+                        )?;
+                    }
+                }
+
+                // Assign fitness to offspring
+                for child in offspring.iter_mut() {
+                    let ff = Arc::clone(&fitness_fn);
+                    child.set_fitness_fn(move |genes| ff(genes));
+                    child.calculate_fitness();
+                    child.set_age(0);
+                }
+                offspring
+            };
+
+            // Combine parent population with offspring
+            island.chromosomes.append(&mut offspring);
+
+            // Survivor selection: trims in-place to pop_size
+            if let Some(penalty) = length_penalty {
+                survivor::apply_parsimony_pressure(
+                    survivor_method,
+                    &mut island.chromosomes,
+                    pop_size,
+                    limit_config,
+                    penalty,
+                )?;
+            } else {
+                survivor::factory(
+                    survivor_method,
+                    &mut island.chromosomes,
+                    pop_size,
+                    limit_config,
+                )?;
+            }
+
+            // Fire per-island generation hook if an observer is attached
+            if let Some(ref obs) = observer_clone {
+                let fitness_values: Vec<f64> =
+                    island.chromosomes.iter().map(|c| c.fitness()).collect();
+                let stats = GenerationStats::for_goal(gen, &fitness_values, goal);
+                obs.on_island_generation_end(idx, gen, &stats);
+            }
+
+            Ok(())
+        };
+
         #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
-        {
+        let result = {
             use rayon::prelude::*;
-            self.islands
-                .par_iter_mut()
-                .enumerate()
-                .try_for_each(|(idx, island)| {
-                    // A nested rayon job can run this item inside another island's stream; leave
-                    // it, so that nothing outside `_item` below draws from it.
-                    let _outer = crate::rng::suspend();
-                    let (
-                        selection_config,
-                        crossover_config,
-                        mutation_config,
-                        survivor_method,
-                        limit_config,
-                        num_threads,
-                    ) = island_configs[idx];
-                    let pop_size = limit_config.population_size;
-
-                    let mut offspring: Vec<U> = {
-                        let _item = items.enter(idx);
-
-                        // Selection: returns Vec<Vec<usize>> parent index groups (island uses 2-parent crossover)
-                        let parent_pairs = selection::factory(
-                            &island.chromosomes,
-                            selection_config,
-                            num_threads,
-                            2,
-                        )?;
-
-                        // Crossover: iterate over parent groups
-                        let mut rng = crate::rng::make_rng();
-                        let crossover_prob = crossover_config.probability_max.unwrap_or(1.0);
-
-                        let mut offspring: Vec<U> = Vec::new();
-                        for group in &parent_pairs {
-                            let idx_a = group[0];
-                            let idx_b = group[1];
-                            let p: f64 = rng.random();
-                            if p <= crossover_prob {
-                                let children = crossover::factory(
-                                    &island.chromosomes[idx_a],
-                                    &island.chromosomes[idx_b],
-                                    crossover_config,
-                                )?;
-                                offspring.extend(children);
-                            } else {
-                                offspring.push(island.chromosomes[idx_a].clone());
-                                offspring.push(island.chromosomes[idx_b].clone());
-                            }
-                        }
-
-                        // Mutation
-                        let mut_prob = mutation_config.probability_max.unwrap_or(0.1);
-                        for child in offspring.iter_mut() {
-                            let p: f64 = rng.random();
-                            if p <= mut_prob {
-                                match &mutation_config.method {
-                                    crate::operations::Mutation::Insertion
-                                    | crate::operations::Mutation::Deletion => {
-                                        mutation::factory_with_chromosome_length(
-                                            mutation_config.method,
-                                            child,
-                                            None,
-                                        )?;
-                                    }
-                                    other => {
-                                        other.mutate(child, other)?;
-                                    }
-                                }
-                            }
-                        }
-
-                        // Assign fitness to offspring
-                        for child in offspring.iter_mut() {
-                            let ff = Arc::clone(&fitness_fn);
-                            child.set_fitness_fn(move |genes| ff(genes));
-                            child.calculate_fitness();
-                        }
-                        offspring
-                    };
-
-                    // Combine parent population with offspring
-                    island.chromosomes.append(&mut offspring);
-
-                    // Survivor selection: trims in-place to pop_size
-                    survivor::factory(
-                        survivor_method,
-                        &mut island.chromosomes,
-                        pop_size,
-                        limit_config,
-                    )?;
-
-                    // Fire per-island generation hook if an observer is attached
-                    if let Some(ref obs) = observer_clone {
-                        let fitness_values: Vec<f64> =
-                            island.chromosomes.iter().map(|c| c.fitness()).collect();
-                        let stats = GenerationStats::from_fitness_values(
-                            gen,
-                            &fitness_values,
-                            is_maximization,
-                        );
-                        obs.on_island_generation_end(idx, gen, &stats);
-                    }
-
-                    Ok(())
-                })
-        } // end #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
-
+            self.islands.par_iter_mut().enumerate().try_for_each(evolve)
+        };
         #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
-        {
-            self.islands
-                .iter_mut()
-                .enumerate()
-                .try_for_each(|(idx, island)| {
-                    // A nested rayon job can run this item inside another island's stream; leave
-                    // it, so that nothing outside `_item` below draws from it.
-                    let _outer = crate::rng::suspend();
-                    let (
-                        selection_config,
-                        crossover_config,
-                        mutation_config,
-                        survivor_method,
-                        limit_config,
-                        num_threads,
-                    ) = island_configs[idx];
-                    let pop_size = limit_config.population_size;
-
-                    let mut offspring: Vec<U> = {
-                        let _item = items.enter(idx);
-
-                        // Selection: returns Vec<Vec<usize>> parent index groups (island uses 2-parent crossover)
-                        let parent_pairs = selection::factory(
-                            &island.chromosomes,
-                            selection_config,
-                            num_threads,
-                            2,
-                        )?;
-
-                        // Crossover: iterate over parent groups
-                        let mut rng = crate::rng::make_rng();
-                        let crossover_prob = crossover_config.probability_max.unwrap_or(1.0);
-
-                        let mut offspring: Vec<U> = Vec::new();
-                        for group in &parent_pairs {
-                            let idx_a = group[0];
-                            let idx_b = group[1];
-                            let p: f64 = rng.random();
-                            if p <= crossover_prob {
-                                let children = crossover::factory(
-                                    &island.chromosomes[idx_a],
-                                    &island.chromosomes[idx_b],
-                                    crossover_config,
-                                )?;
-                                offspring.extend(children);
-                            } else {
-                                offspring.push(island.chromosomes[idx_a].clone());
-                                offspring.push(island.chromosomes[idx_b].clone());
-                            }
-                        }
-
-                        // Mutation
-                        let mut_prob = mutation_config.probability_max.unwrap_or(0.1);
-                        for child in offspring.iter_mut() {
-                            let p: f64 = rng.random();
-                            if p <= mut_prob {
-                                match &mutation_config.method {
-                                    crate::operations::Mutation::Insertion
-                                    | crate::operations::Mutation::Deletion => {
-                                        mutation::factory_with_chromosome_length(
-                                            mutation_config.method,
-                                            child,
-                                            None,
-                                        )?;
-                                    }
-                                    other => {
-                                        other.mutate(child, other)?;
-                                    }
-                                }
-                            }
-                        }
-
-                        // Assign fitness to offspring
-                        for child in offspring.iter_mut() {
-                            let ff = Arc::clone(&fitness_fn);
-                            child.set_fitness_fn(move |genes| ff(genes));
-                            child.calculate_fitness();
-                        }
-                        offspring
-                    };
-
-                    // Combine parent population with offspring
-                    island.chromosomes.append(&mut offspring);
-
-                    // Survivor selection: trims in-place to pop_size
-                    survivor::factory(
-                        survivor_method,
-                        &mut island.chromosomes,
-                        pop_size,
-                        limit_config,
-                    )?;
-
-                    // Fire per-island generation hook if an observer is attached
-                    if let Some(ref obs) = observer_clone {
-                        let fitness_values: Vec<f64> =
-                            island.chromosomes.iter().map(|c| c.fitness()).collect();
-                        let stats = GenerationStats::from_fitness_values(
-                            gen,
-                            &fitness_values,
-                            is_maximization,
-                        );
-                        obs.on_island_generation_end(idx, gen, &stats);
-                    }
-
-                    Ok(())
-                })
-        } // end #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
+        let result = self.islands.iter_mut().enumerate().try_for_each(evolve);
+        result
     }
 }

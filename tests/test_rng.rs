@@ -1,7 +1,16 @@
+use genetic_algorithms::chromosomes::Range as RangeChromosome;
+use genetic_algorithms::genotypes::Range as RangeGenotype;
+use genetic_algorithms::operations::mutation::self_adaptive_gaussian::self_adaptive_gaussian_mutation;
 use genetic_algorithms::rng;
+use genetic_algorithms::traits::{LinearChromosome, SelfAdaptive};
 use rand::rngs::SmallRng;
 use rand::Rng;
 use rand::SeedableRng;
+use std::borrow::Cow;
+use std::sync::Mutex;
+
+/// Taken by every test that sets or reads the process-global seed or counter.
+static LOCK: Mutex<()> = Mutex::new(());
 
 /// Verifies that `SmallRng::seed_from_u64` with the same seed always
 /// produces the same first random value. This tests our deterministic
@@ -60,17 +69,16 @@ fn different_seeds_produce_different_values() {
 /// doesn't panic; entropy values are inherently unpredictable.
 #[test]
 fn make_rng_without_seed_does_not_panic() {
+    let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     rng::set_seed(None);
     let mut r = rng::make_rng();
     let _v: u64 = r.random();
 }
 
 /// Full integration test of `set_seed` + `make_rng` determinism.
-/// Requires `--test-threads=1` because it relies on global state not
-/// being modified by concurrent tests.
 #[test]
-#[ignore]
 fn make_rng_with_seed_is_deterministic() {
+    let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     rng::set_seed(Some(12345));
     let mut r1 = rng::make_rng();
     let mut r2 = rng::make_rng();
@@ -89,6 +97,57 @@ fn make_rng_with_seed_is_deterministic() {
 
     // Clean up
     rng::set_seed(None);
+}
+
+/// The self-adaptive sigmas of one chromosome drift apart. Here and not with the other
+/// mutation tests, because the mutation draws from the global seed.
+#[test]
+fn self_adaptive_sigma_spread_evolves() {
+    let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    // All sigmas start equal. After many mutations the independent per-dimension local
+    // noise (tau term) causes dimensions to diverge: some collapse toward sigma_min,
+    // others grow large. The log-normal random walk has a constant median but growing
+    // variance, so spread (max/min ratio >> 1) is virtually guaranteed after 200 steps
+    // with tau = 0.5 (the ES default for n=8 is 1/sqrt(2n) ≈ 0.25, so 0.5 is aggressive).
+    let mut c = RangeChromosome::<f64>::new();
+    c.set_dna(Cow::Owned(
+        (0..8)
+            .map(|i| RangeGenotype::new(i, vec![(-10.0, 10.0)], 0.0))
+            .collect(),
+    ));
+    c.set_strategy_params(vec![0.5; 8]);
+
+    let tau = 0.5;
+    let tau_prime = 0.5;
+    let sigma_min = 1e-5;
+
+    rng::set_seed(Some(1));
+    for _ in 0..200 {
+        let _ = self_adaptive_gaussian_mutation(&mut c, tau, tau_prime, sigma_min, None);
+    }
+
+    rng::set_seed(None);
+
+    let sigmas = c.strategy_params();
+    let final_max = sigmas.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let final_min = sigmas.iter().cloned().fold(f64::INFINITY, f64::min);
+
+    // With 8 independent dimensions and 200 steps of log-normal evolution, the
+    // spread between the highest and lowest sigma is virtually certain to exceed 10x.
+    assert!(
+        final_max > final_min * 10.0,
+        "Sigma spread should have occurred across dimensions. Max={}, Min={}, All={:?}",
+        final_max,
+        final_min,
+        sigmas
+    );
+    // sigma_min must always be enforced
+    assert!(
+        final_min >= sigma_min,
+        "No sigma should drop below sigma_min={}. Got {}",
+        sigma_min,
+        final_min
+    );
 }
 
 /// First 8 `u64` draws of a keyed stream.

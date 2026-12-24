@@ -4,11 +4,11 @@
 
 ## Overview
 
-AOS is the runtime module that selects which operator to apply at each generation based on recent reward history. The GA may be configured with a portfolio of multiple operators (e.g., three crossover strategies and four mutation strategies), and AOS decides which one to use based on their recent performance.
+AOS chooses the operator of each couple from the rewards of the last ones. The GA may be configured with a portfolio of multiple operators (e.g., three crossover strategies and four mutation strategies), and AOS decides which one each couple uses.
 
 Three strategies are available, each with different exploration-exploitation trade-offs:
 
-- **Probability Matching (PM)**: Maintains selection probabilities updated toward observed rewards using a learning rate.
+- **Probability Matching (PM)**: Moves the probability of each operator towards its mean reward.
 - **Adaptive Pursuit (AP)**: Like PM but more aggressive — pursues the current best arm with higher probability.
 - **Multi-Armed Bandit (MAB)**: Uses UCB1 with epsilon-greedy exploration.
 
@@ -20,8 +20,8 @@ This module is pure data arithmetic — no `Instant`, no `rayon`, no `std::sync:
 
 | Variant | Parameters | Description |
 |---------|-----------|-------------|
-| `ProbabilityMatching { alpha, learning_rate }` | alpha=0.8, lr=0.3 (default) | Updates probabilities toward observed rewards. PM is the standard baseline. |
-| `AdaptivePursuit { beta, c }` | beta=0.5, c=1.5 (default) | Aggressively pursues the best arm with higher probability. Faster convergence than PM. |
+| `ProbabilityMatching { alpha, learning_rate }` | alpha=0.8, learning_rate=0.3 (default) | Moves probabilities towards the rewards at the rate `alpha`. `learning_rate` has no effect. |
+| `AdaptivePursuit { beta, c }` | beta=0.5, c=1.5 (default) | Pursues the best arm at the rate `beta`. Faster than PM. `c` has no effect. |
 | `MultiArmedBandit { c, epsilon }` | c=1.0, epsilon=0.1 (default) | UCB1 with epsilon-greedy. Balances exploration via confidence bounds. |
 
 Convenience constructors: `AosStrategy::pm_default()`, `AosStrategy::ap_default()`, `AosStrategy::mab_default()`.
@@ -34,16 +34,13 @@ The runtime state machine for one operator portfolio:
 |--------|-------------|
 | `new(num_arms, strategy, window_size)` | Creates AOS state for `num_arms` operators. |
 | `select_operator(&mut self, rng, generation)` | Selects an operator index from the portfolio. |
-| `record_reward(&mut self, arm, reward)` | Records a fitness-improvement reward for the selected arm. |
-| `reset(&mut self)` | Clears all state for a fresh start. |
+| `record_rewards(&mut self, &[(arm, reward)])` | Records the rewards of the arms that were used. |
+| `update(&mut self)` | Computes the probabilities again. Call it after recording rewards. |
+| `probabilities(&self)`, `selection_counts(&self)` | The current state, to inspect it. |
 
 ### Reward Model
 
-The reward is typically the fitness improvement of the offspring produced by the selected operator, normalized relative to the parent's fitness:
-
-```rust,ignore
-let reward = (parent_fitness - offspring_fitness).abs() / parent_fitness.abs().max(f64::EPSILON);
-```
+The reward is the improvement of the first child over the first parent, divided by the best fitness of the population. It follows the direction of the problem, and it is negative when the child is worse. `aos::compute_normalized_reward` is the formula.
 
 Rewards are stored in per-arm sliding window ring buffers of configurable size (`window_size`).
 
@@ -56,71 +53,68 @@ Rewards are stored in per-arm sliding window ring buffers of configurable size (
 
 ## Usage Example
 
-```rust,ignore
+```rust
+use genetic_algorithms::aos::AosStrategy;
+use genetic_algorithms::chromosomes::{ChromosomeLength, Range};
 use genetic_algorithms::ga::Ga;
-use genetic_algorithms::chromosomes::Range as RangeChromosome;
-use genetic_algorithms::genotypes::Range as RangeGenotype;
+use genetic_algorithms::genotypes::Range as Gene;
 use genetic_algorithms::initializers::range_random_initialization;
-use genetic_algorithms::configuration::ProblemSolving;
-use genetic_algorithms::operations::{Crossover, Mutation, Selection, Survivor};
-use genetic_algorithms::aos::{AosStrategy, AosState};
-use std::sync::{Arc, Mutex};
+use genetic_algorithms::operations::{Crossover, GaussianParams, Mutation};
+use genetic_algorithms::traits::{ConfigurationT, StoppingConfig};
 
-type MyChromosome = RangeChromosome<f64>;
+let alleles = vec![Gene::new(0, vec![(-5.12, 5.12)], 0.0_f64)];
 
-// Configure AOS with three crossover variants
-let aos_strategy = AosStrategy::mab_default();
-let mut aos_state = AosState::new(3, aos_strategy, 30); // 3 arms, window 30
-
-let alleles = vec![RangeGenotype::new(0, vec![(-5.12, 5.12)], 0.0_f64)];
-let alleles_clone = alleles.clone();
-
-let mut ga = Ga::new()
-    .with_genes_per_chromosome(5_usize)
+let mut ga = Ga::<Range<f64>>::new()
+    .with_chromosome_length(ChromosomeLength::Fixed(5))
     .with_population_size(100)
-    .with_initialization_fn(move |genes, _, _| {
-        range_random_initialization(genes, Some(&alleles_clone), Some(false))
-    })
-    .with_fitness_fn(|dna: &[RangeGenotype<f64>]| -> f64 {
-        // Rastrigin function
-        let a = 10.0;
-        let n = dna.len() as f64;
-        a * n + dna.iter()
-            .map(|g| g.value.powi(2) - a * (2.0 * std::f64::consts::PI * g.value).cos())
-            .sum::<f64>()
-    })
-    .with_selection_method(Selection::Tournament)
-    .with_survivor_method(Survivor::Fitness)
-    .with_problem_solving(ProblemSolving::Minimization)
-    .with_max_generations(500)
+    .with_max_generations(200)
+    .with_initialization_fn(move |n, _| range_random_initialization(n, Some(&alleles)))
+    .with_fitness_fn(|dna: &[Gene<f64>]| dna.iter().map(|g| g.value * g.value).sum())
+    // One of these is chosen for each couple.
+    .with_crossover_portfolio(vec![
+        Crossover::Uniform,
+        Crossover::SinglePoint,
+        Crossover::BlendAlpha,
+    ])
+    .with_mutation_portfolio(vec![
+        Mutation::Swap,
+        Mutation::Gaussian(GaussianParams { sigma: Some(0.1) }),
+    ])
+    .with_aos_strategy(AosStrategy::mab_default())
+    .with_reward_window(30)
     .build()
-    .expect("Valid configuration");
+    .unwrap();
 
-ga.run().expect("GA run failed");
-
-// After the run, inspect AOS state
-// (In production, AOS is integrated via GaConfiguration crossover/mutation portfolio)
+println!("best fitness {}", ga.run().unwrap().best_chromosome.fitness);
 ```
 
 ## Configuration
 
-AOS is configured via the `GaConfiguration` builder. The GA engine tracks operator selection internally — `AosState` can also be used standalone for custom operator portfolios.
+| Builder method | Default | Description |
+|----------------|---------|-------------|
+| `with_crossover_portfolio(Vec<Crossover>)` | none | Replaces `with_crossover_method` |
+| `with_mutation_portfolio(Vec<Mutation>)` | none | Replaces `with_mutation_method` |
+| `with_aos_strategy(AosStrategy)` | `pm_default()` | How the operator is chosen |
+| `with_reward_window(usize)` | `50` | Rewards kept for each operator |
 
-### Standalone AOS Example
+You can set one portfolio or both. Only `Ga` uses them.
 
-```rust,ignore
-use genetic_algorithms::aos::{AosStrategy, AosState};
-use rand::Rng;
+### In code of your own
+
+```rust
+use genetic_algorithms::aos::{AosState, AosStrategy};
 
 let mut rng = rand::rng();
 let mut aos = AosState::new(4, AosStrategy::pm_default(), 20);
 
-for gen in 0..100 {
-    let arm = aos.select_operator(&mut rng, gen);
-    // Apply operator `arm` and measure fitness improvement
-    let reward = /* compute reward */ 0.5;
-    aos.record_reward(arm, reward);
+for generation in 0..100 {
+    let arm = aos.select_operator(&mut rng, generation);
+    // Apply operator `arm` here and measure the improvement.
+    let reward = if arm == 2 { 1.0 } else { 0.1 };
+    aos.record_rewards(&[(arm, reward)]);
+    aos.update();
 }
+assert_eq!(aos.total_selections(), 100);
 ```
 
 ## Performance Considerations

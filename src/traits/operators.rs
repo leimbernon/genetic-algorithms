@@ -139,7 +139,7 @@ pub trait MutationOperator {
     /// * `mutation` - The `Mutation` variant to apply, carrying its own inline parameters.
     ///   Each variant extracts its own parameters (e.g. `Gaussian { sigma }` uses
     ///   `sigma.unwrap_or(0.1)`). Context-dependent variants (`Differential`,
-    ///   `NonUniform`, `Insertion`, `Deletion`) are handled by the GA engine before
+    ///   `NonUniform`, `Insertion`, `Deletion`) are handled by the engines before
     ///   this trait is called and return `GaError::MutationError` when invoked directly.
     fn mutate<U>(&self, individual: &mut U, mutation: &Mutation) -> Result<(), GaError>
     where

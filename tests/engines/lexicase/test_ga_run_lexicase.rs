@@ -946,3 +946,33 @@ mod lexicase_adaptive_penalty {
         assert!(seen >= 4, "{seen} generations");
     }
 }
+
+/// A second lexicase run reports its own cause, not the one of the first run.
+#[test]
+fn second_lexicase_run_reports_its_own_termination_cause() {
+    use genetic_algorithms::{
+        configuration::ProblemSolving, ga::TerminationCause, population::Population,
+        stats::GenerationStats,
+    };
+    use std::ops::ControlFlow;
+
+    // Maximising without a target, so only the generation limit can end the second run.
+    let mut ga = build_ga(Selection::Lexicase).with_problem_solving(ProblemSolving::Maximization);
+    ga.run_lexicase_with_callback(
+        Some(
+            |_: &usize,
+             _: &Population<MultiCaseChromosome>,
+             _: &GenerationStats,
+             _: &TerminationCause| ControlFlow::Break(()),
+        ),
+        1,
+    )
+    .unwrap();
+    assert_eq!(ga.termination_cause, TerminationCause::CallbackRequested);
+
+    ga.run_lexicase().unwrap();
+    assert_eq!(
+        ga.termination_cause,
+        TerminationCause::GenerationLimitReached
+    );
+}

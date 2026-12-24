@@ -1,4 +1,4 @@
-use crate::configuration::ProblemSolving;
+use crate::configuration::{Goal, ProblemSolving};
 use crate::island::configuration::{IslandConfiguration, MigrationPolicy};
 use crate::island::topology::neighbors;
 use crate::nsga2::pareto::ParetoIndividual;
@@ -58,6 +58,18 @@ pub fn migrate<U>(
 where
     U: ChromosomeT,
 {
+    migrate_for(islands, config, problem_solving.into())
+}
+
+/// [`migrate`] for callers that know the fitness target.
+pub(crate) fn migrate_for<U>(
+    islands: &mut [Population<U>],
+    config: &IslandConfiguration,
+    goal: Goal,
+) -> Result<(), crate::error::GaError>
+where
+    U: ChromosomeT,
+{
     let num_islands = islands.len();
     if num_islands <= 1 {
         return Ok(());
@@ -98,14 +110,12 @@ where
     for (source_idx, island) in islands.iter().enumerate() {
         let rng = &mut rngs[source_idx % generators];
         let migrants = match config.migration_policy {
-            MigrationPolicy::BestReplaceWorst => {
-                select_best(island, config.migration_count, problem_solving)
-            }
+            MigrationPolicy::BestReplaceWorst => select_best(island, config.migration_count, goal),
             MigrationPolicy::RandomReplaceWorst | MigrationPolicy::RandomReplaceRandom => {
                 select_random(island, config.migration_count, rng)
             }
             MigrationPolicy::TournamentMigrant => {
-                select_tournament(island, config.migration_count, problem_solving, rng)
+                select_tournament(island, config.migration_count, goal, rng)
             }
         };
         all_migrants.push(Arc::new(migrants));
@@ -119,7 +129,7 @@ where
                 MigrationPolicy::BestReplaceWorst
                 | MigrationPolicy::RandomReplaceWorst
                 | MigrationPolicy::TournamentMigrant => {
-                    replace_worst(&mut islands[dest_idx], source_migrants, problem_solving);
+                    replace_worst(&mut islands[dest_idx], source_migrants, goal);
                 }
                 MigrationPolicy::RandomReplaceRandom => {
                     let rng = &mut rngs[source_idx % generators];
@@ -141,11 +151,7 @@ where
 }
 
 /// Selects the best `count` individuals from a population.
-fn select_best<U>(
-    population: &Population<U>,
-    count: usize,
-    problem_solving: ProblemSolving,
-) -> Vec<U>
+fn select_best<U>(population: &Population<U>, count: usize, goal: Goal) -> Vec<U>
 where
     U: ChromosomeT,
 {
@@ -157,14 +163,7 @@ where
     indices.select_nth_unstable_by(k - 1, |&a, &b| {
         let fa = population.chromosomes[a].fitness();
         let fb = population.chromosomes[b].fitness();
-        match problem_solving {
-            ProblemSolving::Minimization | ProblemSolving::FixedFitness => {
-                fa.partial_cmp(&fb).unwrap_or(std::cmp::Ordering::Equal)
-            }
-            ProblemSolving::Maximization => {
-                fb.partial_cmp(&fa).unwrap_or(std::cmp::Ordering::Equal)
-            }
-        }
+        goal.rank(fa, fb)
     });
     indices.truncate(k);
     indices
@@ -191,7 +190,7 @@ where
 fn select_tournament<U>(
     population: &Population<U>,
     count: usize,
-    problem_solving: ProblemSolving,
+    goal: Goal,
     rng: &mut impl Rng,
 ) -> Vec<U>
 where
@@ -204,29 +203,14 @@ where
             let j = rng.random_range(0..n);
             let fi = population.chromosomes[i].fitness();
             let fj = population.chromosomes[j].fitness();
-            let winner = match problem_solving {
-                ProblemSolving::Minimization | ProblemSolving::FixedFitness => {
-                    if fi <= fj {
-                        i
-                    } else {
-                        j
-                    }
-                }
-                ProblemSolving::Maximization => {
-                    if fi >= fj {
-                        i
-                    } else {
-                        j
-                    }
-                }
-            };
+            let winner = if goal.cost(fi) <= goal.cost(fj) { i } else { j };
             population.chromosomes[winner].clone()
         })
         .collect()
 }
 
 /// Replaces the worst `migrants.len()` individuals in the population with the migrants.
-fn replace_worst<U>(population: &mut Population<U>, migrants: &[U], problem_solving: ProblemSolving)
+fn replace_worst<U>(population: &mut Population<U>, migrants: &[U], goal: Goal)
 where
     U: ChromosomeT,
 {
@@ -243,14 +227,7 @@ where
     indices.select_nth_unstable_by(replace_count - 1, |&a, &b| {
         let fa = population.chromosomes[a].fitness();
         let fb = population.chromosomes[b].fitness();
-        match problem_solving {
-            ProblemSolving::Minimization | ProblemSolving::FixedFitness => {
-                fb.partial_cmp(&fa).unwrap_or(std::cmp::Ordering::Equal)
-            }
-            ProblemSolving::Maximization => {
-                fa.partial_cmp(&fb).unwrap_or(std::cmp::Ordering::Equal)
-            }
-        }
+        goal.rank(fb, fa)
     });
 
     for (m_idx, &worst_idx) in indices.iter().take(replace_count).enumerate() {

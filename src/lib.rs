@@ -438,3 +438,85 @@ pub use pso::{PsoConfiguration, PsoEngine, PsoInertia, PsoResult, PsoTopology};
 pub use traits::{
     LinearChromosome, OperatorCompat, RealGene, RealValuedMutation, Strategy, VectorFitness,
 };
+
+/// Compiles and runs the examples of the guides with `cargo test --doc`.
+#[cfg(all(doctest, feature = "logging"))]
+mod guides {
+    #[doc = include_str!("../README.md")]
+    struct Readme;
+    #[doc = include_str!("../docs/TESTING.md")]
+    struct Testing;
+    #[doc = include_str!("../docs/aos.md")]
+    struct Aos;
+    #[doc = include_str!("../docs/api-reference.md")]
+    struct ApiReference;
+    #[cfg(feature = "benchmarks")]
+    #[doc = include_str!("../docs/benchmarks.md")]
+    struct Benchmarks;
+    #[doc = include_str!("../docs/chromosomes.md")]
+    struct Chromosomes;
+    #[doc = include_str!("../docs/cma.md")]
+    struct Cma;
+    #[doc = include_str!("../docs/configuration.md")]
+    struct Configuration;
+    #[doc = include_str!("../docs/constraints.md")]
+    struct Constraints;
+    #[doc = include_str!("../docs/eda.md")]
+    struct Eda;
+    #[doc = include_str!("../docs/engines.md")]
+    struct Engines;
+    #[doc = include_str!("../docs/error.md")]
+    struct Error;
+    #[doc = include_str!("../docs/fitness.md")]
+    struct Fitness;
+    #[doc = include_str!("../docs/genotypes.md")]
+    struct Genotypes;
+    #[doc = include_str!("../docs/getting-started.md")]
+    struct GettingStarted;
+    #[doc = include_str!("../docs/gp.md")]
+    struct Gp;
+    #[doc = include_str!("../docs/hall_of_fame.md")]
+    struct HallOfFame;
+    #[doc = include_str!("../docs/ibea.md")]
+    struct Ibea;
+    #[doc = include_str!("../docs/initializers.md")]
+    struct Initializers;
+    #[doc = include_str!("../docs/memetic.md")]
+    struct Memetic;
+    #[doc = include_str!("../docs/moead.md")]
+    struct Moead;
+    #[doc = include_str!("../docs/multi_objective.md")]
+    struct MultiObjective;
+    #[doc = include_str!("../docs/niching.md")]
+    struct Niching;
+    #[doc = include_str!("../docs/nsga3.md")]
+    struct Nsga3;
+    #[doc = include_str!("../docs/observer.md")]
+    struct Observer;
+    #[doc = include_str!("../docs/operations.md")]
+    struct Operations;
+    #[doc = include_str!("../docs/population.md")]
+    struct Population;
+    #[doc = include_str!("../docs/pso.md")]
+    struct Pso;
+    #[doc = include_str!("../docs/sms_emoa.md")]
+    struct SmsEmoa;
+    #[doc = include_str!("../docs/spea2.md")]
+    struct Spea2;
+    // With `serde`, `Ga` asks for more of the chromosome than the example implements.
+    #[cfg(not(feature = "serde"))]
+    #[doc = include_str!("../docs/traits.md")]
+    struct Traits;
+    #[doc = include_str!("../docs/validators.md")]
+    struct Validators;
+    #[doc = include_str!("../docs/operators/crossover.md")]
+    struct OperatorsCrossover;
+    #[doc = include_str!("../docs/operators/extension.md")]
+    struct OperatorsExtension;
+    #[doc = include_str!("../docs/operators/mutation.md")]
+    struct OperatorsMutation;
+    #[doc = include_str!("../docs/operators/selection.md")]
+    struct OperatorsSelection;
+    #[doc = include_str!("../docs/operators/survivor.md")]
+    struct OperatorsSurvivor;
+}

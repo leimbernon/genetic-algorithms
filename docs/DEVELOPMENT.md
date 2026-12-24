@@ -40,7 +40,7 @@ No additional configuration files or environment variables are required for loca
 | `cargo test --features serde,observer-tracing,observer-metrics` | Run tests with all features |
 | `cargo clippy --all-targets --all-features` | Lint all targets and features |
 | `cargo doc --no-deps` | Generate crate documentation (zero rustdoc warnings required) |
-| `cargo bench` | Run all criterion benchmarks |
+| `cargo bench` | Run all benchmarks |
 | `cargo check --target wasm32-unknown-unknown` | Verify WASM compatibility (no extra flags needed — `.cargo/config.toml` handles `getrandom` backend) |
 | `cargo check --target wasm32-unknown-unknown --features serde` | Verify WASM + serde |
 
@@ -98,7 +98,7 @@ Follow this pattern for any new genetic operator (crossover, mutation, selection
 
 Branches follow a milestone-scoped hierarchy:
 
-```
+```text
 main
  └── milestone/<milestone-name>     ← created from main
       ├── feat/<issue-number>-<description>

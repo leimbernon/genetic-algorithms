@@ -1,1 +1,1 @@
-Finished. Best fitness: 0.000247
+Finished. Best fitness: 0.000501

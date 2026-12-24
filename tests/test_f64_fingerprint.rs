@@ -438,7 +438,7 @@ const EXPECTED: &[(&str, u64)] = &[
     ("engine_cma_es", 0x9bb44c81fca1322a),
     ("engine_pso", 0xd797263cf3241b2c),
     ("engine_eda_real", 0xa6b4dbe7221f013f),
-    ("engine_ga", 0xed450d833681b2d6),
+    ("engine_ga", 0xe2f87a9de1e5d638),
 ];
 
 fn all_cases() -> Vec<(&'static str, u64)> {

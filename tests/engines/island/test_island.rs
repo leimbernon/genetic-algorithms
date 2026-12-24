@@ -601,3 +601,52 @@ fn island_error_run_after_a_successful_run_resets_the_accessors() {
     assert_eq!(ga.generations_evolved(), 0);
     assert_eq!(rec.events().len(), events_after_ok_run, "no hook on Err");
 }
+
+/// The best can jump over the target: every individual scores 5, on the far side of
+/// the target in both directions, and `FixedFitness` still needs the target itself.
+#[test]
+fn island_stops_when_the_best_is_past_the_target() {
+    for (problem_solving, target, cause) in [
+        (
+            ProblemSolving::Maximization,
+            4.5,
+            TerminationCause::FitnessTargetReached,
+        ),
+        (
+            ProblemSolving::Minimization,
+            5.5,
+            TerminationCause::FitnessTargetReached,
+        ),
+        (
+            ProblemSolving::Maximization,
+            5.5,
+            TerminationCause::GenerationLimitReached,
+        ),
+        (
+            ProblemSolving::Minimization,
+            4.5,
+            TerminationCause::GenerationLimitReached,
+        ),
+        (
+            ProblemSolving::FixedFitness,
+            4.5,
+            TerminationCause::GenerationLimitReached,
+        ),
+    ] {
+        let config = island_cfg(5)
+            .with_problem_solving(problem_solving)
+            .with_fitness_target(target);
+        let mut ga =
+            IslandGa::<Binary>::new(IslandConfiguration::new().with_num_islands(2), config)
+                .with_initialization_fn(binary_random_initialization)
+                .with_fitness_fn(|_: &[BinaryGene]| 5.0)
+                .build()
+                .expect("valid configuration");
+        ga.run().expect("run should succeed");
+        assert_eq!(
+            ga.termination_cause(),
+            cause,
+            "{problem_solving:?}, target {target}"
+        );
+    }
+}

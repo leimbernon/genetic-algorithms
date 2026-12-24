@@ -84,7 +84,7 @@ pub enum Selection {
     /// Configure `niche_radius` via the selection configuration.
     Clearing,
     /// Lexicase selection. Requires chromosomes implementing
-    /// [`MultiCaseFitness`](crate::traits::MultiCaseFitness).
+    /// [`VectorFitness`](crate::traits::VectorFitness).
     /// Scalar fitness is synced to the mean of case scores after each selection event.
     Lexicase,
     /// Epsilon-lexicase selection. Like `Selection::Lexicase` but with relaxed
@@ -231,29 +231,6 @@ pub enum Crossover {
     Pcx { num_parents: usize },
 }
 
-/// Mutation strategies.
-///
-/// Determines how offspring chromosomes are randomly altered to maintain
-/// genetic diversity.
-///
-/// # Per-variant parameters
-///
-/// Several variants carry inline `Option<f64>` parameters. When `None`, a sensible
-/// default is applied (see each variant's documentation). This replaces the old
-/// `MutationConfiguration` operator-specific fields (`step`, `sigma`, etc.) which
-/// have been removed in v3.0.0.
-///
-/// # Examples
-///
-/// ```rust,no_run
-/// use genetic_algorithms::ga::Ga;
-/// use genetic_algorithms::chromosomes::Binary;
-/// use genetic_algorithms::operations::{Mutation, GaussianParams};
-/// use genetic_algorithms::traits::{ConfigurationT, MutationConfig};
-///
-/// let _ga = Ga::<Binary>::new()
-///     .with_mutation_method(Mutation::Gaussian(GaussianParams { sigma: Some(0.1) }));
-/// ```
 /// Parameters for [`Mutation::Creep`] — small uniform perturbation mutation.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -335,6 +312,29 @@ pub struct SelfAdaptiveGaussianParams {
     pub sigma_max: Option<f64>,
 }
 
+/// Mutation strategies.
+///
+/// Determines how offspring chromosomes are randomly altered to maintain
+/// genetic diversity.
+///
+/// # Per-variant parameters
+///
+/// Several variants carry inline `Option<f64>` parameters. When `None`, a sensible
+/// default is applied (see each variant's documentation). This replaces the old
+/// `MutationConfiguration` operator-specific fields (`step`, `sigma`, etc.) which
+/// have been removed in v3.0.0.
+///
+/// # Examples
+///
+/// ```rust,no_run
+/// use genetic_algorithms::ga::Ga;
+/// use genetic_algorithms::chromosomes::Binary;
+/// use genetic_algorithms::operations::{Mutation, GaussianParams};
+/// use genetic_algorithms::traits::{ConfigurationT, MutationConfig};
+///
+/// let _ga = Ga::<Binary>::new()
+///     .with_mutation_method(Mutation::Gaussian(GaussianParams { sigma: Some(0.1) }));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Mutation {
@@ -394,8 +394,7 @@ pub enum Mutation {
     /// Computes mutant vector as `x_r1 + F * (x_r2 - x_r3)` from three distinct
     /// random population members (all distinct from the target), clamped to gene
     /// ranges. Default `f` when `None`: `0.5`.
-    /// Requires `population_size >= 4`. Applied automatically by the standard GA
-    /// engine when configured.
+    /// Requires `population_size >= 4`. Every engine that mutates supports it.
     Differential(DifferentialParams),
     /// Cauchy (Lorentzian) perturbation for `Range<T>` chromosomes.
     /// Uses the inverse-CDF method: `noise = scale * tan(π * (u - 0.5))`, where `u ~ Uniform(0, 1)`.
@@ -459,10 +458,12 @@ pub enum Survivor {
     Age,
     /// (mu+lambda) strategy: parents and offspring compete together for survival.
     MuPlusLambda,
-    /// (mu,lambda) strategy: only offspring (age == 0) are eligible for survival.
+    /// (mu,lambda) strategy: the offspring (age == 0) replace the parents. When there are fewer
+    /// offspring than `population_size`, the best parents fill the remaining places.
     MuCommaLambda,
     /// Deterministic Crowding: each offspring (identified by `age() == 0`) is
-    /// paired with its most similar parent (lowest Hamming distance on gene IDs),
+    /// paired with its most similar parent (Euclidean distance for
+    /// numeric genes, number of differing genes otherwise),
     /// and the fitter of the two survives. Unpaired offspring survive unconditionally.
     /// Promotes population diversity by replacing similar individuals.
     DeterministicCrowding,

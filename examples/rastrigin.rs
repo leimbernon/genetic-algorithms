@@ -86,8 +86,9 @@ fn main() {
         .with_selection_method(Selection::Tournament)
         // Crossover: Uniform blend
         .with_crossover_method(Crossover::Uniform)
-        // Mutation: Gaussian perturbation (appropriate for continuous optimization)
-        .with_mutation_method(Mutation::Gaussian(GaussianParams { sigma: None }))
+        // Mutation: Gaussian perturbation. The local optima are about 1.0 apart, so the steps
+        // have to be larger than the default sigma of 0.1 to leave one.
+        .with_mutation_method(Mutation::Gaussian(GaussianParams { sigma: Some(0.5) }))
         // Survivor selection: Fitness-based
         .with_survivor_method(Survivor::Fitness)
         // Problem: minimize fitness toward 0.0

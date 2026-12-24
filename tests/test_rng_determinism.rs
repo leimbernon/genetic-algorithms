@@ -657,13 +657,14 @@ fn survivor_by_name(name: &str) -> Survivor {
 
 /// The OneMax fingerprints of the four sorting survivors, seed 7. The same values
 /// hold with default features and with `--no-default-features`, because every
-/// survivor sort is stable (D-07).
+/// survivor sort is stable (D-07). `Age` and `MuCommaLambda` agree because every couple
+/// crosses, so the offspring fill the population and both keep exactly them.
 #[cfg(target_pointer_width = "64")]
 const CROSS_BUILD_PINS: [(&str, u64); 4] = [
     ("Fitness", 0x268f9b48c7b1c845),
-    ("Age", 0x2abb5cb047c916d5),
+    ("Age", 0x91520a9ef25f3f10),
     ("MuPlusLambda", 0x268f9b48c7b1c845),
-    ("MuCommaLambda", 0x2abb5cb047c916d5),
+    ("MuCommaLambda", 0x91520a9ef25f3f10),
 ];
 
 #[cfg(target_pointer_width = "64")]

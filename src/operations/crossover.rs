@@ -571,7 +571,8 @@ pub fn factory<U: LinearChromosome>(
 /// Calculates the crossover probability for adaptive genetic algorithms (AGA).
 ///
 /// Returns a probability between `probability_min` and `probability_max`
-/// based on how the fitter parent compares to the population average.
+/// based on how the fitter parent compares to the population average. The higher fitness is
+/// the fitter one here; `Ga` passes values in the direction of its `ProblemSolving`.
 ///
 /// # Examples
 ///
@@ -595,12 +596,23 @@ pub fn aga_probability<U: LinearChromosome>(
     probability_max: f64,
     probability_min: f64,
 ) -> f64 {
-    let larger_f = if parent_1.fitness() > parent_2.fitness() {
-        parent_1.fitness()
-    } else {
-        parent_2.fitness()
-    };
+    aga_probability_of(
+        parent_1.fitness().max(parent_2.fitness()),
+        f_max,
+        f_avg,
+        probability_max,
+        probability_min,
+    )
+}
 
+/// [`aga_probability`] for the higher score of the two parents.
+pub(crate) fn aga_probability_of(
+    larger_f: f64,
+    f_max: f64,
+    f_avg: f64,
+    probability_max: f64,
+    probability_min: f64,
+) -> f64 {
     if larger_f >= f_avg {
         if (f_max - f_avg).abs() < f64::EPSILON {
             probability_max

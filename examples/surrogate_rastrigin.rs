@@ -122,7 +122,7 @@ fn main() {
         .with_fitness_fn(fitness_fn)
         .with_selection_method(Selection::Tournament)
         .with_crossover_method(Crossover::Uniform)
-        .with_mutation_method(Mutation::Gaussian(GaussianParams { sigma: None }))
+        .with_mutation_method(Mutation::Gaussian(GaussianParams { sigma: Some(0.5) }))
         .with_survivor_method(Survivor::Fitness)
         .with_problem_solving(ProblemSolving::Minimization)
         .with_max_generations(GENERATIONS)

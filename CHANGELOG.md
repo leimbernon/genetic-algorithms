@@ -41,7 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed — Per-run RNG for Ga (GitHub #300, Phase 93)
 - A seeded `Ga` run, in `run()` and in `run_lexicase()`, now draws from random streams keyed by the seed, the generation, the stage of the generation and the index of the item, instead of a global draw counter. It gives the same result at any rayon thread count and with or without the `parallel` feature. Before, a seeded run was reproducible only on a one-thread pool.
-- Behaviour change: seeded `Ga` numbers change once, in this release. A 3.1 result cannot be reproduced with 3.2. The new numbers are the same on every thread count from then on. The golden `rastrigin` best fitness for `--seed 42` moves from 0.000153 to 0.000247, and the eight seeded local search fingerprints move; they are pinned again in the tests.
+- Behaviour change: seeded `Ga` numbers change once, in this release. A 3.1 result cannot be reproduced with 3.2. The new numbers are the same on every thread count from then on. The golden `rastrigin` best fitness for `--seed 42` moves from 0.000153 to 0.000501 (this includes the parent selection fix below and a larger mutation step in the example), and the eight seeded local search fingerprints move; they are pinned again in the tests.
 - The survivor operators (`Fitness`, `Age`, `MuPlusLambda`, `MuCommaLambda`) sort stably, so ties no longer depend on the build or the thread count. This also changes seeded `IslandGa` and `GpGa` output where the populations are large enough for a sort to reorder ties.
 - Adaptive operator selection chooses the operators in couple order and records the rewards in couple order, so it no longer depends on which worker finishes first.
 - `EdgeRecombination` breaks ties by the smallest gene id, which changes its seeded children.
@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Numbers on wasm32 differ from those on 64-bit hosts.
 - The rastrigin, tsp_local_search and memetic_nqueens examples no longer force a one-thread pool and print the same output at any thread count.
 - See `MIGRATION.md`.
+- `rng::set_seed` accepts every `u64`. A value of 2^63 or more was ignored, and the run was not seeded.
 
 ### Changed — Per-run RNG for IslandGa and NSGA-II (GitHub #300, Phase 94)
 - Seeded `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` runs now draw from per-run random streams. They give the same result at any rayon thread count, with any per-island `number_of_threads`, and with or without the `parallel` feature.
@@ -59,6 +60,69 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Behaviour change: `IslandGa` and `IslandNsga2Ga` apply their seed before they build the initial populations. In 3.1 they built them first, so a seed set only with `rng::set_seed` before `run()` reached those populations. It no longer does; use `with_rng_seed`.
 - The nsga2_zdt1 example now passes `--seed` to the engine and no longer forces a one-thread pool.
 - See `MIGRATION.md`.
+
+### Fixed — Mutations that need engine state
+- `Mutation::NonUniform` now works. It returned an error in every engine although its message said that the engine applied it; `CellularEngine` and `AlpsEngine` hid the error and did not mutate. The engines now pass it the current generation and their `max_generations`.
+- `Mutation::Differential` now works in every engine with mutation, not only in `Ga`. `Nsga2Ga`, `Nsga3Ga` and `MoeaDGa` used to reject it, and the others failed or did nothing.
+- Both operators accept any chromosome whose genes are `Range<T>`, not only the built-in `Range<T>` chromosome, so they can be used with custom multi-objective chromosomes.
+- `IslandGa` accepts `ChromosomeLength::Variable`, so `Mutation::Insertion` and `Mutation::Deletion` work there, and it applies `with_length_penalty` to its survivor selection.
+
+### Fixed — `ProblemSolving::FixedFitness` always prefers the fitness closest to the target
+- Some parts of a run took the highest fitness as the best and others the lowest. The best chromosome, elitism, extension strategies, local search, penalties, parsimony pressure, stagnation, adaptive operator rewards and statistics of `Ga`, and the global best, migration and statistics of `IslandGa`, now all use the distance to the target, as the survivor operators already did. The Scatter Search reference set and the statistics of the DE, CMA-ES, PSO and EDA engines follow the same rule.
+- `HillClimbEngine` and `PermutateEngine` stop when they reach the target of a `FixedFitness` problem. Before, they never did. With `Minimization` and `Maximization` they now also stop on the target itself, not only past it.
+- `LocalSearchContext::with_fitness_target` gives an operator under test the target. Without one, `is_better` still prefers the lower fitness.
+- Behaviour change: runs with `FixedFitness` can return a different best individual, and seeded ones give different numbers. The other `Minimization` and `Maximization` runs are unchanged. `Population::fitness_calculation` and `decide_best_chromosome`, which receive no target, now prefer the lowest fitness for `FixedFitness`, not the highest.
+
+### Fixed — Parent selection follows `ProblemSolving`
+- Every selection operator preferred the higher fitness, so runs with `Minimization` (the default) chose the worst parents and only the survivor step corrected it. `Ga` (including `run_lexicase` and `select_parents_lexicase`), `IslandGa`, `GpGa` and `CellularEngine` now select in the direction of the problem, and by distance to the target for `FixedFitness`. Lexicase applies it to every case.
+- `RouletteWheel` and `StochasticUniversalSampling` weigh an individual by its distance to the worst one when the goal is not `Maximization`, so they also work with zero or negative fitness there.
+- `Survivor::DeterministicCrowding` keeps the better of offspring and parent in the direction of the problem, not always the higher one.
+- The adaptive probabilities (`with_adaptive_ga`) protect the better parents in the direction of the problem, and fitness sharing makes a crowded individual worse in every direction. Before, sharing rewarded crowding when minimising. With `Maximization` this changes the sharing of negative fitness only.
+- Behaviour change: `Minimization` and `FixedFitness` runs give different results, seeded or not. They converge faster, and can converge too early on problems with many local optima if the mutation steps are small. See `MIGRATION.md`.
+- Functions called directly (`selection::factory`, `selection::factory_lexicase`, the operators, `deterministic_crowding`, `aga_probability`, `apply_fitness_sharing`) receive no `ProblemSolving` and still prefer the higher fitness.
+
+### Fixed — Survivors that depend on the age
+- `Ga` stored the birth generation as the age, and `IslandGa` and `GpGa` stored none. `Survivor::MuCommaLambda` and `Survivor::Age` therefore kept the initial population of a `Ga` for the whole run, and `DeterministicCrowding` took it for the offspring. Offspring are now born at age 0 and everyone ages by 1 in every generation.
+- When there are fewer offspring than `population_size`, `Survivor::MuCommaLambda` fills the remaining places with the best parents, so the population does not shrink. The function `mu_comma_lambda` still returns only offspring.
+- `IslandGa` without `with_number_of_couples` made no offspring at all. It now uses half the population, like `Ga` and `GpGa`.
+
+### Fixed — Solutions with the same gene ids were taken for equal
+- Several parts of the crate compared DNA by gene id only. The genes of a `Range` chromosome usually share one id and the id of a `Binary` gene is its position, so different solutions looked identical. They now compare the values of `Range`, `MultiRangeGenotype` and `Binary` genes too. Other gene types are still compared by id.
+- Niching measures the Euclidean distance for numeric genes and counts the differing genes otherwise. Before, it put a whole `Range` or `Binary` population in one niche and separated nothing.
+- `Survivor::DeterministicCrowding` pairs each offspring with the closest parent by the same distance.
+- `Extension::MassDeduplication` no longer deletes individuals with different values.
+- `HallOfFame` no longer rejects a solution because one with the same ids is already archived.
+- `with_seeds` works with `Binary` chromosomes, and with `Range` chromosomes that have a single allele. Before, `run()` could end in an `InitializationError`.
+- Behaviour change: runs that use these features with `Range`, `MultiRangeGenotype` or `Binary` genes give different results, and `sigma_share` is now a distance between values for numeric genes. `hall_of_fame::genotypic_distance` still compares ids only.
+
+### Fixed — Operators of `UniqueChromosome`
+- `UniqueChromosome` accepts `Mutation::PermutationInsert`, `Mutation::Scramble` and `Crossover::Cycle`, and `Ga::build()` rejects `Mutation::Insertion`. 3.0.0 renamed the permutation move to `PermutationInsert`, but the list kept `Insertion`, which changes the length and returned an error when the run started.
+- The `job_scheduling` example uses `PermutationInsert` and runs again.
+
+### Fixed — Hall of Fame
+- The `HallOfFame` of a `Ga` ranks its entries in the direction of `ProblemSolving`. Before, it archived the worst solutions of a `Minimization` run. An archive created with `HallOfFame::new` still prefers the higher fitness.
+- `DistanceMetric::Fitness { min_distance }` now rejects a solution whose fitness is closer than `min_distance` to an archived one, as documented. Before, it did nothing.
+
+### Fixed — `MoeaDGa` and `SmsEmoaGa`
+- `ObjectiveDirection::Maximize` works in both. `MoeaDGa` moved away from the optimum, and `SmsEmoaGa` kept the worst individuals or stopped with an error.
+- `SmsEmoaGa` no longer stops with an error when an offspring is worse than the reference point. That offspring contributes nothing and is removed first.
+- `MoeaDGa` compares an offspring and the solution of a neighbour with the weights of that neighbour, as the algorithm defines. It used the weights of another sub-problem for the offspring. Results of seeded runs change.
+
+### Fixed — IBEA kept none of its offspring
+- `IbeaGa` appended the offspring of each generation and then cut the population back to its first `population_size` individuals, the parents. It returned the non-dominated part of the initial population whatever the number of generations. The offspring now compete with their parents in the environmental selection. Behaviour change: results differ, and `on_environmental_selection` reports the individuals really removed.
+
+### Fixed — Chromosomes that know their own fitness
+
+- `Ga` runs without `with_fitness_fn` evaluate the initial population when the length is fixed. Its fitness stayed at 0.0, which won every minimising run.
+
+### Fixed — Termination and NaN fitness
+- A second run of the same `Ga`, with `run()` or `run_lexicase()`, no longer starts with the termination cause of the previous one.
+- `IslandGa` stops when its best fitness goes past the target without hitting it exactly (`Minimization` and `Maximization`).
+- A NaN objective no longer disturbs the order of the finite ones in the NSGA-II, SPEA2 and MOEA/D sorts and in the hypervolume and spread indicators.
+
+### Changed — Documentation
+- The README and all the pages in `docs/` are checked against the code: wrong names, defaults and examples are corrected.
+- `cargo test --doc` compiles and runs the complete examples of the README and the guides.
 
 ## [3.1.0] - 2026-12-15
 

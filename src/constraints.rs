@@ -23,7 +23,7 @@
 //! non-linear constraints). Pass a [`ConstraintHandling`] instance to the
 //! engine builder via `with_constraint_handling()`.
 
-use crate::configuration::ProblemSolving;
+use crate::configuration::Goal;
 use crate::error::GaError;
 
 /// Strategy for applying penalty to infeasible solutions.
@@ -181,7 +181,8 @@ pub fn apply_dynamic_penalty(
 ///
 /// Used by every engine site that penalises: the initial population, the
 /// offspring and the fitness function handed to local search operators.
-/// Minimization and FixedFitness add the penalty, Maximization subtracts it.
+/// Minimization adds the penalty, Maximization subtracts it and FixedFitness moves
+/// the fitness away from the target.
 /// `fitness` is returned unchanged for `PenaltyStrategy::None` and unless
 /// `total_violation > 0.0` (so also for NaN). `adaptive_coefficient` is the
 /// engine's current Adaptive coefficient; while it is still 0.0 the strategy's
@@ -192,7 +193,7 @@ pub(crate) fn penalize(
     strategy: &PenaltyStrategy,
     generation: usize,
     adaptive_coefficient: f64,
-    problem_solving: ProblemSolving,
+    goal: impl Into<Goal>,
 ) -> f64 {
     if total_violation.is_nan() || total_violation <= 0.0 {
         return fitness;
@@ -215,10 +216,7 @@ pub(crate) fn penalize(
             coefficient * total_violation
         }
     };
-    match problem_solving {
-        ProblemSolving::Maximization => fitness - amount,
-        ProblemSolving::Minimization | ProblemSolving::FixedFitness => fitness + amount,
-    }
+    goal.into().worsen(fitness, amount)
 }
 
 /// Validates a penalty strategy configuration.
@@ -291,6 +289,7 @@ pub fn validate_penalty_strategy(strategy: &PenaltyStrategy) -> Result<(), GaErr
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::configuration::ProblemSolving;
 
     const STATIC: PenaltyStrategy = PenaltyStrategy::Static { coefficient: 3.5 };
     const DYNAMIC: PenaltyStrategy = PenaltyStrategy::Dynamic {

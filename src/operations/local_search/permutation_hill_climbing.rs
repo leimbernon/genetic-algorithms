@@ -319,7 +319,7 @@ impl<U: LinearChromosome> Climb<'_, '_, U> {
         if !candidate.is_finite() {
             return None;
         }
-        let g = gain(self.ctx.problem_solving, self.current, candidate);
+        let g = gain(self.ctx.goal(), self.current, candidate);
         if g > 0.0 {
             Some(g)
         } else {

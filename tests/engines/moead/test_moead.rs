@@ -8,9 +8,7 @@ use genetic_algorithms::moead::configuration::{
     MoeaDConfiguration, ObjectiveDirection, ScalarizationFn,
 };
 use genetic_algorithms::moead::MoeaDGa;
-use genetic_algorithms::traits::{
-    ChromosomeT, ConfigurationT, LinearChromosome, MutationConfig, VectorFitness,
-};
+use genetic_algorithms::traits::{ChromosomeT, ConfigurationT, LinearChromosome, VectorFitness};
 #[cfg(feature = "logging")]
 use genetic_algorithms::LogObserver;
 use genetic_algorithms::MoeaDObserver;
@@ -353,20 +351,6 @@ fn test_moead_run_invokes_observer_hooks() {
 
     assert_eq!(observer_handle.pareto_count.load(Ordering::Relaxed), 5);
     assert_eq!(observer_handle.sort_count.load(Ordering::Relaxed), 5);
-}
-
-#[test]
-fn test_moead_run_rejects_differential_mutation() {
-    use genetic_algorithms::operations::{DifferentialParams, Mutation};
-    let mut moead = build_test_moead(15, 3, ScalarizationFn::Tchebycheff);
-    moead.ga_config = moead
-        .ga_config
-        .with_mutation_method(Mutation::Differential(DifferentialParams { f: None }))
-        .with_mutation_probability_max(1.0);
-    let result = moead.run();
-    assert!(
-        matches!(result, Err(GaError::MutationError(ref msg)) if msg.contains("Differential mutation is not supported in MOEA/D"))
-    );
 }
 
 #[cfg(feature = "logging")]

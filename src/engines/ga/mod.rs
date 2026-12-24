@@ -146,14 +146,14 @@ pub(crate) mod stats;
 pub(crate) mod stopping;
 
 use crate::aos::AosState;
-use crate::configuration::GaConfiguration;
+use crate::configuration::{GaConfiguration, Goal};
 use crate::constraints::{ConstraintHandling, PenaltyStrategy};
 use crate::error::GaError;
 use crate::hall_of_fame::{HallOfFame, HallOfFameConfig};
 use crate::observer::{ExtensionEvent, GaObserver};
 use crate::rng::{EngineTag, RunStreams, Stage};
 use crate::stats::GenerationStats;
-use crate::traits::{FitnessFn, InitializationFn, MutationOperator};
+use crate::traits::{FitnessFn, InitializationFn};
 use crate::validators::validator_factory as ValidatorFactory;
 use crate::{
     configuration::{LimitConfiguration, LocalSearchConfiguration, ProblemSolving},
@@ -1218,7 +1218,7 @@ where
     /// The provided chromosomes are placed at the front of the population
     /// (in order), and the remaining slots are filled via the configured
     /// `initialization_fn`. Random fill deduplicates against seed DNA
-    /// (genotypic uniqueness check via gene.id() comparison).
+    /// (it compares the genes with their values).
     ///
     /// Seed fitness is trusted (per D-07) — seeds skip re-evaluation.
     /// Seeds are also eligible for Hall of Fame admission during initialization.
@@ -1373,6 +1373,9 @@ where
         U: LinearChromosome + Send + Sync + 'static + Clone + MaybeDeserialize,
         F: Fn(&usize, &Population<U>, &GenerationStats, &TerminationCause) -> ControlFlow<()>,
     {
+        // A second run must not report the cause of the previous one.
+        self.termination_cause = TerminationCause::NotTerminated;
+
         //Before starting the run, we will check the conditions
         ValidatorFactory::validate::<U>(Some(&self.configuration), None, Some(&self.alleles))?;
 
@@ -1521,11 +1524,7 @@ where
             self.stats.clear();
         }
 
-        // Determine if this is a maximization problem
-        let is_maximization = matches!(
-            self.configuration.limit_configuration.problem_solving,
-            ProblemSolving::Maximization
-        );
+        let goal = self.configuration.limit_configuration.goal();
 
         // Compound stopping criteria tracking
         #[cfg(not(target_arch = "wasm32"))]
@@ -1568,6 +1567,10 @@ where
 
         for i in start_gen..total_gens {
             age += 1;
+            // The offspring are born at age 0, so everyone here has to be older than that.
+            for c in self.population.chromosomes.iter_mut() {
+                c.set_age(c.age() + 1);
+            }
             // D-07: snapshot cache counters before this generation so we can compute deltas.
             let (prev_cache_hits, prev_cache_misses) = cache::cache_snapshot(&self.fitness_cache)?;
 
@@ -1596,11 +1599,12 @@ where
             };
             let parents = {
                 let _g = self.rng_streams().stage(i, Stage::Selection);
-                selection::factory(
+                selection::factory_for(
                     &self.population.chromosomes,
                     self.configuration.selection_configuration,
                     self.configuration.number_of_threads,
                     num_parents,
+                    goal,
                 )?
             };
             if let Some(t) = t_sel {
@@ -1639,13 +1643,10 @@ where
                     &self.population.chromosomes,
                     &self.configuration,
                     generation::ParentCrossoverParams {
-                        age,
-                        f_max: self.population.f_max,
-                        f_avg: self.population.f_avg,
                         dynamic_mutation_prob: dynamic_prob,
                         generation: i,
                         best_fitness: best_fitness_so_far,
-                        is_maximization,
+                        goal,
                         fitness_fn: crossover_fitness_fn,
                         crossover_portfolio: self.configuration.crossover_portfolio.as_ref(),
                         mutation_portfolio: self.configuration.mutation_portfolio.as_ref(),
@@ -1737,6 +1738,7 @@ where
 
             //3b- Hall of Fame update: evaluate all population chromosomes for archive entry
             if let Some(ref mut hof) = self.hall_of_fame {
+                hof.goal = goal;
                 for c in self.population.chromosomes.iter() {
                     hof.try_insert(c, i as u64);
                 }
@@ -1750,7 +1752,7 @@ where
                 let idx = generation::extract_elite(
                     &self.population.chromosomes,
                     self.configuration.elitism_count,
-                    self.configuration.limit_configuration.problem_solving,
+                    goal,
                 );
                 idx.iter()
                     .map(|&i| self.population.chromosomes[i].clone())
@@ -1795,11 +1797,7 @@ where
 
             // Reinsert elite individuals, replacing the worst survivors if needed
             if !elite.is_empty() {
-                generation::reinsert_elite(
-                    &mut self.population.chromosomes,
-                    elite,
-                    self.configuration.limit_configuration.problem_solving,
-                );
+                generation::reinsert_elite(&mut self.population.chromosomes, elite, goal);
             }
             self.adapt_penalty(age);
             if self.configuration.adaptive_ga {
@@ -1829,26 +1827,13 @@ where
                         .collect();
 
                     // Compute fitness sharing on-the-fly (no O(n^2) matrix allocation)
-                    crate::niching::sharing::apply_fitness_sharing_with_dna(
+                    crate::niching::sharing::share_with_dna(
                         &mut fitness_values,
                         &dna_slices,
-                        |dna_a: &[U::Gene], dna_b: &[U::Gene]| {
-                            let max_len = dna_a.len().max(dna_b.len());
-                            if max_len == 0 {
-                                return 0.0;
-                            }
-                            let mut diff = 0usize;
-                            for idx in 0..max_len {
-                                let id_a = dna_a.get(idx).map(|g| g.id()).unwrap_or(-1);
-                                let id_b = dna_b.get(idx).map(|g| g.id()).unwrap_or(-1);
-                                if id_a != id_b {
-                                    diff += 1;
-                                }
-                            }
-                            diff as f64
-                        },
+                        crate::niching::genotype::dna_distance,
                         niching_config.sigma_share,
                         niching_config.alpha,
+                        |fitness, niche_count| goal.share(fitness, niche_count),
                     );
 
                     // Write adjusted fitness back
@@ -1879,8 +1864,7 @@ where
             });
 
             // Collect per-generation statistics
-            let mut gen_stats =
-                stats::collect_generation_stats(i, &fitness_values, is_maximization);
+            let mut gen_stats = stats::collect_generation_stats(i, &fitness_values, goal);
 
             // Attach local search statistics — only when LS is configured.
             // When LS is disabled, local_search stays None (zero overhead path).
@@ -1919,13 +1903,13 @@ where
                     );
                     {
                         let _g = self.rng_streams().stage(i, Stage::Extension);
-                        extension_ops::factory(
+                        extension_ops::apply_for(
                             ext_config.method,
                             &mut self.population.chromosomes,
                             initial_population_size,
-                            self.configuration.limit_configuration.problem_solving,
+                            goal,
                             ext_config,
-                        )?;
+                        );
                     }
                     self.notify(|obs| {
                         obs.on_extension_triggered(ExtensionEvent {
@@ -2130,11 +2114,7 @@ where
             let improved = if repriced {
                 best_replaced
             } else {
-                match self.configuration.limit_configuration.problem_solving {
-                    ProblemSolving::Maximization => current_best > best_fitness_so_far,
-                    ProblemSolving::Minimization => current_best < best_fitness_so_far,
-                    _ => (current_best - best_fitness_so_far).abs() > f64::EPSILON,
-                }
+                goal.is_better(current_best, best_fitness_so_far)
             };
             if repriced {
                 best_fitness_so_far = current_best;
@@ -2207,9 +2187,11 @@ where
         // If we want to perform a callback and the generation limit was just reached
         if let Some(func) = &callback {
             if self.termination_cause == TerminationCause::GenerationLimitReached {
-                let final_stats = self.stats.last().cloned().unwrap_or_else(|| {
-                    GenerationStats::from_fitness_values(0, &[], is_maximization)
-                });
+                let final_stats = self
+                    .stats
+                    .last()
+                    .cloned()
+                    .unwrap_or_else(|| GenerationStats::for_goal(0, &[], goal));
                 let _ = func(
                     &self.configuration.limit_configuration.max_generations,
                     &self.population,
@@ -2311,10 +2293,11 @@ where
     /// # }
     /// ```
     pub fn select_parents_lexicase(&mut self) -> Result<Vec<Vec<usize>>, GaError> {
-        crate::operations::selection::factory_lexicase(
+        crate::operations::selection::factory_lexicase_for(
             &mut self.population.chromosomes,
             self.configuration.selection_configuration,
             self.configuration.number_of_threads,
+            self.configuration.limit_configuration.goal(),
         )
     }
 
@@ -2351,6 +2334,9 @@ where
         U: LinearChromosome + Send + Sync + 'static + Clone + MaybeDeserialize,
         F: Fn(&usize, &Population<U>, &GenerationStats, &TerminationCause) -> ControlFlow<()>,
     {
+        // A second run must not report the cause of the previous one.
+        self.termination_cause = TerminationCause::NotTerminated;
+
         //Before starting the run, we will check the conditions
         ValidatorFactory::validate::<U>(Some(&self.configuration), None, Some(&self.alleles))?;
 
@@ -2485,11 +2471,7 @@ where
             self.stats.clear();
         }
 
-        // Determine if this is a maximization problem
-        let is_maximization = matches!(
-            self.configuration.limit_configuration.problem_solving,
-            ProblemSolving::Maximization
-        );
+        let goal = self.configuration.limit_configuration.goal();
 
         // Compound stopping criteria tracking
         #[cfg(not(target_arch = "wasm32"))]
@@ -2532,6 +2514,10 @@ where
 
         for i in start_gen..total_gens {
             age += 1;
+            // The offspring are born at age 0, so everyone here has to be older than that.
+            for c in self.population.chromosomes.iter_mut() {
+                c.set_age(c.age() + 1);
+            }
             // D-07: snapshot cache counters before this generation so we can compute deltas.
             let (prev_cache_hits, prev_cache_misses) = cache::cache_snapshot(&self.fitness_cache)?;
 
@@ -2561,10 +2547,11 @@ where
                     &mut self.population.chromosomes,
                     &mut unshared,
                 );
-                let parents = crate::operations::selection::factory_lexicase(
+                let parents = crate::operations::selection::factory_lexicase_for(
                     &mut self.population.chromosomes,
                     self.configuration.selection_configuration,
                     self.configuration.number_of_threads,
+                    goal,
                 )?;
                 // The selection reset these parents to the raw mean of their case scores: price them again.
                 if self.constraint_fns.is_some() {
@@ -2615,13 +2602,10 @@ where
                     &self.population.chromosomes,
                     &self.configuration,
                     generation::ParentCrossoverParams {
-                        age,
-                        f_max: self.population.f_max,
-                        f_avg: self.population.f_avg,
                         dynamic_mutation_prob: dynamic_prob,
                         generation: i,
                         best_fitness: best_fitness_so_far,
-                        is_maximization,
+                        goal,
                         fitness_fn: crossover_fitness_fn,
                         crossover_portfolio: self.configuration.crossover_portfolio.as_ref(),
                         mutation_portfolio: self.configuration.mutation_portfolio.as_ref(),
@@ -2711,6 +2695,7 @@ where
 
             //3b- Hall of Fame update: evaluate all population chromosomes for archive entry
             if let Some(ref mut hof) = self.hall_of_fame {
+                hof.goal = goal;
                 for c in self.population.chromosomes.iter() {
                     hof.try_insert(c, i as u64);
                 }
@@ -2724,7 +2709,7 @@ where
                 let idx = generation::extract_elite(
                     &self.population.chromosomes,
                     self.configuration.elitism_count,
-                    self.configuration.limit_configuration.problem_solving,
+                    goal,
                 );
                 idx.iter()
                     .map(|&i| self.population.chromosomes[i].clone())
@@ -2769,11 +2754,7 @@ where
 
             // Reinsert elite individuals, replacing the worst survivors if needed
             if !elite.is_empty() {
-                generation::reinsert_elite(
-                    &mut self.population.chromosomes,
-                    elite,
-                    self.configuration.limit_configuration.problem_solving,
-                );
+                generation::reinsert_elite(&mut self.population.chromosomes, elite, goal);
             }
             self.adapt_penalty(age);
             if self.configuration.adaptive_ga {
@@ -2803,26 +2784,13 @@ where
                         .collect();
 
                     // Compute fitness sharing on-the-fly (no O(n^2) matrix allocation)
-                    crate::niching::sharing::apply_fitness_sharing_with_dna(
+                    crate::niching::sharing::share_with_dna(
                         &mut fitness_values,
                         &dna_slices,
-                        |dna_a: &[U::Gene], dna_b: &[U::Gene]| {
-                            let max_len = dna_a.len().max(dna_b.len());
-                            if max_len == 0 {
-                                return 0.0;
-                            }
-                            let mut diff = 0usize;
-                            for idx in 0..max_len {
-                                let id_a = dna_a.get(idx).map(|g| g.id()).unwrap_or(-1);
-                                let id_b = dna_b.get(idx).map(|g| g.id()).unwrap_or(-1);
-                                if id_a != id_b {
-                                    diff += 1;
-                                }
-                            }
-                            diff as f64
-                        },
+                        crate::niching::genotype::dna_distance,
                         niching_config.sigma_share,
                         niching_config.alpha,
+                        |fitness, niche_count| goal.share(fitness, niche_count),
                     );
 
                     // Write adjusted fitness back
@@ -2853,8 +2821,7 @@ where
             });
 
             // Collect per-generation statistics
-            let mut gen_stats =
-                stats::collect_generation_stats(i, &fitness_values, is_maximization);
+            let mut gen_stats = stats::collect_generation_stats(i, &fitness_values, goal);
 
             // Attach local search statistics — only when LS is configured.
             // When LS is disabled, local_search stays None (zero overhead path).
@@ -2893,13 +2860,13 @@ where
                     );
                     {
                         let _g = self.rng_streams().stage(i, Stage::Extension);
-                        extension_ops::factory(
+                        extension_ops::apply_for(
                             ext_config.method,
                             &mut self.population.chromosomes,
                             initial_population_size,
-                            self.configuration.limit_configuration.problem_solving,
+                            goal,
                             ext_config,
-                        )?;
+                        );
                     }
                     self.notify(|obs| {
                         obs.on_extension_triggered(ExtensionEvent {
@@ -3104,11 +3071,7 @@ where
             let improved = if repriced {
                 best_replaced
             } else {
-                match self.configuration.limit_configuration.problem_solving {
-                    ProblemSolving::Maximization => current_best > best_fitness_so_far,
-                    ProblemSolving::Minimization => current_best < best_fitness_so_far,
-                    _ => (current_best - best_fitness_so_far).abs() > f64::EPSILON,
-                }
+                goal.is_better(current_best, best_fitness_so_far)
             };
             if repriced {
                 best_fitness_so_far = current_best;
@@ -3181,9 +3144,11 @@ where
         // If we want to perform a callback and the generation limit was just reached
         if let Some(func) = &callback {
             if self.termination_cause == TerminationCause::GenerationLimitReached {
-                let final_stats = self.stats.last().cloned().unwrap_or_else(|| {
-                    GenerationStats::from_fitness_values(0, &[], is_maximization)
-                });
+                let final_stats = self
+                    .stats
+                    .last()
+                    .cloned()
+                    .unwrap_or_else(|| GenerationStats::for_goal(0, &[], goal));
                 let _ = func(
                     &self.configuration.limit_configuration.max_generations,
                     &self.population,

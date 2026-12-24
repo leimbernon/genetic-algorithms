@@ -16,6 +16,8 @@
 //!    thread scheduling, so a seeded run gives the same result on any number of
 //!    threads. Each of these engines still calls [`set_seed`] with its seed when a run
 //!    starts, so code that runs outside a work item keeps the legacy behaviour.
+//!    [`IslandGa::initialize`](crate::island::IslandGa::initialize) called on its own,
+//!    before a run, is the exception: it opens the streams without calling [`set_seed`].
 //! 3. **[`make_rng_stream`].** A stateless stream for one `(seed, generation, index)`
 //!    triple. It reads and writes neither the global seed nor the counter.
 //!
@@ -23,7 +25,10 @@
 //! the engine runs it inside a work item draws from that item's stream. That keeps a
 //! seeded run reproducible even when the closure draws. A closure that starts its own
 //! rayon work and calls [`make_rng`] inside it is not covered: those threads are not
-//! inside the item.
+//! inside the item. The same holds for a repair function or a custom operator that
+//! uses rayon while other work that calls [`make_rng`] shares the pool: the waiting
+//! thread can pick up a foreign job, which then draws from the item's stream. Run
+//! such work in a rayon pool of its own.
 //!
 //! # Reproducibility
 //!

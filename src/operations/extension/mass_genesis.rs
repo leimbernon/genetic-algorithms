@@ -3,7 +3,7 @@
 //! Trims the population to the 2 best chromosomes. The GA loop handles
 //! regrowing the population back to its target size.
 
-use crate::configuration::ProblemSolving;
+use crate::configuration::{Goal, ProblemSolving};
 use crate::traits::ChromosomeT;
 /// Applies mass genesis: keeps only the 2 best chromosomes.
 ///
@@ -19,17 +19,17 @@ use crate::traits::ChromosomeT;
 /// mass_genesis(&mut population, ProblemSolving::Maximization);
 /// ```
 pub fn mass_genesis<U: ChromosomeT>(chromosomes: &mut Vec<U>, problem_solving: ProblemSolving) {
+    mass_genesis_for(chromosomes, problem_solving.into());
+}
+
+/// [`mass_genesis`] for callers that know the fitness target.
+pub(crate) fn mass_genesis_for<U: ChromosomeT>(chromosomes: &mut Vec<U>, goal: Goal) {
     if chromosomes.len() <= 2 {
         return;
     }
 
     // Single-pass O(n): find the indices of the best and second-best chromosomes.
-    let is_better = |a: f64, b: f64| -> bool {
-        match problem_solving {
-            ProblemSolving::Maximization => a > b,
-            ProblemSolving::Minimization | ProblemSolving::FixedFitness => a < b,
-        }
-    };
+    let is_better = |a: f64, b: f64| goal.is_better(a, b);
 
     let mut best_idx = 0;
     let mut second_idx = 1;

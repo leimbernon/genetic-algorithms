@@ -1,7 +1,6 @@
 //! Extracted from src/engines/ga.rs in phase 69-04 — Per-generation loop body (parent_crossover, extract_elite, reinsert_elite).
 
 use super::*;
-use crate::operations::DifferentialParams;
 use rand::rngs::SmallRng;
 
 /// AOS and fitness parameters bundled for `parent_crossover` (D-07).
@@ -11,20 +10,14 @@ use rand::rngs::SmallRng;
 /// do not belong to the core population/configuration inputs — so the
 /// function signature stays below Clippy's `too_many_arguments` limit (7).
 pub(crate) struct ParentCrossoverParams<'a, U: LinearChromosome> {
-    /// Age assigned to each produced offspring.
-    pub(crate) age: usize,
-    /// Population-level maximum fitness (used by AGA crossover probability).
-    pub(crate) f_max: f64,
-    /// Population-level average fitness (used by AGA probability formulas).
-    pub(crate) f_avg: f64,
     /// Dynamic mutation probability override (None → use configured static probability).
     pub(crate) dynamic_mutation_prob: Option<f64>,
     /// Current generation index (used by AOS selection strategy).
     pub(crate) generation: usize,
     /// Current best fitness across the population (used by AOS reward).
     pub(crate) best_fitness: f64,
-    /// Whether the problem is a maximization problem (for AOS reward sign).
-    pub(crate) is_maximization: bool,
+    /// What makes a fitness better (for the AOS reward).
+    pub(crate) goal: Goal,
     /// Per-chromosome fitness function (None in batch mode).
     pub(crate) fitness_fn: Option<Arc<FitnessFn<U::Gene>>>,
     /// Optional AOS crossover portfolio.
@@ -128,13 +121,10 @@ where
     out.clear();
     // Destructure the population-level and AOS params bundle (D-07)
     let ParentCrossoverParams {
-        age,
-        f_max,
-        f_avg,
         dynamic_mutation_prob,
         generation,
         best_fitness,
-        is_maximization,
+        goal,
         fitness_fn,
         crossover_portfolio,
         mutation_portfolio,
@@ -170,6 +160,19 @@ where
         Some(1.0)
     };
 
+    // The adaptive probabilities protect the fitter parents, so they work on scores, where
+    // higher is better whatever the problem.
+    let fitter = |a: &U, b: &U| goal.score(a.fitness()).max(goal.score(b.fitness()));
+    let (f_max, f_avg) = if configuration.adaptive_ga {
+        let scores = || chromosomes.iter().map(|c| goal.score(c.fitness()));
+        (
+            scores().fold(f64::NEG_INFINITY, f64::max),
+            scores().sum::<f64>() / chromosomes.len() as f64,
+        )
+    } else {
+        (0.0, 0.0)
+    };
+
     // Preparation step of one couple (D-08): validates the group, makes the crossover roll
     // and the first mutation roll, applies the crossover gate and, only when the gate passes,
     // selects the AOS operators. Returns `None` when the couple produces nothing.
@@ -188,9 +191,8 @@ where
         let effective_crossover_prob = if let Some(p) = crossover_probability_config {
             p
         } else {
-            crossover::aga_probability(
-                parent_1,
-                parent_2,
+            crossover::aga_probability_of(
+                fitter(parent_1, parent_2),
                 f_max,
                 f_avg,
                 configuration
@@ -209,9 +211,8 @@ where
         let effective_mutation_prob = if let Some(p) = mutation_probability_config {
             p
         } else {
-            mutation::aga_probability(
-                parent_1,
-                parent_2,
+            mutation::aga_probability_of(
+                fitter(parent_1, parent_2),
                 f_avg,
                 configuration
                     .mutation_configuration
@@ -320,52 +321,34 @@ where
             .unwrap_or(configuration.mutation_configuration.method);
 
         if mutation_probability <= effective_mutation_prob {
-            match &mutation_method {
-                Mutation::Differential(DifferentialParams { f }) => {
-                    let f_val = f.unwrap_or(0.5);
-                    crate::operations::mutation::differential::differential_mutation(
-                        &mut child_1,
-                        chromosomes,
-                        key,
-                        f_val,
-                    )?;
-                }
-                Mutation::Insertion | Mutation::Deletion => {
-                    mutation::factory_with_chromosome_length(
-                        mutation_method,
-                        &mut child_1,
-                        Some(configuration.limit_configuration.chromosome_length),
-                    )?;
-                }
-                _ => {
-                    mutation_method.mutate(&mut child_1, &mutation_method)?;
-                }
-            }
+            crate::operations::mutation::context::mutate_in_context(
+                &mutation_method,
+                &mut child_1,
+                &crate::operations::mutation::context::MutationContext {
+                    population_size: chromosomes.len(),
+                    individual_at: &|i| &chromosomes[i],
+                    parent: key,
+                    generation,
+                    max_generations: configuration.limit_configuration.max_generations,
+                    chromosome_length: configuration.limit_configuration.chromosome_length,
+                },
+            )?;
         }
 
         let mutation_probability = rng.random_range(0.0..1.0);
         if mutation_probability <= effective_mutation_prob {
-            match &mutation_method {
-                Mutation::Differential(DifferentialParams { f }) => {
-                    let f_val = f.unwrap_or(0.5);
-                    crate::operations::mutation::differential::differential_mutation(
-                        &mut child_2,
-                        chromosomes,
-                        value,
-                        f_val,
-                    )?;
-                }
-                Mutation::Insertion | Mutation::Deletion => {
-                    mutation::factory_with_chromosome_length(
-                        mutation_method,
-                        &mut child_2,
-                        Some(configuration.limit_configuration.chromosome_length),
-                    )?;
-                }
-                _ => {
-                    mutation_method.mutate(&mut child_2, &mutation_method)?;
-                }
-            }
+            crate::operations::mutation::context::mutate_in_context(
+                &mutation_method,
+                &mut child_2,
+                &crate::operations::mutation::context::MutationContext {
+                    population_size: chromosomes.len(),
+                    individual_at: &|i| &chromosomes[i],
+                    parent: value,
+                    generation,
+                    max_generations: configuration.limit_configuration.max_generations,
+                    chromosome_length: configuration.limit_configuration.chromosome_length,
+                },
+            )?;
         }
 
         // Inject fitness function into children built via U::new() (which start with the
@@ -382,18 +365,17 @@ where
         child_1.calculate_fitness();
         child_2.calculate_fitness();
 
-        child_1.set_age(age);
-        child_2.set_age(age);
+        child_1.set_age(0);
+        child_2.set_age(0);
 
         // AOS rewards (Phase 43): compare parent vs child fitness. They are returned with the
         // couple and recorded in couple order by the caller (D-08).
         let reward_of = || {
-            let (p, c) = if is_maximization {
-                (child_1.fitness(), parent_1.fitness())
-            } else {
-                (parent_1.fitness(), child_1.fitness())
-            };
-            crate::aos::compute_normalized_reward(p, c, best_fitness)
+            crate::aos::compute_normalized_reward(
+                goal.cost(parent_1.fitness()),
+                goal.cost(child_1.fitness()),
+                best_fitness,
+            )
         };
         let crossover_reward = selected_crossover.map(|(op_idx, _)| (op_idx, reward_of()));
         let mutation_reward = selected_mutation_idx.map(|op_idx| (op_idx, reward_of()));
@@ -519,7 +501,7 @@ where
 pub(crate) fn extract_elite<U: LinearChromosome>(
     chromosomes: &[U],
     count: usize,
-    problem_solving: ProblemSolving,
+    goal: Goal,
 ) -> Vec<usize> {
     if count == 0 || chromosomes.is_empty() {
         return Vec::new();
@@ -528,16 +510,8 @@ pub(crate) fn extract_elite<U: LinearChromosome>(
 
     // Build index array and partially sort so the best `k` are at the front.
     let mut indices: Vec<usize> = (0..chromosomes.len()).collect();
-    let cmp_fn = |a: &usize, b: &usize| {
-        let cmp = chromosomes[*a]
-            .fitness()
-            .partial_cmp(&chromosomes[*b].fitness())
-            .unwrap_or(std::cmp::Ordering::Equal);
-        match problem_solving {
-            ProblemSolving::Maximization => cmp.reverse(),
-            _ => cmp,
-        }
-    };
+    let cmp_fn =
+        |a: &usize, b: &usize| goal.rank(chromosomes[*a].fitness(), chromosomes[*b].fitness());
     indices.select_nth_unstable_by(k - 1, cmp_fn);
     // The first `k` elements are the best (unordered among themselves).
     indices.truncate(k);
@@ -549,7 +523,7 @@ pub(crate) fn extract_elite<U: LinearChromosome>(
 pub(crate) fn reinsert_elite<U: LinearChromosome>(
     chromosomes: &mut [U],
     elite: Vec<U>,
-    problem_solving: ProblemSolving,
+    goal: Goal,
 ) {
     let k = elite.len().min(chromosomes.len());
     if k == 0 {
@@ -557,22 +531,40 @@ pub(crate) fn reinsert_elite<U: LinearChromosome>(
     }
 
     // Partition so the k worst chromosomes end up at indices 0..k (O(n) instead of O(n log n)).
-    // The comparator puts the worst individuals first:
-    //   - Maximization: natural order (lower fitness first) = worst first
-    //   - Minimization/FixedFitness: reversed order (higher fitness first) = worst first
-    chromosomes.select_nth_unstable_by(k - 1, |a, b| {
-        let cmp = a
-            .fitness()
-            .partial_cmp(&b.fitness())
-            .unwrap_or(std::cmp::Ordering::Equal);
-        match problem_solving {
-            ProblemSolving::Maximization => cmp,
-            _ => cmp.reverse(),
-        }
-    });
+    // The comparator puts the worst individuals first.
+    chromosomes.select_nth_unstable_by(k - 1, |a, b| goal.rank(b.fitness(), a.fitness()));
 
     // Overwrite the k worst slots with the elite individuals.
     for (i, elite_individual) in elite.into_iter().take(k).enumerate() {
         chromosomes[i] = elite_individual;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::traits::ChromosomeT;
+
+    #[test]
+    fn elitism_in_fixed_fitness_keeps_the_closest_and_replaces_the_farthest() {
+        let goal = Goal {
+            problem_solving: ProblemSolving::FixedFitness,
+            target: Some(10.0),
+        };
+        let mut chromosomes: Vec<crate::chromosomes::Binary> = [0.0, 100.0, 13.0, 8.5]
+            .map(|fitness| {
+                let mut c = crate::chromosomes::Binary::new();
+                c.set_fitness(fitness);
+                c
+            })
+            .into();
+        let elite = extract_elite(&chromosomes, 1, goal);
+        assert_eq!(elite, [3]);
+
+        let elite = vec![chromosomes[3].clone()];
+        reinsert_elite(&mut chromosomes, elite, goal);
+        let mut fitness: Vec<f64> = chromosomes.iter().map(|c| c.fitness()).collect();
+        fitness.sort_by(f64::total_cmp);
+        assert_eq!(fitness, [0.0, 8.5, 8.5, 13.0]);
     }
 }

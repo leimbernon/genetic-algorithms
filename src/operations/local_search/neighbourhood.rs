@@ -17,7 +17,7 @@
 //! - a zero-allocation pseudo-random scan order (`ScanOrder`).
 
 use super::context::LocalSearchContext;
-use crate::configuration::ProblemSolving;
+use crate::configuration::Goal;
 use crate::traits::LinearChromosome;
 use rand::Rng;
 
@@ -178,15 +178,13 @@ pub(crate) fn undo_move<G>(dna: &mut [G], mv: PermutationMove) {
 
 /// Signed improvement of `candidate` over `current`: positive means better.
 ///
-/// `Minimization` and `FixedFitness` give `current - candidate`,
-/// `Maximization` gives `candidate - current`. NaN propagates, so a NaN
+/// `Minimization` gives `current - candidate`, `Maximization` gives
+/// `candidate - current` and `FixedFitness` how much closer to the target it gets. NaN propagates, so a NaN
 /// comparison is never `> 0.0`. This is the only place permutation operators
 /// decide direction.
-pub(crate) fn gain(problem_solving: ProblemSolving, current: f64, candidate: f64) -> f64 {
-    match problem_solving {
-        ProblemSolving::Minimization | ProblemSolving::FixedFitness => current - candidate,
-        ProblemSolving::Maximization => candidate - current,
-    }
+pub(crate) fn gain(goal: impl Into<Goal>, current: f64, candidate: f64) -> f64 {
+    let goal = goal.into();
+    goal.cost(current) - goal.cost(candidate)
 }
 
 /// Greatest common divisor (Euclid).
@@ -439,6 +437,7 @@ pub(crate) fn finish_after_delta<U: LinearChromosome>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::configuration::ProblemSolving;
     use crate::rng::make_rng_stream;
     use std::collections::HashSet;
 

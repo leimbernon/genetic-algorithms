@@ -10,9 +10,12 @@
 
 use crate::chromosomes::Range as RangeChromosome;
 use crate::error::GaError;
+use crate::genotypes::Range as RangeGene;
 use crate::operations::narrowing::narrow_keep_finite;
 use crate::traits::LinearChromosome;
+use rand::rngs::SmallRng;
 use rand::Rng;
+use std::any::{Any, TypeId};
 use std::fmt::Debug;
 
 /// Non-uniform mutation for `Range<T>` chromosomes.
@@ -56,6 +59,53 @@ pub fn non_uniform_mutation<T>(
 where
     T: Sync + Send + Clone + Default + Debug + PartialOrd + Copy + 'static + NonUniformConvertible,
 {
+    mutate_random_gene(individual, generation, max_generations, b, perturb::<T>)
+}
+
+/// [`non_uniform_mutation`] for any chromosome whose genes are `Range<T>` with `T` one of
+/// `f64`, `f32`, `i32` or `i64`.
+pub(crate) fn non_uniform_any<U: LinearChromosome + 'static>(
+    individual: &mut U,
+    generation: usize,
+    max_generations: usize,
+    b: f64,
+) -> Result<(), GaError> {
+    macro_rules! try_type {
+        ($t:ty) => {
+            if TypeId::of::<U::Gene>() == TypeId::of::<RangeGene<$t>>() {
+                return mutate_random_gene(
+                    individual,
+                    generation,
+                    max_generations,
+                    b,
+                    |gene: &mut U::Gene, tau, rng: &mut SmallRng| {
+                        if let Some(gene) = (gene as &mut dyn Any).downcast_mut::<RangeGene<$t>>() {
+                            perturb(gene, tau, rng);
+                        }
+                    },
+                );
+            }
+        };
+    }
+
+    try_type!(f64);
+    try_type!(f32);
+    try_type!(i32);
+    try_type!(i64);
+
+    Err(GaError::MutationError(
+        "Non-uniform mutation requires Range<T> genes (T = f64, f32, i32, or i64)".to_string(),
+    ))
+}
+
+/// Checks the parameters and applies `perturb` to one random gene.
+fn mutate_random_gene<U: LinearChromosome>(
+    individual: &mut U,
+    generation: usize,
+    max_generations: usize,
+    b: f64,
+    perturb: impl Fn(&mut U::Gene, f64, &mut SmallRng),
+) -> Result<(), GaError> {
     if max_generations == 0 {
         return Err(GaError::MutationError(
             "max_generations must be greater than 0".to_string(),
@@ -75,14 +125,31 @@ where
         return Ok(());
     }
 
+    // Time-dependent factor: decays from 1.0 (generation 0) toward 0.0
+    let t_ratio = generation as f64 / max_generations as f64;
+    let tau = (1.0 - t_ratio.min(1.0)).powf(b);
+
     let mut rng = crate::rng::make_rng();
     let idx = rng.random_range(0..len);
-
     let mut gene = individual.dna()[idx].clone();
+    perturb(&mut gene, tau, &mut rng);
+    individual.set_gene(idx, gene);
 
+    crate::log_debug!(
+        target="mutation_events", method="non_uniform";
+        "Non-uniform mutation applied at gene {} (gen={}/{}, b={}, tau={:.4})",
+        idx, generation, max_generations, b, tau
+    );
+    Ok(())
+}
+
+/// Moves `gene` toward one end of one of its ranges. A gene without ranges stays as it is.
+fn perturb<T>(gene: &mut RangeGene<T>, tau: f64, rng: &mut SmallRng)
+where
+    T: Sync + Send + Clone + Default + Debug + PartialOrd + Copy + 'static + NonUniformConvertible,
+{
     if gene.ranges.is_empty() {
-        crate::log_debug!(target="mutation_events", method="non_uniform"; "Gene {} has no ranges, skipping", idx);
-        return Ok(());
+        return;
     }
 
     let range_idx = rng.random_range(0..gene.ranges.len());
@@ -91,10 +158,6 @@ where
     let current_f64 = T::to_f64(gene.value);
     let lo_f64 = T::to_f64(lo);
     let hi_f64 = T::to_f64(hi);
-
-    // Time-dependent factor: decays from 1.0 (generation 0) toward 0.0
-    let t_ratio = generation as f64 / max_generations as f64;
-    let tau = (1.0 - t_ratio.min(1.0)).powf(b);
 
     let r: f64 = rng.random_range(0.0_f64..1.0_f64);
     let coin: bool = rng.random_bool(0.5);
@@ -109,14 +172,6 @@ where
 
     let clamped = new_val_f64.clamp(lo_f64, hi_f64);
     gene.value = narrow_keep_finite(clamped, gene.value, T::from_f64);
-    individual.set_gene(idx, gene);
-
-    crate::log_debug!(
-        target="mutation_events", method="non_uniform";
-        "Non-uniform mutation applied at gene {} (gen={}/{}, b={}, tau={:.4})",
-        idx, generation, max_generations, b, tau
-    );
-    Ok(())
 }
 
 /// Trait for types that can be converted to/from an f64 value (for non-uniform mutation).

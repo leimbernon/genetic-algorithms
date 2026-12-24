@@ -4,26 +4,29 @@
 
 ## Overview
 
-The library provides fifteen engines for different problem structures and evolutionary strategies:
+The library provides these engines:
 
 | Engine | Module | Output type | Use case |
 |--------|--------|-------------|----------|
 | `Ga<U>` | `ga` | Single best chromosome | General-purpose single-objective |
-| `IslandGa<U>` | `island` | Multi-island best | Diversity via parallel sub-populations + migration |
-| `DeEngine` | `de` | Best f64 vector | Continuous parameter optimisation |
+| `IslandGa<U>` | `island` | Best of all islands | Diversity via parallel sub-populations + migration |
+| `DeEngine<U>` | `de` | Best chromosome | Continuous parameter optimisation |
 | `ScatterEngine<U>` | `scatter` | Reference set + best | Reference-set search with linear combination |
 | `CellularEngine<U>` | `cellular` | Best + final grid | Spatial locality — neighbourhood-only competition |
 | `AlpsEngine<U>` | `alps` | Best + layer results | Prevent premature convergence via age layers |
 | `GpGa<N>` | `gp` | `GpResult<N>` (best tree + population) | Genetic Programming — symbolic regression, program synthesis |
-| `CmaEngine<U>` | `cma` | Best f64 vector | Continuous optimisation — self-adaptive covariance matrix |
-| `PsoEngine<U>` | `pso` | Best vector | Swarm-based continuous optimisation — few hyperparameters |
+| `CmaEngine<U>` | `cma` | Best chromosome | Continuous optimisation — self-adaptive covariance matrix |
+| `PsoEngine<U>` | `pso` | Best chromosome | Swarm-based continuous optimisation — few hyperparameters |
 | `EdaEngine<U>` / `EdaRealEngine<U>` | `eda` | Best individual | Probabilistic model-building — binary (Bernoulli) or continuous (Gaussian) |
-| `Nsga2Ga<U>` | `nsga2` | Pareto front | 2-objective optimisation |
+| `Nsga2Ga<U>` | `nsga2` | Pareto front | Multi-objective, best with 2 or 3 objectives |
+| `IslandNsga2Ga<U>` | `island::nsga2` | Pareto front | NSGA-II in parallel sub-populations + migration |
 | `Nsga3Ga<U>` | `nsga3` | Pareto front | 3+ objective (many-objective) optimisation |
 | `MoeaDGa<U>` | `moead` | Pareto front | Decomposition-based multi-objective |
-| `Spea2Ga<U>` | `spea2` | Pareto front + archive | Strength-Pareto multi-objective |
-| `SmsEmoaGa<U>` | `sms_emoa` | Pareto front | Hypervolume-based steady-state MO |
-| `IbeaGa<U>` | `ibea` | Pareto front | Indicator-based selection MO |
+| `Spea2Ga<U>` | `spea2` | Pareto front | Strength-Pareto multi-objective with an archive |
+| `SmsEmoaGa<U>` | `sms_emoa` | Pareto front | Hypervolume-based, steady-state, 2 objectives |
+| `IbeaGa<U>` | `ibea` | Pareto front | Indicator-based multi-objective |
+| `HillClimbEngine<U>` | `hill_climb` | Single best chromosome | Local search baseline |
+| `PermutateEngine<U>` | `permutate` | Single best chromosome | Try every permutation of a small problem |
 
 > **Note:** `SmsEmoaGa` and `IbeaGa` share the same output type (Pareto front) but use
 > fundamentally different selection mechanisms — hypervolume contribution vs. indicator-based
@@ -34,20 +37,24 @@ The library provides fifteen engines for different problem structures and evolut
 ## `Ga<U>` — Standard Genetic Algorithm
 
 The core single-population engine. Implements the classic GA cycle:
-selection → crossover + mutation (rayon parallel) → survivor selection → elitism → statistics.
+selection → crossover + mutation (in parallel) → survivor selection with elitism → statistics.
 
-**Entry point:** `src/engines/ga.rs`
+**Entry point:** `src/engines/ga/`
 
 ```rust
+use genetic_algorithms::chromosomes::ChromosomeLength;
 use genetic_algorithms::ga::Ga;
 use genetic_algorithms::operations::{Crossover, Mutation, Selection, Survivor};
 use genetic_algorithms::configuration::ProblemSolving;
 use genetic_algorithms::initializers::binary_random_initialization;
 use genetic_algorithms::chromosomes::Binary;
+use genetic_algorithms::traits::{
+    ConfigurationT, CrossoverConfig, MutationConfig, SelectionConfig, StoppingConfig,
+};
 
-let mut ga: Ga<Binary> = Ga::new()
+let mut ga = Ga::<Binary>::new()
     .with_population_size(100)
-    .with_genes_per_chromosome(32)
+    .with_chromosome_length(ChromosomeLength::Fixed(32))
     .with_initialization_fn(binary_random_initialization)
     .with_fitness_fn(|dna| dna.iter().filter(|g| g.value).count() as f64)
     .with_selection_method(Selection::Tournament)
@@ -69,9 +76,9 @@ See [getting-started.md](getting-started.md) for full builder options and
 
 ## `IslandGa<U>` — Island Model
 
-Runs multiple independent sub-populations (islands) in parallel using rayon. After every
-`migration_interval` generations, a fraction of the best individuals migrate between islands
-according to the configured topology.
+Runs multiple independent sub-populations (islands) in parallel using rayon. Every
+`migration_interval` generations, some individuals migrate between islands
+according to the configured topology and policy.
 
 **Entry point:** `src/engines/island/`
 
@@ -90,6 +97,10 @@ according to the configured topology.
 Each island evolves with a `GaConfiguration`, the same one as a standard `Ga<U>`. `IslandGa::new`
 takes one `GaConfiguration` for all islands; `IslandGa::with_heterogeneous_configs` takes a list
 with one per island (the last entry repeats for the remaining islands).
+
+An island accepts `ChromosomeLength::Variable` with the `Insertion` and `Deletion` mutations, and
+applies `with_length_penalty`, as `Ga` does. Its default mutation probability is `0.1`; in `Ga` it
+is `1.0`.
 
 ### Run control
 
@@ -129,11 +140,12 @@ Both are reset at the start of every run. An observer that implements `IslandGaO
 use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use genetic_algorithms::chromosomes::Binary;
-use genetic_algorithms::configuration::GaConfiguration;
+use genetic_algorithms::chromosomes::{Binary, ChromosomeLength};
+use genetic_algorithms::configuration::{GaConfiguration, ProblemSolving};
 use genetic_algorithms::initializers::binary_random_initialization;
 use genetic_algorithms::island::configuration::IslandConfiguration;
 use genetic_algorithms::island::IslandGa;
+use genetic_algorithms::traits::ConfigurationT;
 
 // Another thread sets this flag to ask the run to stop.
 let cancel = Arc::new(AtomicBool::new(false));
@@ -141,7 +153,10 @@ let flag = Arc::clone(&cancel);
 
 let mut engine = IslandGa::<Binary>::new(
     IslandConfiguration::new().with_num_islands(4),
-    GaConfiguration::default(),
+    GaConfiguration::default()
+        .with_population_size(50)
+        .with_chromosome_length(ChromosomeLength::Fixed(32))
+        .with_problem_solving(ProblemSolving::Maximization),
 )
 .with_initialization_fn(binary_random_initialization)
 .with_fitness_fn(|dna| dna.iter().filter(|g| g.value).count() as f64);
@@ -216,8 +231,8 @@ let config = GpConfiguration::new()
     .with_max_generations(50);
 
 let mut engine = GpGa::<MathNode>::with_ramped_half_and_half(config, |tree| {
-    // return fitness for this expression tree
-    0.0
+    // How far the program is from x^2 at a few points.
+    [-1.0, 0.0, 2.0].iter().map(|&x| (tree.eval_with_vars(&[x]) - x * x).abs()).sum()
 });
 let result = engine.run().unwrap();
 println!("Best: {} (fitness={:.4})", result.best, result.best_fitness);
@@ -408,41 +423,23 @@ run ended:
 An observer that implements `Nsga2Observer` also gets `on_nsga2_run_terminated(cause,
 generations_evolved)` once at the end of every run that returns `Ok`, after every per-generation hook.
 
-```rust,no_run
-use std::ops::ControlFlow;
-use genetic_algorithms::chromosomes::Range as RangeChromosome;
-use genetic_algorithms::configuration::GaConfiguration;
-use genetic_algorithms::ga::TerminationCause;
-use genetic_algorithms::multi_objective::pareto::ParetoIndividual;
-use genetic_algorithms::nsga2::configuration::Nsga2Configuration;
-use genetic_algorithms::nsga2::Nsga2Ga;
+The engine is the one of [A complete run](multi_objective.md#a-complete-run):
 
-let mut engine = Nsga2Ga::<RangeChromosome<f64>>::new(
-    Nsga2Configuration::new().with_num_objectives(2),
-    GaConfiguration::default(),
-)
-.with_max_duration_secs(30.0); // optional wall-clock limit
-
+```rust,ignore
 // Stop after 10 generations, looking at the front after every generation.
-let outcome = engine
-    .run_with_callback(
-        Some(|generation: &usize, _front: &[ParetoIndividual<RangeChromosome<f64>>]| {
-            if *generation >= 9 {
-                ControlFlow::Break(())
-            } else {
-                ControlFlow::Continue(())
-            }
-        }),
-        1,
-    )
-    .expect("NSGA-II run");
+let outcome = engine.run_with_callback(
+    Some(|generation: &usize, _front: &[ParetoIndividual<Zdt1>]| {
+        if *generation >= 9 {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    }),
+    1,
+)?;
 
 assert_eq!(outcome.termination_cause(), TerminationCause::CallbackRequested);
-println!(
-    "{} generations, {} solutions",
-    outcome.generations_evolved(),
-    outcome.front().individuals.len()
-);
+println!("{} solutions", outcome.front().individuals.len());
 ```
 
 `IslandNsga2Ga` has the same `with_max_duration_secs` and `run_with_callback`, and returns the same
@@ -478,8 +475,8 @@ periodically reseeded with fresh random individuals.
 ### Configuration
 
 ```rust
-use genetic_algorithms::engines::alps::{AlpsConfiguration, AlpsAgeScheme};
-use genetic_algorithms::operations::{Crossover, Mutation};
+use genetic_algorithms::alps::{AlpsConfiguration, AlpsAgeScheme};
+use genetic_algorithms::operations::{Crossover, GaussianParams, Mutation};
 use genetic_algorithms::configuration::ProblemSolving;
 
 let config = AlpsConfiguration::default()
@@ -490,8 +487,7 @@ let config = AlpsConfiguration::default()
     .with_injection_interval(10)
     .with_max_generations(1000)
     .with_crossover(Crossover::Uniform)
-    .with_mutation(Mutation::Gaussian)
-    .with_mutation_sigma(0.1)
+    .with_mutation(Mutation::Gaussian(GaussianParams { sigma: Some(0.1) }))
     .with_problem_solving(ProblemSolving::Minimization);
 ```
 
@@ -499,9 +495,9 @@ let config = AlpsConfiguration::default()
 
 | Variant | Age limit formula | Description |
 |---------|------------------|-------------|
-| `Linear` | `max_age[i] = (i + 1) * age_gap` | Even spacing; good default |
-| `Fibonacci` | `max_age[i] = fib(i + 2) * age_gap` | Rapidly-cycling lower layers; very stable upper |
-| `Polynomial` | `max_age[i] = (i + 1)^2 * age_gap` | Exponentially expanding windows |
+| `Linear` | `max_age[i] = (i + 1) * age_gap` | Even spacing |
+| `Fibonacci` | `max_age[i] = fib(i + 2) * age_gap` | Default. Short-lived lower layers, stable upper ones |
+| `Polynomial` | `max_age[i] = (i + 1)^2 * age_gap` | Windows that grow with the square of the layer |
 
 ### `AlpsConfiguration` fields
 
@@ -514,9 +510,7 @@ let config = AlpsConfiguration::default()
 | `injection_interval` | `usize` | `10` | Generations between layer-0 reseedings (0 = off) |
 | `max_generations` | `usize` | `1000` | Maximum generations before stopping |
 | `crossover` | `Crossover` | `Uniform` | Crossover operator |
-| `mutation` | `Mutation` | `Gaussian` | Mutation operator |
-| `mutation_step` | `Option<f64>` | `None` | Step size for Creep mutation |
-| `mutation_sigma` | `Option<f64>` | `Some(0.1)` | Std deviation for Gaussian mutation |
+| `mutation` | `Mutation` | `Gaussian`, sigma 0.1 | Mutation operator, with its parameters |
 | `problem_solving` | `ProblemSolving` | `Minimization` | Minimise or maximise |
 | `fitness_target` | `Option<f64>` | `None` | Early-stop fitness target |
 
@@ -533,13 +527,12 @@ spatial isolation.
 ### Configuration
 
 ```rust
-use genetic_algorithms::engines::cellular::{CellularConfiguration, Neighborhood, UpdateMode};
+use genetic_algorithms::cellular::{CellularConfiguration, Neighborhood, UpdateMode};
 use genetic_algorithms::operations::{Crossover, Mutation, Selection};
 use genetic_algorithms::configuration::ProblemSolving;
 
 let config = CellularConfiguration::default()
-    .with_rows(10)
-    .with_cols(10)
+    .with_grid(10, 10)
     .with_neighborhood(Neighborhood::Moore)
     .with_update_mode(UpdateMode::Asynchronous)
     .with_selection(Selection::Tournament)
@@ -576,17 +569,15 @@ let config = CellularConfiguration::default()
 | `max_generations` | `usize` | `1000` | Maximum generations before stopping |
 | `selection` | `Selection` | `Tournament` | Selection method to pick mate from neighbourhood |
 | `crossover` | `Crossover` | `Uniform` | Crossover operator |
-| `mutation` | `Mutation` | `Gaussian` | Mutation operator |
-| `mutation_step` | `Option<f64>` | `None` | Step size for Creep mutation |
-| `mutation_sigma` | `Option<f64>` | `Some(0.1)` | Std deviation for Gaussian mutation |
+| `mutation` | `Mutation` | `Gaussian`, sigma 0.1 | Mutation operator, with its parameters |
 | `problem_solving` | `ProblemSolving` | `Minimization` | Minimise or maximise |
 | `fitness_target` | `Option<f64>` | `None` | Early-stop fitness target |
 
 ---
 
-## `DeEngine` — Differential Evolution
+## `DeEngine<U>` — Differential Evolution
 
-A continuous optimisation engine that maintains a population of `f64` vectors. Each
+A continuous optimisation engine that maintains a population of real-valued chromosomes. Each
 candidate is mutated by combining difference vectors from randomly selected individuals,
 then crossed with the original candidate.
 
@@ -598,7 +589,7 @@ Works with any chromosome whose genes implement `RealGene`, namely
 ### Configuration
 
 ```rust
-use genetic_algorithms::engines::de::{
+use genetic_algorithms::de::{
     DeConfiguration, DeAdaptive, DeCrossoverMode, DeMutationStrategy,
 };
 use genetic_algorithms::configuration::ProblemSolving;
@@ -670,7 +661,7 @@ Accepts `RangeChromosome<f64>`, `RangeChromosome<f32>`, `MultiRangeChromosome<f6
 ### Configuration
 
 ```rust
-use genetic_algorithms::engines::scatter::ScatterConfiguration;
+use genetic_algorithms::scatter::ScatterConfiguration;
 use genetic_algorithms::configuration::ProblemSolving;
 
 let config = ScatterConfiguration::default()
@@ -717,26 +708,17 @@ solving the diversity collapse that NSGA-II suffers at higher objective counts.
 ### Configuration
 
 ```rust
-use genetic_algorithms::nsga3::Nsga3Ga;
 use genetic_algorithms::nsga3::configuration::Nsga3Configuration;
-use genetic_algorithms::configuration::GaConfiguration;
 
 let nsga3_config = Nsga3Configuration::new()
     .with_num_objectives(3)
     .with_population_size(91)
     .with_max_generations(300)
-    .with_reference_points_auto(12);  // Das-Dennis lattice, 12 divisions
-
-let ga_config = GaConfiguration::default();
-let mut nsga3 = Nsga3Ga::<MyChromosome>::new(nsga3_config, ga_config)
-    .with_initialization_fn(|n, alleles, repeat| { /* ... */ })
-    .with_objective_fns(vec![
-        Box::new(|dna| { /* objective 1 */ 0.0 }),
-        Box::new(|dna| { /* objective 2 */ 0.0 }),
-        Box::new(|dna| { /* objective 3 */ 0.0 }),
-    ])
-    .build().expect("valid config");
+    .with_reference_points_auto(12); // 91 points
 ```
+
+Pass it to `Nsga3Ga::new` with a `GaConfiguration`. The objectives come from the chromosome:
+see [A complete run](multi_objective.md#a-complete-run).
 
 ### Key Parameters
 
@@ -746,12 +728,12 @@ let mut nsga3 = Nsga3Ga::<MyChromosome>::new(nsga3_config, ga_config)
 | `population_size` | `usize` | `100` | Population size (≥ 2) |
 | `max_generations` | `usize` | `200` | Maximum generations |
 | `objective_directions` | `Vec<ObjectiveDirection>` | All `Minimize` | Per-objective Min/Max |
-| `observer` | `Nsga3Observer<U>` | `None` | Lifecycle observer |
+| `with_observer` | `Arc<dyn Nsga3Observer<U>>` | none | Lifecycle observer |
 
 ### See Also
 
 - [Full NSGA-III guide](nsga3.md) — Complete algorithm reference and configuration tips
-- [NSGA-II](engines.md#nsga2gau--nsga-ii) — For 2-objective problems
+- [NSGA-II](engines.md#nsga2gau--nsga-ii) — For 2 or 3 objectives
 - [Example: nsga3_dtlz2](../examples/nsga3_dtlz2.rs)
 
 ---
@@ -776,31 +758,20 @@ weight vectors; offspring compete only against neighbours.
 ### Configuration
 
 ```rust
-use genetic_algorithms::moead::MoeaDGa;
-use genetic_algorithms::moead::configuration::{
-    MoeaDConfiguration, ScalarizationFn,
-};
-use genetic_algorithms::configuration::GaConfiguration;
+use genetic_algorithms::moead::configuration::{MoeaDConfiguration, ScalarizationFn};
 
 let moead_config = MoeaDConfiguration::new()
     .with_num_objectives(3)
     .with_population_size(91)
     .with_max_generations(300)
-    .with_weight_vectors_auto(12)          // Das-Dennis lattice
+    .with_weight_vectors_auto(12) // 91 vectors
     .with_scalarization(ScalarizationFn::Tchebycheff)
     .with_neighborhood_size(20)
     .with_max_neighbor_replacements(2);
-
-let ga_config = GaConfiguration::default();
-let mut moead = MoeaDGa::<MyChromosome>::new(moead_config, ga_config)
-    .with_initialization_fn(|n, alleles, repeat| { /* ... */ })
-    .with_objective_fns(vec![
-        Box::new(|dna| { /* objective 1 */ 0.0 }),
-        Box::new(|dna| { /* objective 2 */ 0.0 }),
-        Box::new(|dna| { /* objective 3 */ 0.0 }),
-    ])
-    .build().expect("valid config");
 ```
+
+Pass it to `MoeaDGa::new` with a `GaConfiguration`. The objectives come from the chromosome:
+see [A complete run](multi_objective.md#a-complete-run).
 
 ### Key Parameters
 
@@ -812,7 +783,7 @@ let mut moead = MoeaDGa::<MyChromosome>::new(moead_config, ga_config)
 | `scalarization` | `ScalarizationFn` | `Tchebycheff` | Tchebycheff or PBI with penalty θ |
 | `neighborhood_size` | `usize` | `20` | T — number of neighbours per sub-problem |
 | `max_neighbor_replacements` | `usize` | `2` | Max replacements per offspring |
-| `observer` | `MoeaDObserver<U>` | `None` | Lifecycle observer |
+| `with_observer` | `Arc<dyn MoeaDObserver<U>>` | none | Lifecycle observer |
 
 ### See Also
 
@@ -841,25 +812,17 @@ The archive preserves non-dominated solutions even if the population loses them.
 ### Configuration
 
 ```rust
-use genetic_algorithms::spea2::Spea2Ga;
 use genetic_algorithms::spea2::configuration::Spea2Configuration;
-use genetic_algorithms::configuration::GaConfiguration;
 
 let spea2_config = Spea2Configuration::new()
     .with_num_objectives(2)
     .with_population_size(100)
     .with_archive_size(100)
     .with_max_generations(250);
-
-let ga_config = GaConfiguration::default();
-let mut spea2 = Spea2Ga::<MyChromosome>::new(spea2_config, ga_config)
-    .with_initialization_fn(|n, alleles, repeat| { /* ... */ })
-    .with_objective_fns(vec![
-        Box::new(|dna| { /* ZDT1 f1 */ 0.0 }),
-        Box::new(|dna| { /* ZDT1 f2 */ 0.0 }),
-    ])
-    .build().expect("valid config");
 ```
+
+Pass it to `Spea2Ga::new` with a `GaConfiguration`. The objectives come from the chromosome:
+see [A complete run](multi_objective.md#a-complete-run).
 
 ### Key Parameters
 
@@ -870,7 +833,7 @@ let mut spea2 = Spea2Ga::<MyChromosome>::new(spea2_config, ga_config)
 | `archive_size` | `usize` | `100` | External archive size (≤ pop_size) |
 | `max_generations` | `usize` | `250` | Maximum generations |
 | `objective_directions` | `Vec<ObjectiveDirection>` | All `Minimize` | Per-objective Min/Max |
-| `observer` | `Spea2Observer<U>` | `None` | Lifecycle observer |
+| `with_observer` | `Arc<dyn Spea2Observer<U>>` | none | Lifecycle observer |
 
 ### See Also
 
@@ -889,44 +852,36 @@ contribution to the hypervolume of the worst non-dominated front is removed.
 
 ### When to Use
 
-- **Problem type:** Multi-objective (2+ objectives, best at 2–3)
+- **Problem type:** Multi-objective with 2 objectives. With more, the run returns an error
 - **Variable type:** Continuous (real-valued), binary
 - **Key strength:** Hypervolume-based selection naturally balances convergence and diversity
   without requiring additional diversity preservation mechanisms.
-- **Key weakness:** Hypervolume computation is O(N·2^M) for M objectives. Practical for
-  2–3 objectives; becomes prohibitive at 4+.
+- **Key weakness:** One offspring per generation, so a run needs many generations.
 
 ### Configuration
 
 ```rust
-use genetic_algorithms::sms_emoa::SmsEmoaGa;
 use genetic_algorithms::sms_emoa::configuration::SmsEmoaConfiguration;
-use genetic_algorithms::configuration::GaConfiguration;
 
 let sms_config = SmsEmoaConfiguration::new()
     .with_num_objectives(2)
     .with_population_size(100)
-    .with_max_generations(250);
-
-let ga_config = GaConfiguration::default();
-let mut sms_emoa = SmsEmoaGa::<MyChromosome>::new(sms_config, ga_config)
-    .with_initialization_fn(|n, alleles, repeat| { /* ... */ })
-    .with_objective_fns(vec![
-        Box::new(|dna| { /* ZDT1 f1 */ 0.0 }),
-        Box::new(|dna| { /* ZDT1 f2 */ 0.0 }),
-    ])
-    .build().expect("valid config");
+    .with_max_generations(10_000) // one offspring each
+    .with_hypervolume_reference_point(vec![1.1, 11.0]);
 ```
+
+Pass it to `SmsEmoaGa::new` with a `GaConfiguration`. The objectives come from the chromosome:
+see [A complete run](multi_objective.md#a-complete-run).
 
 ### Key Parameters
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `num_objectives` | `usize` | `2` | Number of objectives (≥ 2) |
+| `num_objectives` | `usize` | `2` | Number of objectives; only 2 works |
 | `population_size` | `usize` | `100` | Population size (≥ 2) |
-| `max_generations` | `usize` | `250` | Maximum generations |
+| `max_generations` | `usize` | `250` | Number of offspring; raise it, 250 is low |
 | `hypervolume_reference_point` | `Option<Vec<f64>>` | `None` (auto-computed) | Reference for HV calc |
-| `observer` | `SmsEmoaObserver<U>` | `None` | Lifecycle observer |
+| `with_observer` | `Arc<dyn SmsEmoaObserver<U>>` | none | Lifecycle observer |
 
 ### See Also
 
@@ -949,30 +904,21 @@ preservation mechanism — the indicator implicitly balances convergence and div
 - **Variable type:** Continuous, binary, permutation, or `List<T>`
 - **Key strength:** No reference point needed. Flexible indicator framework avoids
   expensive hypervolume computation.
-- **Key weakness:** O(N²) pairwise indicator computation per generation. Environmental
-  selection iteratively removes one at a time and recalculates (O(K·N²) where K = removals).
+- **Key weakness:** O(N²) pairwise indicator computation per generation.
 
 ### Configuration
 
 ```rust
-use genetic_algorithms::ibea::IbeaGa;
 use genetic_algorithms::ibea::configuration::IbeaConfiguration;
-use genetic_algorithms::configuration::GaConfiguration;
 
 let ibea_config = IbeaConfiguration::new()
     .with_num_objectives(2)
     .with_population_size(100)
     .with_max_generations(250);
-
-let ga_config = GaConfiguration::default();
-let mut ibea = IbeaGa::<MyChromosome>::new(ibea_config, ga_config)
-    .with_initialization_fn(|n, alleles, repeat| { /* ... */ })
-    .with_objective_fns(vec![
-        Box::new(|dna| { /* ZDT1 f1 */ 0.0 }),
-        Box::new(|dna| { /* ZDT1 f2 */ 0.0 }),
-    ])
-    .build().expect("valid config");
 ```
+
+Pass it to `IbeaGa::new` with a `GaConfiguration`. The objectives come from the chromosome:
+see [A complete run](multi_objective.md#a-complete-run).
 
 ### Key Parameters
 
@@ -981,13 +927,27 @@ let mut ibea = IbeaGa::<MyChromosome>::new(ibea_config, ga_config)
 | `num_objectives` | `usize` | `2` | Number of objectives (≥ 2) |
 | `population_size` | `usize` | `100` | Population size (≥ 2) |
 | `max_generations` | `usize` | `250` | Maximum generations |
-| `kappa` | `f64` | `0.05` | Exponential scaling factor |
-| `observer` | `IbeaObserver<U>` | `None` | Lifecycle observer |
+| `with_observer` | `Arc<dyn IbeaObserver<U>>` | none | Lifecycle observer |
 
 ### See Also
 
 - [Full IBEA guide](ibea.md) — Complete algorithm reference and configuration tips
 - [Example: ibea_zdt1](../examples/ibea_zdt1.rs)
+
+---
+
+## `HillClimbEngine<U>` and `PermutateEngine<U>`
+
+Two simple strategies to compare the others with. Both implement the `Strategy` trait: `run()` and
+`best()`.
+
+- `HillClimbEngine` improves one solution at a time. `HillClimbMode::Stochastic` takes the first
+  better neighbour and `SteepestAscent` the best of all the neighbours it evaluates.
+- `PermutateEngine` tries every permutation of the alleles, and refuses a problem that is too large.
+
+They stop early at a `fitness_target`. The examples are in their API pages:
+[hill_climb](https://docs.rs/genetic_algorithms/latest/genetic_algorithms/hill_climb/index.html) and
+[permutate](https://docs.rs/genetic_algorithms/latest/genetic_algorithms/permutate/index.html).
 
 ---
 

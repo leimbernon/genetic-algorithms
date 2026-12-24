@@ -36,8 +36,8 @@ use std::sync::Arc;
 ///
 /// | Category | Allowed |
 /// |----------|---------|
-/// | Crossover | `Pmx`, `Order`, `EdgeRecombination`, `Clone`, `Rejuvenate` |
-/// | Mutation | `Insertion`, `Swap`, `Inversion` |
+/// | Crossover | `Pmx`, `Order`, `Cycle`, `EdgeRecombination`, `Clone`, `Rejuvenate` |
+/// | Mutation | `Swap`, `Inversion`, `Scramble`, `PermutationInsert` |
 ///
 /// # Examples
 ///
@@ -76,6 +76,7 @@ impl<T: Sync + Send + Clone + Default + Debug + 'static> OperatorCompat for Uniq
         Some(&[
             Crossover::Pmx,
             Crossover::Order,
+            Crossover::Cycle,
             Crossover::EdgeRecombination,
             Crossover::Clone,
             Crossover::Rejuvenate,
@@ -83,7 +84,12 @@ impl<T: Sync + Send + Clone + Default + Debug + 'static> OperatorCompat for Uniq
     }
 
     fn valid_mutations() -> Option<&'static [Mutation]> {
-        Some(&[Mutation::Insertion, Mutation::Swap, Mutation::Inversion])
+        Some(&[
+            Mutation::Swap,
+            Mutation::Inversion,
+            Mutation::Scramble,
+            Mutation::PermutationInsert,
+        ])
     }
 
     fn is_permutation_encoding() -> bool {

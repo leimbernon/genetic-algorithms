@@ -34,7 +34,7 @@ cargo build
 
 ### Optional feature flags
 
-Enable only what you need — the default build has zero optional dependencies:
+Enable only what you need — the default build includes `logging` (the `log` crate) and `parallel` (`rayon`):
 
 ```toml
 # PNG/SVG fitness and diversity charts
@@ -66,12 +66,12 @@ Replace `src/main.rs` with:
 
 > **Logging:** The library emits `log!()` events but does not install a logger itself. Call
 > `env_logger::init()` (or any other `log` subscriber) as the very first statement of `main()`
-> if you want to see log output. Add `env_logger = "0.11"` to your `[dev-dependencies]`.
+> if you want to see log output. This example uses `env_logger`: run `cargo add env_logger`.
 
 ```rust
 use std::sync::Arc;
 
-use genetic_algorithms::chromosomes::Binary as BinaryChromosome;
+use genetic_algorithms::chromosomes::{Binary as BinaryChromosome, ChromosomeLength};
 use genetic_algorithms::configuration::ProblemSolving;
 use genetic_algorithms::fitness::count_true;
 use genetic_algorithms::ga::Ga;
@@ -79,7 +79,7 @@ use genetic_algorithms::genotypes::Binary;
 use genetic_algorithms::initializers::binary_random_initialization;
 use genetic_algorithms::operations::{Crossover, Mutation, Selection, Survivor};
 use genetic_algorithms::traits::{
-    ChromosomeT, ConfigurationT, CrossoverConfig, MutationConfig, SelectionConfig, StoppingConfig,
+    ConfigurationT, CrossoverConfig, MutationConfig, SelectionConfig, StoppingConfig,
 };
 use genetic_algorithms::LogObserver;
 
@@ -93,8 +93,8 @@ fn main() {
 
     let fitness_fn = |dna: &[Binary]| count_true(dna);
 
-    let mut ga = Ga::new()
-        .with_genes_per_chromosome(N_BITS)
+    let mut ga = Ga::<BinaryChromosome>::new()
+        .with_chromosome_length(ChromosomeLength::Fixed(N_BITS))
         .with_population_size(POP_SIZE)
         .with_initialization_fn(binary_random_initialization)
         .with_fitness_fn(fitness_fn)
@@ -126,7 +126,7 @@ cargo run
 
 Expected output (generation count will vary):
 
-```
+```text
 Best fitness: 100
 ```
 
@@ -234,6 +234,6 @@ Rayon parallelism and `Instant`-based timing are automatically disabled on WASM 
 
 - **Configuration reference** — see `docs/configuration.md` for all builder methods, defaults, and stopping criteria.
 - **Architecture overview** — see `docs/ARCHITECTURE.md` for the engine model, operator dispatch, and module map.
-- **All engines** — `docs/engines.md` covers `IslandGa`, `Nsga2`, `De`, `Scatter`, `CellularGa`, and `Alps`.
+- **All engines** — `docs/engines.md` says when to use each one.
 - **Operators** — `docs/operators/` covers selection, crossover, mutation, survivor, and extension operators.
 - **API reference** — `docs/api-reference.md` or [docs.rs/genetic_algorithms](https://docs.rs/genetic_algorithms/latest/genetic_algorithms).

@@ -56,7 +56,10 @@ pub fn hypervolume(points: &[Vec<f64>], reference_point: &[f64]) -> Result<f64, 
         dominated_points.push((f1, f2));
     }
 
-    dominated_points.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    dominated_points.sort_by(|a, b| {
+        a.0.partial_cmp(&b.0)
+            .unwrap_or_else(|| a.0.is_nan().cmp(&b.0.is_nan()))
+    });
 
     let mut hv = 0.0;
     let mut best_f2 = reference_point[1];

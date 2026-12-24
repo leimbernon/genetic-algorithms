@@ -70,7 +70,7 @@
 //!
 //! let ga_config = GaConfiguration::default();
 //! // let mut nsga2 = Nsga2Ga::<MyChromosome>::new(nsga2_config, ga_config)
-//! //     .with_initialization_fn(|n, alleles, repeat| { /* ... */ })
+//! //     .with_initialization_fn(|n, alleles| { /* ... */ })
 //! //     .build()?;
 //! //
 //! // let pareto_front = nsga2.run()?;
@@ -123,7 +123,7 @@ use crate::observer::Nsga2Observer;
 use crate::operations::mutation;
 use crate::rng::{EngineTag, RunStreams, Stage};
 use crate::run_control::{CallbackCadence, RunClock};
-use crate::traits::{InitializationFn, LinearChromosome, MutationOperator, VectorFitness};
+use crate::traits::{InitializationFn, LinearChromosome, VectorFitness};
 use rand::Rng;
 #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
 use rayon::prelude::*;
@@ -461,7 +461,7 @@ where
             // Binary tournament selection + crossover + mutation to create offspring
             let offspring = {
                 let _stage = self.rng_streams().stage(gen, Stage::Offspring);
-                self.create_offspring(&population)?
+                self.create_offspring(&population, gen)?
             };
 
             // Combine parent + offspring
@@ -491,11 +491,9 @@ where
 
             // Sort: prefer lower rank, then higher crowding distance
             population.sort_by(|a, b| {
-                a.rank.cmp(&b.rank).then_with(|| {
-                    b.crowding_distance
-                        .partial_cmp(&a.crowding_distance)
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                })
+                a.rank
+                    .cmp(&b.rank)
+                    .then_with(|| b.crowding_distance.total_cmp(&a.crowding_distance))
             });
 
             population.truncate(pop_size);
@@ -632,6 +630,7 @@ where
     fn create_offspring(
         &self,
         population: &[ParetoIndividual<U>],
+        gen: usize,
     ) -> Result<Vec<ParetoIndividual<U>>, GaError> {
         use crate::operations::crossover;
 
@@ -664,22 +663,24 @@ where
             };
 
             // Mutation
-            for child in children.iter_mut() {
+            for (child, parent) in children
+                .iter_mut()
+                .zip([parent_a, parent_b].into_iter().cycle())
+            {
                 let mp: f64 = rng.random();
                 if mp <= mut_prob {
-                    if matches!(
-                        mutation_config.method,
-                        crate::operations::Mutation::Differential(..)
-                    ) {
-                        return Err(GaError::MutationError(
-                            "Differential mutation is not supported in NSGA-II; \
-                             use Cauchy, LevyFlight, Polynomial, or a standard mutation method instead."
-                                .to_string(),
-                        ));
-                    }
-                    mutation_config
-                        .method
-                        .mutate(child, &mutation_config.method)?;
+                    crate::operations::mutation::context::mutate_in_context(
+                        &mutation_config.method,
+                        child,
+                        &crate::operations::mutation::context::MutationContext {
+                            population_size: population.len(),
+                            individual_at: &|i| &population[i].chromosome,
+                            parent,
+                            generation: gen,
+                            max_generations: self.nsga2_config.max_generations,
+                            chromosome_length: self.ga_config.limit_configuration.chromosome_length,
+                        },
+                    )?;
                 }
             }
 

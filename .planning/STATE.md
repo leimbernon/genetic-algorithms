@@ -99,7 +99,9 @@ None yet.
   - Phase 90: lint fixes for the new toolchain can touch many `src/` files — merge before other phases branch
   - Phase 91: `process_constraints_population` is called only with generation 0 today; parents already hold adjusted fitness, so per-generation processing must not double-apply penalties. `apply_feasibility_rules` computes `worst_feasible` direction-blind; Adaptive window picks "best" with a max-fitness fold regardless of `ProblemSolving`
   - Phase 92: no `on_run_end` call site found in `src/engines/island/` or `src/engines/nsga2/` — confirm run-end notification before wiring RUN-07
-  - [Phase 93] Done and UAT-verified 2026-12-24. Open info item: CHANGELOG does not yet mention that legacy `rng::set_seed` values >= 2^63 now seed instead of falling back to entropy — add before the milestone docs audit
+  - [Phase 93] Done and UAT-verified 2026-12-24. Open info item: CHANGELOG had to mention that legacy `rng::set_seed` values >= 2^63 now seed instead of falling back to entropy — checked in the milestone docs audit
+  - [Audit 2026-12-24] Full pre-PR audit of code, docs and tests done; its fixes are in CHANGELOG `[3.2.0]`. Known and not fixed: `MultiUniqueChromosome` works in no engine; `CmaObserver` / `PsoObserver` / `EdaObserver` are never called; roulette selection gives no couples when the total fitness is not positive; `SmsEmoaGa` works with 2 objectives only; `learning_rate` and `c` of `AosStrategy` have no effect; `MultiCaseFitness` and `GroupAware` are used by no engine; clippy with `--no-default-features` has old findings
+  - [Phase 90] Two UAT checks (MSRV job, Clippy + SARIF job) are still open: they run on the milestone PR
   - [Phase 93] Two pre-existing flaky tests under `--all-features` (see 93 deferred-items.md)
 - `.planning/config.json` is absent: `phase_id_convention` defaults to `sequential`; granularity assumed standard (5 phases)
 - `Cargo.toml` already at version 3.2.0 (commit 88ac296); `rust-version` is still 1.81.0 until Phase 90

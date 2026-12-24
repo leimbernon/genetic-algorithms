@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 
 use rand::Rng;
 
-use crate::configuration::ProblemSolving;
+use crate::configuration::{Goal, ProblemSolving};
 use crate::error::GaError;
 use crate::fitness::BatchFitnessEvaluator;
 use crate::ga::TerminationCause;
@@ -582,6 +582,10 @@ where
     {
         let mut rng = make_rng();
         let is_maximization = matches!(self.config.problem_solving, ProblemSolving::Maximization);
+        let goal = Goal {
+            problem_solving: self.config.problem_solving,
+            target: self.config.fitness_target,
+        };
 
         // D-05/D-06: bootstrap cache handle at run() start.
         if let Some(size) = self.config.fitness_cache_size {
@@ -924,8 +928,7 @@ where
 
                 // ── Statistics ────────────────────────────────────────────────
                 let fitness_values: Vec<f64> = pop.iter().map(|c| c.fitness()).collect();
-                let mut stats =
-                    GenerationStats::from_fitness_values(gen, &fitness_values, is_maximization);
+                let mut stats = GenerationStats::for_goal(gen, &fitness_values, goal);
                 // D-07: populate per-generation cache delta stats when a cache is active.
                 if let Some(ref ch) = self.fitness_cache {
                     let c = ch.lock().map_err(|_| {

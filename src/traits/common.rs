@@ -35,6 +35,7 @@ fn build_one_chromosome<U>(
     init_fn: &InitializationFn<U::Gene>,
     fitness_fn: Option<&Arc<FitnessFn<U::Gene>>>,
     age: usize,
+    evaluate: bool,
 ) -> U
 where
     U: LinearChromosome,
@@ -47,6 +48,8 @@ where
     if let Some(ff) = fitness_fn {
         let ff_clone = Arc::clone(ff);
         chromosome.set_fitness_fn(move |genes| ff_clone(genes));
+    }
+    if evaluate {
         chromosome.calculate_fitness();
     }
 
@@ -110,6 +113,7 @@ where
                 init_fn.as_ref(),
                 fitness_fn,
                 age,
+                fitness_fn.is_some(),
             )
         })
         .collect()
@@ -118,7 +122,7 @@ where
 /// Creates a batch of chromosomes in parallel using rayon.
 ///
 /// Same semantics as [`initialize_chromosomes`] but distributes work across
-/// the rayon thread pool.
+/// the rayon thread pool, and computes the fitness also without a `fitness_fn`.
 ///
 /// # Examples
 ///
@@ -159,6 +163,7 @@ where
                 init_fn.as_ref(),
                 fitness_fn,
                 age,
+                true, // a chromosome type may know its own fitness
             )
         })
         .collect();
@@ -173,6 +178,7 @@ where
                 init_fn.as_ref(),
                 fitness_fn,
                 age,
+                true, // a chromosome type may know its own fitness
             )
         })
         .collect();

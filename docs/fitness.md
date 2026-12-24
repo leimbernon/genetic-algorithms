@@ -1,89 +1,79 @@
 # Fitness Evaluation
 
-> Mechanisms for evaluating and customizing fitness functions in genetic algorithms.
+> How individuals are scored: plain functions, batch evaluation, surrogates and caching.
 
 ## Overview
 
-Fitness evaluation is a core component of any genetic algorithm, determining how well each candidate solution (chromosome) performs with respect to the problem being solved. The fitness function assigns a numerical value to each chromosome, guiding the selection and evolution process toward optimal solutions.
-
-This module provides both built-in fitness functions and flexible abstractions for defining custom fitness logic. Whether you're working with binary chromosomes or more complex gene types, you can easily plug in your own fitness criteria or use the provided helpers for common cases.
-
-Fitness evaluation integrates tightly with the overall library architecture, as every population member is scored using a fitness function. These scores influence selection, crossover, and survivor operations, making fitness functions a central customization point for adapting the genetic algorithm to your specific problem domain.
-
-## Key Concepts
-
-| Item                      | Type/Signature                           | Description                                                 |
-|---------------------------|------------------------------------------|-------------------------------------------------------------|
-| `count_true`              | `fn(&[Binary]) -> f64`                   | Counts the number of `true` bits in a binary chromosome.    |
-| `FitnessFnWrapper<G>`     | `struct`                                 | Wraps a fitness function for any gene type.                 |
-| `FitnessFnWrapper::new`   | `fn<F>(func: F) -> Self`                 | Constructs a wrapper from a user-provided function.         |
-| `FitnessFnWrapper::call`  | `fn(&self, dna: &[G]) -> f64`            | Invokes the wrapped fitness function on a chromosome.       |
-
-### Fitness Function Abstraction
-
-| Field / Method   | Type / Signature                       | Description                                  |
-|------------------|----------------------------------------|----------------------------------------------|
-| `func`           | `Fn(&[G]) -> f64 + Send + Sync + 'static` | The user-defined fitness function.           |
-| `new`            | Constructor                            | Creates a new wrapper from a function.       |
-| `call`           | Method                                 | Evaluates fitness for a given chromosome.    |
-
-## Usage
-
-### Basic Example
+A fitness function takes the DNA of one chromosome and returns an `f64`. `ProblemSolving` says
+whether lower or higher is better. Most runs need nothing else:
 
 ```rust
-use ga_lib::fitness::{count_true, FitnessFnWrapper};
-use ga_lib::chromosomes::Binary;
+use genetic_algorithms::chromosomes::Binary;
+use genetic_algorithms::fitness::count_true;
+use genetic_algorithms::ga::Ga;
 
-// Using the built-in count_true fitness function for a binary chromosome
-let chromosome: Vec<Binary> = vec![true, false, true, true, false];
-let fitness = count_true(&chromosome);
-println!("Fitness: {}", fitness); // Output: Fitness: 3
+// `count_true` counts the genes that are `true` (the OneMax problem).
+let ga: Ga<Binary> = Ga::default().with_fitness_fn(count_true);
 ```
 
-### Advanced Example
+A fitness must be a comparable number. `Ga` stops with a `GaError` when it has to select among NaN
+values, so map failed evaluations to a very bad finite value instead.
+
+## Options
+
+| Item | Use it when |
+|------|-------------|
+| `Ga::with_fitness_fn(f)` | the fitness of an individual depends only on its own DNA |
+| `Ga::with_batch_evaluator(Arc<dyn BatchFitnessEvaluator<U>>)` | it is cheaper to evaluate the whole population at once (GPU, remote service). Cannot be combined with `with_fitness_fn` |
+| `Ga::with_surrogate(model, fraction)` | the real fitness is expensive: a `SurrogateModel` ranks the offspring and only the best `fraction` is evaluated |
+| `Ga::with_fitness_cache_size(n)` | the same DNA comes back often: an LRU cache of `n` entries avoids the repeated calls |
+| `Ga::with_constraint_fns(fns)` | solutions can be infeasible, see [constraints.md](constraints.md) |
+
+CMA-ES also takes a batch evaluator, and DE, CMA-ES, PSO and EDA have a cache size in their
+configuration.
+
+## Batch evaluation
 
 ```rust
-use ga_lib::fitness::FitnessFnWrapper;
+use std::sync::Arc;
+use genetic_algorithms::chromosomes::Binary;
+use genetic_algorithms::fitness::{count_true, BatchFitnessEvaluator};
+use genetic_algorithms::ga::Ga;
+use genetic_algorithms::traits::LinearChromosome;
 
-// Define a custom fitness function for floating-point genes
-fn sum_squares(dna: &[f64]) -> f64 {
-    dna.iter().map(|x| x * x).sum()
+struct OneMaxBatch;
+
+impl BatchFitnessEvaluator<Binary> for OneMaxBatch {
+    /// One value per chromosome, in the same order.
+    fn evaluate_batch(&self, chromosomes: &[Binary]) -> Vec<f64> {
+        chromosomes.iter().map(|c| count_true(c.dna())).collect()
+    }
 }
 
-// Wrap the custom function for use in the genetic algorithm
-let fitness_fn = FitnessFnWrapper::new(sum_squares);
-
-let chromosome = vec![1.0, -2.0, 3.0];
-let fitness = fitness_fn.call(&chromosome);
-println!("Fitness: {}", fitness); // Output: Fitness: 14.0
+let ga: Ga<Binary> = Ga::default().with_batch_evaluator(Arc::new(OneMaxBatch));
 ```
 
-## API Reference
+## `FitnessFnWrapper`
 
-### `count_true`
+The built-in chromosomes store their fitness function in a `FitnessFnWrapper<G>`, a clonable and
+thread-safe wrapper. Use it if you write a chromosome type of your own:
 
-Counts the number of `true` values in a binary chromosome.
+```rust
+use genetic_algorithms::fitness::FitnessFnWrapper;
+use genetic_algorithms::genotypes::Range as RangeGene;
 
-| Name        | Signature                      | Description                                   |
-|-------------|-------------------------------|-----------------------------------------------|
-| `count_true`| `fn(dna: &[Binary]) -> f64`   | Returns the count of `true` bits as fitness.  |
+fn sum_squares(dna: &[RangeGene<f64>]) -> f64 {
+    dna.iter().map(|gene| gene.value() * gene.value()).sum()
+}
 
-### `FitnessFnWrapper<G>`
-
-A thread-safe wrapper for user-defined fitness functions for any gene type.
-
-**Traits Implemented:** `Clone`, `Default`, `Debug`, `PartialEq`
-
-| Name        | Signature                                                                 | Description                                         |
-|-------------|--------------------------------------------------------------------------|-----------------------------------------------------|
-| `new`       | `fn<F>(func: F) -> Self`<br>where F: Fn(&[G]) -> f64 + Send + Sync + 'static | Constructs a wrapper from a user-provided function. |
-| `call`      | `fn(&self, dna: &[G]) -> f64`                                            | Evaluates the fitness function on the chromosome.   |
+let fitness_fn = FitnessFnWrapper::new(sum_squares);
+let dna = [1.0, -2.0, 3.0].map(|v| RangeGene::new(0, vec![(-5.0, 5.0)], v));
+assert_eq!(fitness_fn.call(&dna), 14.0);
+```
 
 ## Related
 
-- [chromosomes.md](chromosomes.md) — Chromosome types and representations
-- [traits.md](traits.md) — Core traits for genetic algorithms
-- [src/fitness.rs](../src/fitness.rs) — Fitness module source code
-- [src/fitness/count_true.rs](../src/fitness/count_true.rs) — Built-in binary fitness function
-- [src/fitness/fitness_fn_wrapper.rs](../src/fitness/fitness_fn_wrapper.rs) — Fitness function wrapper implementation
+- [traits.md](traits.md) — `ChromosomeT` and `VectorFitness`
+- [constraints.md](constraints.md) — Penalties, repair and feasibility rules
+- [Source: src/fitness.rs](../src/fitness.rs)
+- [Example: surrogate_rastrigin](../examples/surrogate_rastrigin.rs)
