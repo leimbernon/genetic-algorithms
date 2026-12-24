@@ -407,8 +407,9 @@ where
 
     // With AOS, every couple's operators are chosen here, sequentially in couple order, under
     // a fork of their own taken before the crossover fork (D-08). The state locks are held for
-    // the whole pre-pass and released before the parallel loop. Every choice reads the AOS state
-    // as of the start of the generation, because rewards are only recorded after the loop.
+    // the whole pre-pass and released before the parallel loop. Rewards are only recorded after
+    // the loop, so the strategy sees the rewards as of the start of the generation; its pull
+    // counters advance in couple order.
     let aos_active = aos_crossover_state.is_some() || aos_mutation_state.is_some();
     let mut prepared: Vec<Prepared> = Vec::with_capacity(parents.len());
     if aos_active {
