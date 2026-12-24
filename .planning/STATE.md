@@ -5,16 +5,16 @@ milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 96
 current_phase_name: Clippy Gate Without Default Features
 status: executing
-stopped_at: Phase 95 complete, ready to plan Phase 96
-last_updated: "2026-12-24T18:13:59.664Z"
+stopped_at: Completed 96-01-PLAN.md
+last_updated: "2026-12-24T18:18:49.757Z"
 last_activity: 2026-12-24
-last_activity_desc: Phase 95 complete, transitioned to Phase 96
-state_head: 7bd8e5aa5bcbff9cede68198c5af992d037f54e9
+last_activity_desc: Phase 96 execution started
+state_head: 7021ff553f437d4148b4933a2230242a381ad470
 progress:
   total_phases: 15
   completed_phases: 6
   total_plans: 23
-  completed_plans: 21
+  completed_plans: 22
   percent: 40
 ---
 
@@ -29,10 +29,10 @@ See: .planning/PROJECT.md (updated 2026-12-24)
 
 ## Current Position
 
-Phase: 96 (Clippy Gate Without Default Features) — READY TO EXECUTE
-Plan: Not started
+Phase: 96 (Clippy Gate Without Default Features) — EXECUTING
+Plan: 2 of 2
 Status: Ready to execute
-Last activity: 2026-12-24 — Phase 95 complete, transitioned to Phase 96
+Last activity: 2026-12-24 — Phase 96 execution started
 
 Progress: [████░░░░░░] 40%
 
@@ -117,8 +117,8 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-24T17:28:47.357Z
-Stopped at: Phase 95 complete, ready to plan Phase 96
+Last session: 2026-12-24T18:18:49.583Z
+Stopped at: Completed 96-01-PLAN.md
 Resume file: None
 
 Next: `/gsd-plan-phase 96`
@@ -148,6 +148,7 @@ Next: `/gsd-plan-phase 96`
 | Phase 94 P04 | 16min | 3 tasks | 9 files |
 | Phase 95 P01 | 12 min | 3 tasks | 12 files |
 | Phase 95 P02 | 20 min | 3 tasks | 12 files |
+| Phase 96 P01 | 6 min | 2 tasks | 5 files |
 
 ## Decisions
 
@@ -182,3 +183,5 @@ Next: `/gsd-plan-phase 96`
 - [Phase 95]: 95-01: LinearChromosome::check_operators (default Ok) is the engine hook; UniqueChromosome and MultiUniqueChromosome override it via operator_compat_check, no OperatorCompat bound on the engines (D-03)
 - [Phase 95]: 95-01: IslandGa checks every ga_configs entry after the migration_count loop and appends the config index; the NSGA-II engines return the check last in validate() (D-05, D-06, D-07)
 - [Phase 95]: 95-02: MIGRATION section titled after the three engines, since a section titled 'UniqueChromosome accepts other operators' already exists
+- [Phase 96]: log_disabled! macro (three arms, if false) replaces the four disabled log macros; arguments are used, never evaluated
+- [Phase 96]: test_suite_s is report-only in build-perf-gate; other metrics and 2% tolerance unchanged
