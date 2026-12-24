@@ -2,7 +2,7 @@
 
 **Defined:** 2026-12-20
 **Core Value:** Users can solve complex optimization problems with composable, performant genetic algorithms — without fighting the library
-**GitHub milestone:** https://github.com/leimbernon/genetic-algorithms/milestone/14 (#297, #299, #300)
+**GitHub milestone:** https://github.com/leimbernon/genetic-algorithms/milestone/14 (#297, #299, #300, #303-#307)
 
 Minor release — additive APIs only. `run()` signatures unchanged. Every item compiles for `wasm32-unknown-unknown` (time checks gated).
 
@@ -39,6 +39,36 @@ Minor release — additive APIs only. `run()` signatures unchanged. Every item c
 - [x] **MSRV-01**: `rust-version = "1.95"` in `Cargo.toml`; the crate builds and tests on 1.95 across feature combinations and wasm32
 - [x] **MSRV-02**: A CI workflow runs `cargo check` and `cargo test` on toolchain 1.95
 - [x] **MSRV-03**: New compiler/clippy warnings on stable fixed; the MSRV change is stated clearly in CHANGELOG and README
+
+### CI gates (#303, #304)
+
+- [ ] **GATE-01**: The cause of the `test_suite_s` and `dep_count` differences reported by `build-perf-gate` is confirmed and recorded
+- [ ] **GATE-02**: `build-perf-gate` is green, by fixing the regression or by a baseline captured on the CI runner with the reason recorded
+- [ ] **GATE-03**: `cargo clippy --all-targets --no-default-features -- -D warnings` passes and CI runs it
+
+### Per-run RNG review findings (#305)
+
+Each one is fixed, or documented with the reason for not fixing it.
+
+- [ ] **REV-01**: Jobs that a rayon worker runs while user code waits do not draw from the waiting item's stream (WR-01)
+- [ ] **REV-02**: Migration draws are pinned by a test, and the zdt1 golden checks more than the front size (WR-02)
+- [ ] **REV-03**: Island loop bodies are shared across the `parallel` cfg gates (WR-03)
+- [ ] **REV-04**: The seed-holder thread in `tests/test_rng_isolation.rs` stops when an assertion fails (IN-01)
+- [ ] **REV-05**: The `rng` module docs name `IslandGa::initialize()` as an exception to the 3.1 behaviour (IN-02)
+
+### Run loop consolidation (#307)
+
+- [ ] **LOOP-01**: The standard and lexicase run loops share one parameterized inner loop, with no public API change and unchanged seeded results
+
+### Pre-release audit defects (#306)
+
+Each one is reproduced first with a failing test and fixed without breaking the public API.
+
+- [ ] **DEF-01**: `MultiUniqueChromosome` works in an engine, and `MultiCaseFitness` and `GroupAware` are used by one
+- [ ] **DEF-02**: `CmaObserver`, `PsoObserver` and `EdaObserver` are called by their engines
+- [ ] **DEF-03**: Roulette selection gives couples when the total fitness is not positive
+- [ ] **DEF-04**: `SmsEmoaGa` works with more than 2 objectives
+- [ ] **DEF-05**: `learning_rate` and `c` of `AosStrategy` take effect
 
 ## Future Requirements
 
@@ -78,14 +108,28 @@ Minor release — additive APIs only. `run()` signatures unchanged. Every item c
 | RNG-06 | Phase 93 | Complete |
 | RNG-03 | Phase 94 | Complete |
 | RNG-04 | Phase 94 | Complete |
+| GATE-01 | Phase 95 | Pending |
+| GATE-02 | Phase 95 | Pending |
+| GATE-03 | Phase 95 | Pending |
+| REV-01 | Phase 96 | Pending |
+| REV-02 | Phase 96 | Pending |
+| REV-03 | Phase 96 | Pending |
+| REV-04 | Phase 96 | Pending |
+| REV-05 | Phase 96 | Pending |
+| LOOP-01 | Phase 97 | Pending |
+| DEF-01 | Phase 98 | Pending |
+| DEF-02 | Phase 98 | Pending |
+| DEF-03 | Phase 98 | Pending |
+| DEF-04 | Phase 98 | Pending |
+| DEF-05 | Phase 98 | Pending |
 
 **Coverage:**
-- v1 requirements: 20 total (RUN 7, RNG 6, CON 4, MSRV 3)
-- Mapped to phases: 20
+- v1 requirements: 34 total (RUN 7, RNG 6, REV 5, DEF 5, CON 4, MSRV 3, GATE 3, LOOP 1)
+- Mapped to phases: 34
 - Unmapped: 0 ✓
 
 Phase 93 owns the per-run RNG context and the compatibility shim (RNG-01, RNG-02, RNG-05, RNG-06); Phase 94 extends it to `IslandGa`, `Nsga2Ga` and island NSGA-II (RNG-03, RNG-04) and re-checks cross-run isolation on those engines. RNG-06's CHANGELOG/MIGRATION entry is written in Phase 93 and extended in Phase 94.
 
 ---
 *Requirements defined: 2026-12-20*
-*Last updated: 2026-12-20 after roadmap creation (traceability filled; total corrected from 19 to 20)*
+*Last updated: 2026-12-24 (14 requirements added for Phases 95-98)*
