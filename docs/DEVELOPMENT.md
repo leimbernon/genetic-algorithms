@@ -54,7 +54,7 @@ No additional configuration files or environment variables are required for loca
 | `observer-tracing` | `tracing` | Emit GA events via the `tracing` crate |
 | `observer-metrics` | `metrics` | Emit GA metrics via the `metrics` crate |
 
-The default feature set is empty — all features are opt-in.
+`logging` (the `log` crate) and `parallel` (`rayon`) are on by default. The features in the table are opt-in.
 
 ## Code Style
 
