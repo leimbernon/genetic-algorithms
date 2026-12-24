@@ -127,6 +127,7 @@ Eliminated unnecessary heap allocations, reduced algorithmic complexity, and imp
 - ✓ Per-run RNG context for `Ga`: seeded result independent of `with_threads`, no cross-run interference, `rng::set_seed`/`make_rng` kept as shim, re-pinned goldens documented in CHANGELOG/MIGRATION — v3.2.0 Phase 93 (#300, RNG-01/02/05/06)
 - ✓ Per-run RNG context for `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga`: seeded result independent of thread count, distinct island and migration streams, no cross-run interference — v3.2.0 Phase 94 (#300, RNG-03/04)
 - ✓ `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` reject operators that are invalid for the chromosome, through `LinearChromosome::check_operators` — v3.2.0 Phase 95 (#308, OPC-01..03)
+- ✓ Clippy clean with `--no-default-features` and run in CI (`clippy_no_default`); `test_suite_s` is report-only in `build-perf-gate` — v3.2.0 Phase 96 (#304, GATE-03/04)
 
 ### Active
 
@@ -137,7 +138,8 @@ Eliminated unnecessary heap allocations, reduced algorithmic complexity, and imp
 - [ ] `generations_evolved()` / `termination_cause()` accessors on those engines (reusing `TerminationCause`) — #300
 - [ ] FeasibilityRules on offspring in both run loops, direction-aware `worst_feasible`, Adaptive penalty updates during the run — #297
 - [x] MSRV raised to 1.95, CI job on the MSRV, CHANGELOG/README updated — #299
-- [ ] `build-perf-gate` green with its cause confirmed; clippy clean with `--no-default-features` and run in CI — #303, #304
+- [ ] `build-perf-gate` green with its cause confirmed — #303
+- [ ] Flaky test `adaptive_prices_the_refined_objective_on_the_own_violation` explained and fixed — #313
 - [ ] Open Phase 94 review findings closed (per-run RNG) — #305
 - [ ] Standard and lexicase run loops share one inner loop — #307
 - [ ] Known defects from the v3.2.0 pre-release audit fixed — #306
@@ -242,4 +244,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-24 after Phase 95*
+*Last updated: 2026-12-24 after Phase 96*

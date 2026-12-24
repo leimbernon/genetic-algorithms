@@ -2,20 +2,20 @@
 gsd_state_version: "1.0"
 milestone: v3.2.0
 milestone_name: Run Control, Reproducibility & Constraint Fixes
-current_phase: 96
-current_phase_name: Clippy Gate Without Default Features
-status: verifying
-stopped_at: Completed 96-02-PLAN.md
-last_updated: "2026-12-24T18:33:10.100Z"
+current_phase: 97
+current_phase_name: Close the Per-Run RNG Review Findings
+status: planning
+stopped_at: Phase 96 complete, ready to plan Phase 97
+last_updated: "2026-12-24T21:53:52.045Z"
 last_activity: 2026-12-24
-last_activity_desc: Phase 96 execution started
-state_head: 75027ae927c81f77f5518908dd2b6ce989c0a907
+last_activity_desc: Phase 96 complete, transitioned to Phase 97
+state_head: d2ad634befd3bc0bce076c4586924a73409c5ba6
 progress:
   total_phases: 15
-  completed_phases: 6
+  completed_phases: 7
   total_plans: 23
   completed_plans: 23
-  percent: 40
+  percent: 47
 ---
 
 # Project State
@@ -25,16 +25,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-24)
 
 **Core value:** Users can solve complex optimization problems with composable, performant genetic algorithms — without fighting the library
-**Current focus:** Phase 96 — Clippy Gate Without Default Features
+**Current focus:** Phase 97 — Close the Per-Run RNG Review Findings
 
 ## Current Position
 
-Phase: 96 (Clippy Gate Without Default Features) — EXECUTING
-Plan: 2 of 2
-Status: Phase complete — ready for verification
-Last activity: 2026-12-24 — Phase 96 execution started
+Phase: 97 — Close the Per-Run RNG Review Findings
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-24 — Phase 96 complete, transitioned to Phase 97
 
-Progress: [████░░░░░░] 40%
+Progress: [█████░░░░░] 47%
 
 ## Accumulated Context
 
@@ -101,8 +101,9 @@ None yet.
   - Phase 91: `process_constraints_population` is called only with generation 0 today; parents already hold adjusted fitness, so per-generation processing must not double-apply penalties. `apply_feasibility_rules` computes `worst_feasible` direction-blind; Adaptive window picks "best" with a max-fitness fold regardless of `ProblemSolving`
   - Phase 92: no `on_run_end` call site found in `src/engines/island/` or `src/engines/nsga2/` — confirm run-end notification before wiring RUN-07
   - [Phase 93] Done and UAT-verified 2026-12-24. Open info item: CHANGELOG had to mention that legacy `rng::set_seed` values >= 2^63 now seed instead of falling back to entropy — checked in the milestone docs audit
-  - [Audit 2026-12-24] Full pre-PR audit of code, docs and tests done; its fixes are in CHANGELOG `[3.2.0]`. Known and not fixed: `MultiUniqueChromosome` works in no engine; `CmaObserver` / `PsoObserver` / `EdaObserver` are never called; roulette selection gives no couples when the total fitness is not positive; `SmsEmoaGa` works with 2 objectives only; `learning_rate` and `c` of `AosStrategy` have no effect; `MultiCaseFitness` and `GroupAware` are used by no engine (all → Phase 98, #306); clippy with `--no-default-features` has old findings (→ Phase 96, #304)
+  - [Audit 2026-12-24] Full pre-PR audit of code, docs and tests done; its fixes are in CHANGELOG `[3.2.0]`. Known and not fixed: `MultiUniqueChromosome` works in no engine; `CmaObserver` / `PsoObserver` / `EdaObserver` are never called; roulette selection gives no couples when the total fitness is not positive; `SmsEmoaGa` works with 2 objectives only; `learning_rate` and `c` of `AosStrategy` have no effect; `MultiCaseFitness` and `GroupAware` are used by no engine (all → Phase 98, #306)
   - [Phase 93] Two pre-existing flaky tests under `--all-features` (see 93 deferred-items.md)
+  - [Phase 96] Flaky test `adaptive_prices_the_refined_objective_on_the_own_violation` (1-2 % of runs, older than Phase 96) fails the unit test job of PR #302 now and then; cause unknown, possibly the engine; #313, not assigned to a phase yet
 - `.planning/config.json` is absent: `phase_id_convention` defaults to `sequential`; granularity assumed standard (5 phases)
 
 ## Deferred Items
@@ -117,11 +118,11 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-24T18:33:09.815Z
-Stopped at: Completed 96-02-PLAN.md
+Last session: 2026-12-24T21:53:52.045Z
+Stopped at: Phase 96 complete, ready to plan Phase 97
 Resume file: None
 
-Next: `/gsd-plan-phase 96`
+Next: `/gsd-discuss-phase 97`
 
 ## Performance Metrics
 
