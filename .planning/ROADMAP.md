@@ -492,10 +492,14 @@ Plans:
   - Decisions D-01, D-08 and D-09 are in `96-CONTEXT.md`, taken from the discussion of the former Phase 95 (#303 and #304 together).
   - Verifying this phase closes #304.
 
-**Plans**: 0 plans
+**Plans**: 2 plans
 
 Plans:
-- [ ] TBD (run /gsd-plan-phase 96 to break down)
+**Wave 1**
+- [ ] 96-01-PLAN.md — Tracer: disabled log macros that use their arguments, two lint fixes and the CI job `clippy_no_default`; then `test_suite_s` report-only in `build-perf-gate` (GATE-03, GATE-04)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 96-02-PLAN.md — CHANGELOG, contributor docs and the phase gate (GATE-03, GATE-04)
 
 ### Phase 97: Close the Per-Run RNG Review Findings
 
