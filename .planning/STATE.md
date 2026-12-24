@@ -4,17 +4,17 @@ milestone: v3.2.0
 milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 94
 current_phase_name: Per-Run RNG for Island and NSGA-II Engines
-status: executing
-stopped_at: Completed 94-03-PLAN.md
-last_updated: "2026-12-24T11:04:33.674Z"
+status: verifying
+stopped_at: Completed 94-04-PLAN.md
+last_updated: "2026-12-24T11:21:45.232Z"
 last_activity: 2026-12-24
 last_activity_desc: Phase 94 execution started
-state_head: 7e9c58e5c9d1c7d06d3ce0d9c752fab68a71b470
+state_head: 1f7bc879cd9f5599906e967a2a04f3c096f6725d
 progress:
   total_phases: 5
   completed_phases: 2
   total_plans: 19
-  completed_plans: 18
+  completed_plans: 19
   percent: 40
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-24)
 
 Phase: 94 (Per-Run RNG for Island and NSGA-II Engines) — EXECUTING
 Plan: 4 of 4
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-24 — Phase 94 execution started
 
 Progress: [████░░░░░░] 40%
@@ -116,8 +116,8 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-24T11:04:33.540Z
-Stopped at: Completed 94-03-PLAN.md
+Last session: 2026-12-24T11:21:45.101Z
+Stopped at: Completed 94-04-PLAN.md
 Resume file: None
 
 Next: `/gsd-verify-work 90`
@@ -144,6 +144,7 @@ Next: `/gsd-verify-work 90`
 | Phase 94 P02 | 2min | 2 tasks | 3 files |
 | Phase 94 P01 | 4 min | 2 tasks | 5 files |
 | Phase 94 P03 | 7 min | 3 tasks | 11 files |
+| Phase 94 P04 | 16min | 3 tasks | 9 files |
 
 ## Decisions
 
@@ -173,3 +174,5 @@ Next: `/gsd-verify-work 90`
 - [Phase 94]: Nsga2Ga and IslandNsga2Ga reuse Stage::Init and Stage::Offspring; EngineTag values 0x8000_0000_0000_4e32 and 0x8000_0000_0049_4e32
 - [Phase 94]: IslandNsga2Ga applies the seed before it builds its islands
 - [Phase 94]: PIN_NSGA2 and PIN_ISLAND_GA do not move (saturated optima); only PIN_ISLAND_NSGA2 has a new value, 0xd3f7ec18a0f85725, for 94-04
+- [Phase 94]: Only PIN_ISLAND_NSGA2 was re-pinned; PIN_ISLAND_GA and PIN_NSGA2 keep their values because their pin problems end at the optimum and do not detect changed draws
+- [Phase 94]: Two flaky unseeded local search tests found by the phase gate are seeded with with_rng_seed(42); a minimization run that reaches 0 stops early
