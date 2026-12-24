@@ -191,9 +191,7 @@ fn contract_custom_operator_runs_end_to_end() {
 
 #[test]
 fn contract_runs_under_every_strategy() {
-    // Use a fixed seed for deterministic test behavior
-    rng::set_seed(Some(42));
-
+    // Each run draws from its own per-run streams, so tests running beside this one cannot change its draws.
     let cases = [
         LocalSearchApplicationStrategy::AllOffspring,
         LocalSearchApplicationStrategy::BestN { n: 3 },
@@ -208,6 +206,7 @@ fn contract_runs_under_every_strategy() {
                 application_strategy: strategy,
                 ..Default::default()
             })
+            .with_rng_seed(42)
             .build()
             .expect("GA build should succeed");
 
