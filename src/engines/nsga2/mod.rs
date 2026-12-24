@@ -121,6 +121,7 @@ use crate::nsga2::configuration::{Nsga2Configuration, ObjectiveDirection};
 use crate::nsga2::crowding_distance::assign_crowding_distance;
 use crate::observer::Nsga2Observer;
 use crate::operations::mutation;
+use crate::rng::{EngineTag, RunStreams, Stage};
 use crate::run_control::{CallbackCadence, RunClock};
 use crate::traits::{InitializationFn, LinearChromosome, MutationOperator, VectorFitness};
 use rand::Rng;
@@ -214,6 +215,11 @@ where
     pub fn with_max_duration_secs(mut self, secs: f64) -> Self {
         self.ga_config.max_duration_secs = Some(secs);
         self
+    }
+
+    /// The per-run random streams of this engine (none without a seed).
+    fn rng_streams(&self) -> RunStreams {
+        RunStreams::new(self.ga_config.rng_seed, EngineTag::Nsga2Ga)
     }
 
     /// Dispatches an observer hook if an observer is attached. No-op when `self.observer` is `None`.
@@ -363,6 +369,8 @@ where
 
         // Apply RNG seed if configured
         crate::rng::set_seed(self.ga_config.rng_seed);
+        // Run barrier: callbacks and observers draw from the legacy global seed.
+        let _run = crate::rng::suspend();
 
         let pop_size = self.nsga2_config.population_size;
         let max_gens = self.nsga2_config.max_generations;
@@ -370,7 +378,10 @@ where
         let has_constraints = !self.constraint_fns.is_empty();
 
         // Initialize population
-        let mut population = self.initialize_population()?;
+        let mut population = {
+            let _stage = self.rng_streams().stage(0, Stage::Init);
+            self.initialize_population()?
+        };
 
         // Runtime check: verify chromosome's fitness_values() matches num_objectives.
         if let Some(first) = population.first() {
@@ -448,7 +459,10 @@ where
             self.notify(|obs| obs.on_pareto_front_assigned(gen, fronts.len(), population.len()));
 
             // Binary tournament selection + crossover + mutation to create offspring
-            let offspring = self.create_offspring(&population)?;
+            let offspring = {
+                let _stage = self.rng_streams().stage(gen, Stage::Offspring);
+                self.create_offspring(&population)?
+            };
 
             // Combine parent + offspring
             population.extend(offspring);
@@ -580,10 +594,14 @@ where
 
         // Wrap each chromosome in a ParetoIndividual with evaluated objectives
         let constraint_fns = &self.constraint_fns;
+        // One stream per individual, so the objectives do not depend on the thread.
+        let (items, _fork) = crate::rng::fork();
         #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
         let population = chromosomes
             .into_par_iter()
-            .map(|mut chrom| {
+            .enumerate()
+            .map(|(i, mut chrom)| {
+                let _item = items.enter(i);
                 chrom.calculate_fitness();
                 let objectives = chrom.fitness_values().to_vec();
                 let constraint_violation = evaluate_constraints(chrom.dna(), constraint_fns);
@@ -595,7 +613,9 @@ where
         #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
         let population = chromosomes
             .into_iter()
-            .map(|mut chrom| {
+            .enumerate()
+            .map(|(i, mut chrom)| {
+                let _item = items.enter(i);
                 chrom.calculate_fitness();
                 let objectives = chrom.fitness_values().to_vec();
                 let constraint_violation = evaluate_constraints(chrom.dna(), constraint_fns);
@@ -673,10 +693,13 @@ where
 
         // Evaluate objectives in parallel
         let constraint_fns = &self.constraint_fns;
+        let (items, _fork) = crate::rng::fork();
         #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
         let offspring = raw_offspring
             .into_par_iter()
-            .map(|mut chrom| {
+            .enumerate()
+            .map(|(i, mut chrom)| {
+                let _item = items.enter(i);
                 chrom.calculate_fitness();
                 let objectives = chrom.fitness_values().to_vec();
                 let constraint_violation = evaluate_constraints(chrom.dna(), constraint_fns);
@@ -688,7 +711,9 @@ where
         #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
         let offspring = raw_offspring
             .into_iter()
-            .map(|mut chrom| {
+            .enumerate()
+            .map(|(i, mut chrom)| {
+                let _item = items.enter(i);
                 chrom.calculate_fitness();
                 let objectives = chrom.fitness_values().to_vec();
                 let constraint_violation = evaluate_constraints(chrom.dna(), constraint_fns);

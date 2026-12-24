@@ -4,9 +4,7 @@ use genetic_algorithms::chromosomes::Range as RangeChromosome;
 use genetic_algorithms::configuration::{GaConfiguration, ProblemSolving};
 use genetic_algorithms::genotypes::Binary as BinaryGene;
 use genetic_algorithms::genotypes::Range as RangeGene;
-use genetic_algorithms::initializers::{
-    binary_random_initialization, range_random_initialization,
-};
+use genetic_algorithms::initializers::{binary_random_initialization, range_random_initialization};
 use genetic_algorithms::island::configuration::{IslandConfiguration, MigrationPolicy};
 use genetic_algorithms::island::topology::MigrationTopology;
 use genetic_algorithms::island::IslandGa;

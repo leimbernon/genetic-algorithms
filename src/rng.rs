@@ -191,6 +191,8 @@ pub(crate) enum EngineTag {
     Ga = 0x8000_0000_0000_4741,
     /// The island model engine, `IslandGa`.
     IslandGa = 0x8000_0000_0000_4947,
+    /// The NSGA-II engine, `Nsga2Ga`.
+    Nsga2Ga = 0x8000_0000_0000_4e32,
 }
 
 /// Identifies a stage of a generation. The values are part of the seeded output: the
@@ -587,14 +589,18 @@ mod tests {
 
     #[test]
     fn engine_tags_give_distinct_roots() {
-        let ga = ga_streams(42);
-        let island = RunStreams::new(Some(42), EngineTag::IslandGa);
-        assert_ne!(ga.root, island.root);
+        let engines = [EngineTag::Ga, EngineTag::IslandGa, EngineTag::Nsga2Ga]
+            .map(|tag| RunStreams::new(Some(42), tag));
         let first_draw = |streams: RunStreams| {
             let _g = streams.stage(0, Stage::Init);
             make_rng().random::<u64>()
         };
-        assert_ne!(first_draw(ga), first_draw(island));
+        for (i, a) in engines.iter().enumerate() {
+            for b in &engines[i + 1..] {
+                assert_ne!(a.root, b.root);
+                assert_ne!(first_draw(*a), first_draw(*b));
+            }
+        }
     }
 
     #[test]
