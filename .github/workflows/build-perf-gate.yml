@@ -42,6 +42,9 @@ jobs:
 
           TIMING_FIELDS = ["dev_build_s", "wasm_check_s", "test_suite_s"]
           TOLERANCE     = 0.02  # 2% regression budget for timing fields
+          # Printed with baseline, current value and difference, but never a failure:
+          # the test suite time grows with every added test, which is not a regression (D-01).
+          REPORT_ONLY   = {"test_suite_s"}
 
           failed = False
 
@@ -55,7 +58,9 @@ jobs:
                   print(f"WARNING: baseline {field} is 0; skipping relative comparison")
                   continue
               delta = (cur - base) / base
-              if delta > TOLERANCE:
+              if field in REPORT_ONLY:
+                  print(f"REPORT-ONLY: {field}: {base} -> {cur} ({delta:+.1%})")
+              elif delta > TOLERANCE:
                   print(f"REGRESSION: {field} regressed {delta:.1%} (was {base}, now {cur})")
                   failed = True
               else:
@@ -84,7 +89,7 @@ jobs:
 
           if failed:
               sys.exit(1)
-          print("Build perf gate: all metrics within tolerance")
+          print("Build perf gate: all gated metrics within tolerance")
           PYEOF
 
       - name: Print metric diff summary
