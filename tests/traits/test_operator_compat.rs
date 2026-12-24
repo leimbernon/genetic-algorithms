@@ -12,11 +12,13 @@
 //   - GEN-01: D-04 (OperatorCompat trait) and D-05 (build-time validation)
 //   - Plan 48-01, Task 3
 
-use genetic_algorithms::chromosomes::Binary as BinaryChromosome;
+use genetic_algorithms::chromosomes::{Binary as BinaryChromosome, MultiUniqueChromosome};
 use genetic_algorithms::configuration::GaConfiguration;
 use genetic_algorithms::error::GaError;
 use genetic_algorithms::operations::{Crossover, Mutation};
-use genetic_algorithms::traits::{ChromosomeT, GeneT, LinearChromosome, OperatorCompat};
+use genetic_algorithms::traits::{
+    ChromosomeT, GeneT, LinearChromosome, OperatorCompat, RealValuedMutation, VectorFitness,
+};
 use genetic_algorithms::validators::generic_validator;
 use std::borrow::Cow;
 
@@ -254,4 +256,175 @@ fn unrestricted_always_ok() {
         "Unrestricted chromosome should always pass operator_compat_check, got: {:?}",
         result
     );
+}
+
+// -- LinearChromosome::check_operators (Phase 95, GitHub #308) -----------------
+//
+// `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` call this method from `validate()`.
+// The built-in permutation types override it; every other type keeps the default.
+
+/// `MultiUniqueChromosome` rejects the default crossover (`Uniform`).
+#[test]
+fn check_operators_multi_unique_rejects_the_default_crossover() {
+    let result = MultiUniqueChromosome::<i32>::check_operators(&default_config());
+    assert!(
+        matches!(result, Err(GaError::ConfigurationError(_))),
+        "Expected ConfigurationError for the default crossover, got: {:?}",
+        result
+    );
+}
+
+/// `MultiUniqueChromosome` rejects a mutation outside its set, whatever the crossover.
+#[test]
+fn check_operators_multi_unique_rejects_scramble() {
+    use genetic_algorithms::traits::MutationConfig;
+    let config =
+        config_with_crossover(Crossover::MultiGroupOx).with_mutation_method(Mutation::Scramble);
+    let result = MultiUniqueChromosome::<i32>::check_operators(&config);
+    assert!(
+        matches!(&result, Err(GaError::ConfigurationError(text)) if text.contains("Mutation::Scramble")),
+        "Expected ConfigurationError naming Mutation::Scramble, got: {:?}",
+        result
+    );
+}
+
+/// `MultiGroupPmx` with `Swap` is valid. The method is called directly: this type
+/// cannot run in an engine (docs/chromosomes.md).
+#[test]
+fn check_operators_multi_unique_accepts_its_valid_operators() {
+    use genetic_algorithms::traits::MutationConfig;
+    let config =
+        config_with_crossover(Crossover::MultiGroupPmx).with_mutation_method(Mutation::Swap);
+    assert!(MultiUniqueChromosome::<i32>::check_operators(&config).is_ok());
+}
+
+/// A type without restrictions accepts the default configuration.
+#[test]
+fn check_operators_binary_accepts_the_default_configuration() {
+    assert!(BinaryChromosome::check_operators(&default_config()).is_ok());
+}
+
+/// Known limit (95-CONTEXT D-04): a type that implements only `OperatorCompat` is
+/// rejected by `operator_compat_check` (so by `Ga`) but accepted by `check_operators`
+/// (so by the three engines) until it overrides the method.
+#[test]
+fn check_operators_does_not_see_a_type_with_only_operator_compat() {
+    let config = config_with_crossover(Crossover::SinglePoint);
+
+    let direct = generic_validator::operator_compat_check::<RestrictedCrossChromo>(&config);
+    assert!(matches!(direct, Err(GaError::ConfigurationError(_))));
+
+    assert!(RestrictedCrossChromo::check_operators(&config).is_ok());
+}
+
+/// A chromosome that implements neither `OperatorCompat` nor `check_operators`.
+#[derive(Debug, Clone, Default)]
+struct PlainChromo {
+    dna: Vec<TestGene>,
+    fitness: f64,
+    age: usize,
+    fitness_values: Vec<f64>,
+}
+
+impl ChromosomeT for PlainChromo {
+    type Gene = TestGene;
+
+    fn fitness(&self) -> f64 {
+        self.fitness
+    }
+
+    fn set_fitness(&mut self, fitness: f64) -> &mut Self {
+        self.fitness = fitness;
+        self
+    }
+
+    fn calculate_fitness(&mut self) {
+        self.fitness = self.dna.len() as f64;
+    }
+
+    fn set_age(&mut self, age: usize) -> &mut Self {
+        self.age = age;
+        self
+    }
+
+    fn age(&self) -> usize {
+        self.age
+    }
+}
+
+impl LinearChromosome for PlainChromo {
+    fn dna(&self) -> &[Self::Gene] {
+        &self.dna
+    }
+
+    fn dna_mut(&mut self) -> &mut [Self::Gene] {
+        &mut self.dna
+    }
+
+    fn set_dna<'a>(&mut self, dna: Cow<'a, [Self::Gene]>) -> &mut Self {
+        self.dna = match dna {
+            Cow::Borrowed(s) => s.to_vec(),
+            Cow::Owned(v) => v,
+        };
+        self
+    }
+
+    fn set_fitness_fn<F>(&mut self, _fitness_fn: F) -> &mut Self
+    where
+        F: Fn(&[Self::Gene]) -> f64 + Send + Sync + 'static,
+    {
+        self
+    }
+}
+
+impl VectorFitness for PlainChromo {
+    fn fitness_values(&self) -> &[f64] {
+        &self.fitness_values
+    }
+
+    fn set_fitness_values(&mut self, values: Vec<f64>) {
+        self.fitness_values = values;
+    }
+}
+
+impl genetic_algorithms::operations::mutation::ValueMutable for PlainChromo {}
+impl RealValuedMutation for PlainChromo {}
+
+/// D-03: a custom chromosome without `OperatorCompat` still builds on the three
+/// engines with the default operators. An `OperatorCompat` bound on an engine would
+/// stop this test from compiling.
+#[test]
+fn check_operators_custom_chromosome_without_operator_compat_builds_on_the_three_engines() {
+    use genetic_algorithms::island::configuration::IslandConfiguration;
+    use genetic_algorithms::island::nsga2::IslandNsga2Ga;
+    use genetic_algorithms::island::IslandGa;
+    use genetic_algorithms::nsga2::configuration::Nsga2Configuration;
+    use genetic_algorithms::nsga2::Nsga2Ga;
+    use genetic_algorithms::traits::ConfigurationT;
+
+    assert!(PlainChromo::check_operators(&default_config()).is_ok());
+    let ga_config = GaConfiguration::default().with_population_size(20);
+
+    let island = IslandGa::<PlainChromo>::new(IslandConfiguration::new(), ga_config.clone())
+        .with_initialization_fn(|_, _| vec![])
+        .with_fitness_fn(|_| 0.0)
+        .build();
+    assert_eq!(island.err(), None);
+
+    let nsga2 = Nsga2Ga::<PlainChromo>::new(
+        Nsga2Configuration::new().with_num_objectives(2),
+        ga_config.clone(),
+    )
+    .with_initialization_fn(|_, _| vec![])
+    .build();
+    assert_eq!(nsga2.err(), None);
+
+    let island_nsga2 = IslandNsga2Ga::<PlainChromo>::new(
+        IslandConfiguration::new(),
+        Nsga2Configuration::new().with_num_objectives(2),
+        ga_config.clone(),
+    )
+    .with_initialization_fn(|_, _| vec![])
+    .build();
+    assert_eq!(island_nsga2.err(), None);
 }

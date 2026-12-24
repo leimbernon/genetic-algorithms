@@ -703,3 +703,137 @@ fn operator_compat_rejects_the_default_crossover_at_build() {
         )))
     );
 }
+
+/// 8 genes, population 20 and the given operators, always mutating.
+fn permutation_config_with(crossover: Crossover, mutation: Mutation) -> GaConfiguration {
+    permutation_config()
+        .with_number_of_couples(8)
+        .with_max_generations(10)
+        .with_selection_method(Selection::Tournament)
+        .with_survivor_method(Survivor::Fitness)
+        .with_problem_solving(ProblemSolving::Maximization)
+        .with_crossover_method(crossover)
+        .with_mutation_method(mutation)
+        .with_mutation_probability_max(1.0)
+}
+
+fn is_permutation(dna: &[UniqueGenotype<i32>]) -> bool {
+    let mut values: Vec<i32> = dna.iter().map(|gene| gene.value).collect();
+    values.sort_unstable();
+    values == (0..8).collect::<Vec<i32>>()
+}
+
+#[test]
+fn operator_compat_rejects_an_invalid_mutation_at_build() {
+    let config = permutation_config_with(Crossover::Order, Mutation::Insertion);
+    let expected = expected_compat_message(&config);
+    assert!(expected.contains("Mutation::Insertion"), "{expected}");
+
+    let error = permutation_island(2, vec![config]).build().err();
+
+    assert_eq!(
+        error,
+        Some(GaError::ConfigurationError(format!(
+            "{expected} (config index 0)"
+        )))
+    );
+}
+
+#[test]
+fn operator_compat_gives_the_same_error_from_build_validate_and_run() {
+    let config = permutation_config_with(Crossover::Uniform, Mutation::Swap);
+    let expected = Some(GaError::ConfigurationError(format!(
+        "{} (config index 0)",
+        expected_compat_message(&config)
+    )));
+
+    // Each call is made on an engine that did not go through `build()` first.
+    assert_eq!(
+        permutation_island(2, vec![config.clone()]).build().err(),
+        expected
+    );
+    assert_eq!(
+        permutation_island(2, vec![config.clone()]).validate().err(),
+        expected
+    );
+    assert_eq!(permutation_island(2, vec![config]).run().err(), expected);
+}
+
+#[test]
+fn operator_compat_checks_entries_beyond_num_islands() {
+    // Two islands, three configurations: only the third one is invalid.
+    let valid = permutation_config_with(Crossover::Order, Mutation::Swap);
+    let invalid = permutation_config_with(Crossover::Uniform, Mutation::Swap);
+    let expected = expected_compat_message(&invalid);
+
+    let error = permutation_island(2, vec![valid.clone(), valid, invalid])
+        .build()
+        .err();
+
+    assert_eq!(
+        error,
+        Some(GaError::ConfigurationError(format!(
+            "{expected} (config index 2)"
+        )))
+    );
+}
+
+#[test]
+fn operator_compat_keeps_the_older_error_of_a_later_config() {
+    // Config 0 has an invalid operator, config 1 a population no larger than
+    // `migration_count`: the older error is still the one returned.
+    let invalid_operator = permutation_config_with(Crossover::Uniform, Mutation::Swap);
+    let small_population =
+        permutation_config_with(Crossover::Order, Mutation::Swap).with_population_size(2);
+    let island_config = IslandConfiguration::new()
+        .with_num_islands(2)
+        .with_migration_count(2);
+    let alphabet: Vec<i32> = (0..8).collect();
+    let engine = IslandGa::<UniqueChromosome<i32>>::with_heterogeneous_configs(
+        island_config,
+        vec![invalid_operator, small_population],
+    )
+    .with_initialization_fn(move |_, _| unique_random_initialization(&alphabet))
+    .with_fitness_fn(|dna: &[UniqueGenotype<i32>]| dna.len() as f64);
+
+    assert!(matches!(
+        engine.validate(),
+        Err(GaError::InvalidIslandConfiguration(_))
+    ));
+}
+
+#[test]
+fn operator_compat_run_with_valid_operators_keeps_permutations() {
+    let config = permutation_config_with(Crossover::Order, Mutation::Swap);
+    let island_config = IslandConfiguration::new()
+        .with_num_islands(2)
+        .with_migration_interval(2)
+        .with_migration_count(2);
+    let alphabet: Vec<i32> = (0..8).collect();
+    let mut engine = IslandGa::<UniqueChromosome<i32>>::new(island_config, config)
+        .with_initialization_fn(move |_, _| unique_random_initialization(&alphabet))
+        .with_fitness_fn(|dna: &[UniqueGenotype<i32>]| {
+            dna.iter()
+                .enumerate()
+                .map(|(position, gene)| position as f64 * f64::from(gene.value))
+                .sum()
+        })
+        .build()
+        .expect("Order and Swap are valid for a permutation");
+
+    let best = engine.run().expect("the run completes");
+
+    // 10 generations with a migration every 2: at least one migration happened.
+    assert!(is_permutation(best.dna()), "corrupt best: {:?}", best.dna());
+    assert_eq!(engine.islands.len(), 2);
+    for island in &engine.islands {
+        assert!(!island.chromosomes.is_empty());
+        for chromosome in &island.chromosomes {
+            assert!(
+                is_permutation(chromosome.dna()),
+                "corrupt individual: {:?}",
+                chromosome.dna()
+            );
+        }
+    }
+}
