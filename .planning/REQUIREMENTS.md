@@ -50,8 +50,8 @@ Minor release — additive APIs only. `run()` signatures unchanged. Every item c
 
 - [ ] **GATE-01**: The cause of the `test_suite_s` and `dep_count` differences reported by `build-perf-gate` is confirmed and recorded
 - [ ] **GATE-02**: `build-perf-gate` is green, by fixing the regression or by a baseline captured on the CI runner with the reason recorded
-- [ ] **GATE-03**: `cargo clippy --all-targets --no-default-features -- -D warnings` passes and CI runs it
-- [ ] **GATE-04**: `test_suite_s` is report-only in `build-perf-gate`: printed, never a failure
+- [x] **GATE-03**: `cargo clippy --all-targets --no-default-features -- -D warnings` passes and CI runs it
+- [x] **GATE-04**: `test_suite_s` is report-only in `build-perf-gate`: printed, never a failure
 
 ### Per-run RNG review findings (#305)
 
@@ -143,8 +143,8 @@ Each one is reproduced first with a failing test and fixed without breaking the 
 | OPC-01 | Phase 95 | Complete |
 | OPC-02 | Phase 95 | Complete |
 | OPC-03 | Phase 95 | Complete |
-| GATE-03 | Phase 96 | Pending |
-| GATE-04 | Phase 96 | Pending |
+| GATE-03 | Phase 96 | Complete |
+| GATE-04 | Phase 96 | Complete |
 | REV-01 | Phase 97 | Pending |
 | REV-02 | Phase 97 | Pending |
 | REV-03 | Phase 97 | Pending |

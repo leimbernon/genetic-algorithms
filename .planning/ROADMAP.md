@@ -492,14 +492,14 @@ Plans:
   - Decisions D-01, D-08 and D-09 are in `96-CONTEXT.md`, taken from the discussion of the former Phase 95 (#303 and #304 together).
   - Verifying this phase closes #304.
 
-**Plans**: 1/2 plans executed
+**Plans**: 2/2 plans executed
 
 Plans:
 **Wave 1**
 - [x] 96-01-PLAN.md — Tracer: disabled log macros that use their arguments, two lint fixes and the CI job `clippy_no_default`; then `test_suite_s` report-only in `build-perf-gate` (GATE-03, GATE-04)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 96-02-PLAN.md — CHANGELOG, contributor docs and the phase gate (GATE-03, GATE-04)
+- [x] 96-02-PLAN.md — CHANGELOG, contributor docs and the phase gate (GATE-03, GATE-04)
 
 ### Phase 97: Close the Per-Run RNG Review Findings
 
@@ -697,7 +697,7 @@ Phases execute in numeric order (90 → 91 → 92 → 93 → 94 → 95 → … �
 | 93. Per-Run RNG Context for Ga | 6/6 | Complete | 2026-12-24 |
 | 94. Per-Run RNG for Island and NSGA-II Engines | 4/4 | Complete | 2026-12-24 |
 | 95. Operator Compatibility Checks for Island and NSGA-II | 2/2 | Complete | 2026-12-24 |
-| 96. Clippy Gate Without Default Features | 1/2 | In Progress | - |
+| 96. Clippy Gate Without Default Features | 2/2 | In Progress | - |
 | 97. Close the Per-Run RNG Review Findings | 0/0 | Not started | - |
 | 98. Pre-Release Audit Defects | 0/0 | Not started | - |
 | 99. Multi-Objective Fitness as Closures | 0/0 | Not started | - |
