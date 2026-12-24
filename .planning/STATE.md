@@ -2,14 +2,14 @@
 gsd_state_version: "1.0"
 milestone: v3.2.0
 milestone_name: Run Control, Reproducibility & Constraint Fixes
-current_phase: 93
-current_phase_name: Per-Run RNG Context for Ga
+current_phase: 90
+current_phase_name: MSRV Raise to 1.95
 status: verifying
-stopped_at: Completed 93-06-PLAN.md
-last_updated: "2026-12-24T08:43:05.753Z"
+stopped_at: Phase 93 complete, ready to verify Phase 90
+last_updated: "2026-12-24T08:52:27.802Z"
 last_activity: 2026-12-24
-last_activity_desc: Phase 93 execution started
-state_head: 7608f73c182b2788f050214b82714e1ea820629e
+last_activity_desc: Phase 93 complete, transitioned to Phase 90
+state_head: 24a5495a860be9b6c4e9f606b86ef18551bffeeb
 progress:
   total_phases: 4
   completed_phases: 2
@@ -29,10 +29,10 @@ See: .planning/PROJECT.md (updated 2026-12-20)
 
 ## Current Position
 
-Phase: 93 (Per-Run RNG Context for Ga) — EXECUTING
-Plan: 6 of 6
+Phase: 90 — MSRV Raise to 1.95
+Plan: 3
 Status: Phase complete — ready for verification
-Last activity: 2026-12-24 — Phase 93 execution started
+Last activity: 2026-12-24 — Phase 93 complete, transitioned to Phase 90
 
 Progress: [█████░░░░░] 50%
 Also planned: Phase 91 (Constraint Handling After Generation 0) — 3 plans
@@ -116,7 +116,7 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 ## Session Continuity
 
 Last session: 2026-12-24T08:43:05.646Z
-Stopped at: Completed 93-06-PLAN.md
+Stopped at: Phase 93 complete, ready to verify Phase 90
 Resume file: None
 
 Next: `/gsd-plan-phase 90`
