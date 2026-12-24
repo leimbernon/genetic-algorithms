@@ -1,4 +1,8 @@
-use genetic_algorithms::chromosomes::Binary;
+use genetic_algorithms::chromosomes::{Binary, ChromosomeLength, UniqueChromosome};
+use genetic_algorithms::error::GaError;
+use genetic_algorithms::genotypes::UniqueGenotype;
+use genetic_algorithms::initializers::unique_random_initialization;
+use genetic_algorithms::validators::generic_validator::operator_compat_check;
 use genetic_algorithms::configuration::GaConfiguration;
 use genetic_algorithms::island::configuration::IslandConfiguration;
 use genetic_algorithms::island::IslandGa;
@@ -649,4 +653,53 @@ fn island_stops_when_the_best_is_past_the_target() {
             "{problem_solving:?}, target {target}"
         );
     }
+}
+
+// ============================================================================
+// Phase 95: operator compatibility checks (GitHub #308)
+// ============================================================================
+
+/// Default configuration for the permutation tests: 20 individuals of 8 genes.
+fn permutation_config() -> GaConfiguration {
+    GaConfiguration::default()
+        .with_population_size(20)
+        .with_chromosome_length(ChromosomeLength::Fixed(8))
+}
+
+/// An `IslandGa` over `UniqueChromosome` with one `GaConfiguration` per entry.
+fn permutation_island(
+    num_islands: usize,
+    configs: Vec<GaConfiguration>,
+) -> IslandGa<UniqueChromosome<i32>> {
+    let alphabet: Vec<i32> = (0..8).collect();
+    IslandGa::<UniqueChromosome<i32>>::with_heterogeneous_configs(
+        IslandConfiguration::new().with_num_islands(num_islands),
+        configs,
+    )
+    .with_initialization_fn(move |_, _| unique_random_initialization(&alphabet))
+    .with_fitness_fn(|dna: &[UniqueGenotype<i32>]| dna.len() as f64)
+}
+
+/// The text `Ga::build()` gives for `config` on `UniqueChromosome<i32>`.
+fn expected_compat_message(config: &GaConfiguration) -> String {
+    match operator_compat_check::<UniqueChromosome<i32>>(config) {
+        Err(GaError::ConfigurationError(text)) => text,
+        other => panic!("the configuration must be rejected by operator_compat_check: {other:?}"),
+    }
+}
+
+#[test]
+fn operator_compat_rejects_the_default_crossover_at_build() {
+    // The default crossover is `Uniform`, which `UniqueChromosome` does not allow.
+    let config = permutation_config();
+    let expected = expected_compat_message(&config);
+
+    let error = permutation_island(2, vec![config]).build().err();
+
+    assert_eq!(
+        error,
+        Some(GaError::ConfigurationError(format!(
+            "{expected} (config index 0)"
+        )))
+    );
 }
