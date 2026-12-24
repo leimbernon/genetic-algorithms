@@ -221,7 +221,8 @@ where
                 "initialization_fn is required".to_string(),
             ));
         }
-        Ok(())
+        // Last, so the older errors keep their precedence.
+        U::check_operators(&self.ga_config)
     }
 
     /// The per-run random streams of this engine (none without a seed).

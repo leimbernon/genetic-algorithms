@@ -299,7 +299,8 @@ where
                 self.nsga2_config.num_objectives
             )));
         }
-        Ok(())
+        // Last, so the older errors keep their precedence.
+        U::check_operators(&self.ga_config)
     }
 }
 
