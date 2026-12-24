@@ -5,16 +5,16 @@ milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 93
 current_phase_name: Per-Run RNG Context for Ga
 status: executing
-stopped_at: Completed 93-01-PLAN.md
-last_updated: "2026-12-23T23:40:40.131Z"
+stopped_at: Completed 93-02-PLAN.md
+last_updated: "2026-12-24T08:13:44.562Z"
 last_activity: 2026-12-24
 last_activity_desc: Phase 93 execution started
-state_head: 297c313aa5b4bbe79010aa1cb3a14d1ded6c4c3b
+state_head: 72e742a4009702269fcd117256bac9cc51834226
 progress:
   total_phases: 4
   completed_phases: 2
   total_plans: 15
-  completed_plans: 10
+  completed_plans: 11
   percent: 50
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-20)
 ## Current Position
 
 Phase: 93 (Per-Run RNG Context for Ga) — EXECUTING
-Plan: 2 of 6
+Plan: 3 of 6
 Status: Ready to execute
 Last activity: 2026-12-24 — Phase 93 execution started
 
@@ -115,8 +115,8 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-23T23:40:40.062Z
-Stopped at: Completed 93-01-PLAN.md
+Last session: 2026-12-24T08:13:44.489Z
+Stopped at: Completed 93-02-PLAN.md
 Resume file: None
 
 Next: `/gsd-plan-phase 90`
@@ -135,6 +135,7 @@ Next: `/gsd-plan-phase 90`
 | Phase 92 P02 | 8min | 3 tasks | 11 files |
 | Phase 92 P03 | 17min | 3 tasks | 11 files |
 | Phase 93 P01 | 40 min | 2 tasks | 8 files |
+| Phase 93 P02 | 55 min | 2 tasks | 4 files |
 
 ## Decisions
 
@@ -150,3 +151,4 @@ Next: `/gsd-plan-phase 90`
 - [Phase 92]: NSGA-II run order per generation: callback, time limit, then migration; no final callback call on other stops; hook on_nsga2_run_terminated (92-02)
 - [Phase 93]: Stream context is crate-private; a fork taken on the legacy path is transparent, so IslandGa/GpGa and direct callers keep 3.1 draws and Phase 92 pins stay put
 - [Phase 93]: Stage values 1-5 (Init, InitBatch, InitScore, Selection, Offspring) are an output contract pinned from the 93-05 re-pin on
+- [Phase 93]: 93-02: Regrowth is its own RNG stage (12), separate from Extension, because on_extension_triggered sits between the extension operator and the regrowth loop; survivor step stays outside every stage
