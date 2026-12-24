@@ -179,3 +179,14 @@ fn make_rng_stream_without_seed_is_not_reproducible() {
         "two entropy-seeded streams should differ"
     );
 }
+
+/// `make_rng_stream(Some(7), 3, 12)` gives these values. They were captured at
+/// commit 0820f71 (before the stream context of Phase 93) and must never change:
+/// the v3.1.0 local search streams depend on them.
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn make_rng_stream_values_pinned() {
+    let mut r = rng::make_rng_stream(Some(7), 3, 12);
+    assert_eq!(r.random::<u64>(), 9967257126166011720);
+    assert_eq!(r.random::<u64>(), 8475362192529627175);
+}
