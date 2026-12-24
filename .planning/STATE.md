@@ -5,16 +5,16 @@ milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 94
 current_phase_name: Per-Run RNG for Island and NSGA-II Engines
 status: executing
-stopped_at: Completed 94-02-PLAN.md
-last_updated: "2026-12-24T10:50:21.742Z"
+stopped_at: Completed 94-01-PLAN.md
+last_updated: "2026-12-24T10:56:01.000Z"
 last_activity: 2026-12-24
 last_activity_desc: Phase 94 execution started
-state_head: 94da4be6f15137eb9180d4120143ec34891f3d71
+state_head: 5752a2711033fa97130b18e279def95fa26bf31e
 progress:
   total_phases: 5
   completed_phases: 2
   total_plans: 19
-  completed_plans: 16
+  completed_plans: 17
   percent: 40
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-24)
 ## Current Position
 
 Phase: 94 (Per-Run RNG for Island and NSGA-II Engines) — EXECUTING
-Plan: 2 of 4
+Plan: 3 of 4
 Status: Ready to execute
 Last activity: 2026-12-24 — Phase 94 execution started
 
@@ -116,8 +116,8 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-24T10:50:21.642Z
-Stopped at: Completed 94-02-PLAN.md
+Last session: 2026-12-24T10:56:00.871Z
+Stopped at: Completed 94-01-PLAN.md
 Resume file: None
 
 Next: `/gsd-verify-work 90`
@@ -142,6 +142,7 @@ Next: `/gsd-verify-work 90`
 | Phase 93 P05 | 25min | 2 tasks | 12 files |
 | Phase 93 P06 | 25 min | 2 tasks | 7 files |
 | Phase 94 P02 | 2min | 2 tasks | 3 files |
+| Phase 94 P01 | 4 min | 2 tasks | 5 files |
 
 ## Decisions
 
@@ -166,3 +167,5 @@ Next: `/gsd-verify-work 90`
 - [Phase 93]: 93-06: docs state the thread-count guarantee for Ga only; other engines keep the same-seed-and-thread-count caveat until Phase 94
 - [Phase 93]: 93-06: test_operations has two flaky tests (local_search contract_runs_under_every_strategy, lexicase diversity) at 0820f71 too; deferred, see deferred-items.md
 - [Phase 94]: 94-02: the lexicase diversity test is its own test binary on a one-thread pool; the local search contract test uses with_rng_seed(42); seeds, assertions and thresholds unchanged
+- [Phase 94]: 94-01: IslandGa roots its streams in the rng_seed of island 0 only; migration has its own stage keyed by generation and source island
+- [Phase 94]: 94-01: PIN_ISLAND_GA did not move, it is the fingerprint of the all-ones OneMax optimum; 94-04 has no new IslandGa value to pin
