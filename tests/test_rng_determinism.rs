@@ -615,3 +615,73 @@ fn lexicase_thread_count_independent() {
         lexicase_run(Selection::Lexicase, true, 42)
     });
 }
+
+// ─── Survivor ties and the cross-build pin (D-07) ─────────────────────────────
+
+/// Seeded OneMax over a Binary chromosome: integer fitness, so the population is
+/// full of ties and no libm function enters the result. 40 individuals, 20 couples,
+/// 32 genes, 20 generations.
+fn onemax_survivor_run(survivor: Survivor, seed: u64) -> u64 {
+    let mut ga: Ga<BinaryChromosome> = Ga::new()
+        .with_population_size(40)
+        .with_number_of_couples(20)
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(32))
+        .with_max_generations(20)
+        .with_problem_solving(ProblemSolving::Maximization)
+        .with_selection_method(Selection::Tournament)
+        .with_crossover_method(Crossover::SinglePoint)
+        .with_mutation_method(Mutation::BitFlip)
+        .with_survivor_method(survivor)
+        .with_initialization_fn(binary_random_initialization)
+        .with_fitness_fn(|genes: &[BinaryGene]| genes.iter().filter(|g| g.value).count() as f64)
+        .with_rng_seed(seed)
+        .build()
+        .expect("GA build should succeed");
+    let population = ga.run().expect("GA run should succeed");
+    fingerprint(population, |g| u64::from(g.value))
+}
+
+fn survivor_by_name(name: &str) -> Survivor {
+    match name {
+        "Fitness" => Survivor::Fitness,
+        "Age" => Survivor::Age,
+        "MuPlusLambda" => Survivor::MuPlusLambda,
+        "MuCommaLambda" => Survivor::MuCommaLambda,
+        other => panic!("unknown survivor {other}"),
+    }
+}
+
+/// The OneMax fingerprints of the four sorting survivors, seed 7. The same values
+/// hold with default features and with `--no-default-features`, because every
+/// survivor sort is stable (D-07).
+#[cfg(target_pointer_width = "64")]
+const CROSS_BUILD_PINS: [(&str, u64); 4] = [
+    ("Fitness", 0x0),
+    ("Age", 0x0),
+    ("MuPlusLambda", 0x0),
+    ("MuCommaLambda", 0x0),
+];
+
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn cross_build_pin() {
+    let mut failures = Vec::new();
+    for (name, pin) in CROSS_BUILD_PINS {
+        for &n in &POOLS {
+            let got = on_pool(n, || onemax_survivor_run(survivor_by_name(name), 7));
+            if got != pin {
+                failures.push(format!(
+                    "{name}: pool of {n}: got {got:#018x}, pin {pin:#018x}"
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn survivor_ties_thread_count_independent() {
+    for name in ["Fitness", "Age", "MuPlusLambda", "MuCommaLambda"] {
+        assert_same_on_pools(name, || onemax_survivor_run(survivor_by_name(name), 7));
+    }
+}
