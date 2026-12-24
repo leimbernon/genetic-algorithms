@@ -1,5 +1,6 @@
 //! Thread-count independence of seeded `Ga` runs (Phase 93, RNG-01 and RNG-02).
 //! The binary also covers seeded `IslandGa` runs (Phase 94, RNG-03).
+//! It also covers seeded `Nsga2Ga` runs (Phase 94, RNG-04).
 //!
 //! A seeded run must give the same final population and best chromosome, bit for
 //! bit, on a rayon pool of any size. Every test builds and runs the engine inside a
@@ -908,5 +909,26 @@ fn island_seed_comes_from_island_zero() {
         run(unseeded),
         run(unseeded),
         "with no seed on island 0 the run must be unseeded"
+    );
+}
+
+// ─── NSGA-II (Plan 94-03) ────────────────────────────────────────────────────
+
+/// Population 60 gives a merged population of 120, where the non-dominated sort
+/// runs in parallel.
+#[test]
+fn nsga2_thread_count_independent() {
+    let run = |population: usize, seed: u64| {
+        rng_engines::run_nsga2(rng_engines::nsga2_engine(population, Some(seed)))
+    };
+    for population in [24, 60] {
+        assert_same_on_pools(&format!("Nsga2Ga, population {population}"), || {
+            run(population, 42)
+        });
+    }
+    assert_ne!(
+        on_pool(4, || run(24, 42)),
+        on_pool(4, || run(24, 43)),
+        "seed 43 must give a different result than seed 42"
     );
 }
