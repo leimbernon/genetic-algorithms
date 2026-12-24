@@ -1,4 +1,29 @@
 //! Behavioral diversity comparison: Lexicase vs Tournament.
+//!
+//! This test is a binary of its own. It calls the selection operators directly,
+//! outside any engine, so it cannot use `with_rng_seed` and draws from the
+//! global seed and counter. Those stay deterministic only in a binary where no
+//! other test touches them. Outside a run, tournament contestants take counter
+//! values in scheduling order, so both selections run on a one-thread pool.
+
+#[allow(dead_code)]
+mod structures;
+
+/// Runs `f` on a one-thread pool, so parallel draws happen in the same order every time.
+fn on_one_thread<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+    #[cfg(feature = "parallel")]
+    {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(1)
+            .build()
+            .expect("one-thread pool")
+            .install(f)
+    }
+    #[cfg(not(feature = "parallel"))]
+    {
+        f()
+    }
+}
 
 /// Tests that lexicase selection produces higher case-score variance across
 /// surviving genotypes than tournament on a matched-effort multi-case benchmark (SEL-02 criterion 4).
@@ -21,9 +46,6 @@ fn test_lexicase_produces_more_specialists_than_tournament() {
         rng,
         traits::VectorFitness,
     };
-
-    // Use a fixed seed for deterministic test behavior
-    rng::set_seed(Some(42));
 
     const K: usize = 5; // number of cases
     const N_SPECIALISTS: usize = 50; // 5 groups × 10 specialists
@@ -67,22 +89,30 @@ fn test_lexicase_produces_more_specialists_than_tournament() {
     // Clone for tournament
     let pop_tour = pop.clone();
 
-    // --- Lexicase selection ---
-    let lex_config = SelectionConfiguration {
-        method: Selection::Lexicase,
-        number_of_couples: COUPLES,
-        ..Default::default()
-    };
-    let lex_pairs = factory_lexicase(&mut pop, lex_config, 1).expect("lexicase selection failed");
+    // The fixed seed and both selections run on the same one-thread pool.
+    let (lex_pairs, tour_pairs) = on_one_thread(|| {
+        rng::set_seed(Some(42));
 
-    // --- Tournament selection ---
-    let tour_config = SelectionConfiguration {
-        method: Selection::Tournament,
-        number_of_couples: COUPLES,
-        ..Default::default()
-    };
-    let tour_pairs =
-        selection::factory(&pop_tour, tour_config, 1, 2).expect("tournament selection failed");
+        // --- Lexicase selection ---
+        let lex_config = SelectionConfiguration {
+            method: Selection::Lexicase,
+            number_of_couples: COUPLES,
+            ..Default::default()
+        };
+        let lex_pairs =
+            factory_lexicase(&mut pop, lex_config, 1).expect("lexicase selection failed");
+
+        // --- Tournament selection ---
+        let tour_config = SelectionConfiguration {
+            method: Selection::Tournament,
+            number_of_couples: COUPLES,
+            ..Default::default()
+        };
+        let tour_pairs =
+            selection::factory(&pop_tour, tour_config, 1, 2).expect("tournament selection failed");
+
+        (lex_pairs, tour_pairs)
+    });
 
     // Compute average per-case variance across selected individuals.
     // Higher variance = more diverse case-score profiles = more specialists selected.
