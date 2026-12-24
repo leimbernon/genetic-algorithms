@@ -51,11 +51,14 @@ use rand::rngs::SmallRng;
 use rand::SeedableRng;
 use std::cell::Cell;
 use std::marker::PhantomData;
-use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-/// Global seed value. Negative means "no seed" (entropy-based).
-/// Non-negative values are interpreted as `u64` seeds.
-static SEED: AtomicI64 = AtomicI64::new(-1);
+/// Global seed value, meaningful only while [`SEEDED`] is `true`. It keeps all
+/// 64 bits, so every `u64` seed is valid.
+static SEED: AtomicU64 = AtomicU64::new(0);
+
+/// Whether a global seed is set. `false` means "no seed" (entropy-based).
+static SEEDED: AtomicBool = AtomicBool::new(false);
 
 /// Global monotonic counter used to derive unique but deterministic seeds
 /// from the base seed. Each legacy call to [`make_rng`] increments this counter.
@@ -280,11 +283,13 @@ fn stream_seed(s: u64, a: u64, b: u64) -> u64 {
 pub fn set_seed(seed: Option<u64>) {
     match seed {
         Some(s) => {
-            SEED.store(s as i64, Ordering::Release);
-            COUNTER.store(0, Ordering::Release);
+            SEED.store(s, Ordering::Relaxed);
+            COUNTER.store(0, Ordering::Relaxed);
+            // Publishes `SEED` and `COUNTER` to readers that see the flag.
+            SEEDED.store(true, Ordering::Release);
         }
         None => {
-            SEED.store(-1, Ordering::Release);
+            SEEDED.store(false, Ordering::Release);
         }
     }
 }
@@ -333,9 +338,8 @@ pub fn make_rng() -> SmallRng {
 
 /// The 3.1 body of [`make_rng`]: the global seed and counter.
 fn legacy_make_rng() -> SmallRng {
-    let raw = SEED.load(Ordering::Acquire);
-    if raw >= 0 {
-        let base_seed = raw as u64;
+    if SEEDED.load(Ordering::Acquire) {
+        let base_seed = SEED.load(Ordering::Relaxed);
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         // Combine base seed with counter via a simple mixing function
         // to avoid correlated streams.

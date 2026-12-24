@@ -500,3 +500,24 @@ fn legacy_shim_formula() {
     let e1 = rng::make_rng().random::<u64>();
     assert_ne!(e0, e1, "entropy draws differ");
 }
+
+/// Seeds of 2^63 and above are real seeds: they must not fall back to entropy.
+#[test]
+fn legacy_shim_accepts_seeds_above_i64_max() {
+    let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+    for seed in [1u64 << 63, u64::MAX] {
+        rng::set_seed(Some(seed));
+        let d0 = rng::make_rng().random::<u64>();
+        let d1 = rng::make_rng().random::<u64>();
+        let want0 =
+            SmallRng::seed_from_u64(seed.wrapping_mul(6_364_136_223_846_793_005)).random::<u64>();
+        let want1 =
+            SmallRng::seed_from_u64(seed.wrapping_add(1).wrapping_mul(6_364_136_223_846_793_005))
+                .random::<u64>();
+        assert_eq!(d0, want0, "seed {seed}, draw 0");
+        assert_eq!(d1, want1, "seed {seed}, draw 1");
+    }
+
+    rng::set_seed(None);
+}
