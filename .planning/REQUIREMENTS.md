@@ -61,7 +61,7 @@ Minor release — additive APIs only. `run()` signatures unchanged. Every item c
 
 Each one is fixed, or documented with the reason for not fixing it.
 
-- [x] **REV-01**: Jobs that a rayon worker runs while user code waits do not draw from the waiting item's stream (WR-01)
+- [x] **REV-01**: Jobs that a rayon worker runs while user code waits do not draw from the waiting item's stream (WR-01) — closed as a documented limit, not fixed: rayon gives the engine no way to set the context of a job it did not create
 - [x] **REV-02**: Migration draws are pinned by a test, and the zdt1 golden checks more than the front size (WR-02)
 - [x] **REV-03**: Island loop bodies are shared across the `parallel` cfg gates (WR-03)
 - [x] **REV-04**: The seed-holder thread in `tests/test_rng_isolation.rs` stops when an assertion fails (IN-01)
