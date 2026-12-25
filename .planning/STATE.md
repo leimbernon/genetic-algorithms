@@ -5,11 +5,11 @@ milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 97
 current_phase_name: Close the Per-Run RNG Review Findings
 status: planning
-stopped_at: Phase 96.1 complete, ready to plan Phase 97
-last_updated: "2026-12-25T11:26:40.879Z"
+stopped_at: Phase 97 context gathered
+last_updated: "2026-12-25T11:32:22.144Z"
 last_activity: 2026-12-25
 last_activity_desc: Phase 96.1 complete, transitioned to Phase 97
-state_head: c107c1beaed570403adb5b2279c8c4d4e71c61db
+state_head: eca8d837b940318f819953214fa5fbbb1ad3a16c
 progress:
   total_phases: 16
   completed_phases: 8
@@ -119,11 +119,11 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-24T21:53:52.045Z
-Stopped at: Phase 96.1 complete, ready to plan Phase 97
-Resume file: None
+Last session: 2026-12-25T11:32:21.713Z
+Stopped at: Phase 97 context gathered
+Resume file: .planning/phases/97-close-the-per-run-rng-review-findings/97-CONTEXT.md
 
-Next: `/gsd-discuss-phase 97`
+Next: `/gsd-plan-phase 97`
 
 ## Performance Metrics
 
