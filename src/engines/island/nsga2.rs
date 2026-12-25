@@ -279,28 +279,21 @@ where
             // Wrap in ParetoIndividual and evaluate objectives via VectorFitness,
             // with one stream per individual of this island.
             let (items, _fork) = crate::rng::fork();
+            let evaluate = |(i, mut chrom): (usize, U)| {
+                let _item = items.enter(i);
+                chrom.calculate_fitness();
+                let objectives = chrom.fitness_values().to_vec();
+                ParetoIndividual::new(chrom, objectives)
+            };
             #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
             let population: Vec<ParetoIndividual<U>> = chromosomes
                 .into_par_iter()
                 .enumerate()
-                .map(|(i, mut chrom)| {
-                    let _item = items.enter(i);
-                    chrom.calculate_fitness();
-                    let objectives = chrom.fitness_values().to_vec();
-                    ParetoIndividual::new(chrom, objectives)
-                })
+                .map(evaluate)
                 .collect();
             #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
-            let population: Vec<ParetoIndividual<U>> = chromosomes
-                .into_iter()
-                .enumerate()
-                .map(|(i, mut chrom)| {
-                    let _item = items.enter(i);
-                    chrom.calculate_fitness();
-                    let objectives = chrom.fitness_values().to_vec();
-                    ParetoIndividual::new(chrom, objectives)
-                })
-                .collect();
+            let population: Vec<ParetoIndividual<U>> =
+                chromosomes.into_iter().enumerate().map(evaluate).collect();
 
             self.islands.push(population);
             crate::log_debug!(
