@@ -1258,3 +1258,94 @@ fn test_epsilon_lexicase_selection_via_trait_returns_error() {
         result
     );
 }
+
+// --- Fitness-proportionate selection: any fitness works (Phase 98, DEF-03) ---
+
+/// The two operators that weigh by fitness.
+const PROPORTIONATE: [Selection; 2] = [
+    Selection::RouletteWheel,
+    Selection::StochasticUniversalSampling,
+];
+
+/// A seeded OneMax run over `Binary`: 24 genes, population 20, 10 generations. `shift` is
+/// added to the fitness, so that `-24.0` makes every value 0 or less. Returns the
+/// fingerprint of the final population and how often the fitness function was called.
+fn proportionate_run(method: Selection, shift: f64) -> (u64, usize) {
+    use genetic_algorithms::chromosomes::Binary as BinaryChromosome;
+    use genetic_algorithms::configuration::ProblemSolving;
+    use genetic_algorithms::ga::Ga;
+    use genetic_algorithms::genotypes::Binary as BinaryGene;
+    use genetic_algorithms::initializers::binary_random_initialization;
+    use genetic_algorithms::operations::{Crossover, Mutation};
+    use genetic_algorithms::traits::{
+        ChromosomeT, ConfigurationT, CrossoverConfig, LinearChromosome, MutationConfig,
+        SelectionConfig, StoppingConfig,
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&calls);
+    let mut ga: Ga<BinaryChromosome> = Ga::new()
+        .with_population_size(20)
+        .with_number_of_couples(10)
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(24))
+        .with_max_generations(10)
+        .with_problem_solving(ProblemSolving::Maximization)
+        .with_selection_method(method)
+        .with_crossover_method(Crossover::SinglePoint)
+        .with_mutation_method(Mutation::BitFlip)
+        .with_initialization_fn(binary_random_initialization)
+        .with_fitness_fn(move |genes: &[BinaryGene]| {
+            counter.fetch_add(1, Ordering::Relaxed);
+            genes.iter().filter(|g| g.value).count() as f64 + shift
+        })
+        .with_rng_seed(7)
+        .build()
+        .expect("GA build should succeed");
+    let population = ga.run().expect("GA run should succeed");
+    let step = |h: u64, x: u64| (h ^ x).wrapping_mul(0x100000001b3);
+    let mut h = 0xcbf29ce484222325u64;
+    for c in population
+        .chromosomes
+        .iter()
+        .chain(std::iter::once(&population.best_chromosome))
+    {
+        for g in c.dna() {
+            h = step(h, u64::from(g.value));
+        }
+        h = step(h, c.fitness().to_bits());
+    }
+    (h, calls.load(Ordering::Relaxed))
+}
+
+/// The fingerprints of `proportionate_run` with a positive fitness, recorded before the
+/// weights changed (Phase 98, D-03 and D-15): a population with no negative fitness and a
+/// positive total must choose the same parents as before. The run has an integer fitness
+/// and no libm function, so the values hold on every platform.
+#[cfg(target_pointer_width = "64")]
+const PROPORTIONATE_PINS: [(&str, Selection, u64); 2] = [
+    (
+        "RouletteWheel",
+        Selection::RouletteWheel,
+        0x62d7ff5cef7d50b0,
+    ),
+    (
+        "StochasticUniversalSampling",
+        Selection::StochasticUniversalSampling,
+        0xc6c26bc3b16e8301,
+    ),
+];
+
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn proportionate_positive_pins() {
+    let mut failures = Vec::new();
+    for (name, method, pin) in PROPORTIONATE_PINS {
+        let (got, _) = proportionate_run(method, 0.0);
+        if got != pin {
+            failures.push(format!("{name}: got {got:#018x}, pin {pin:#018x}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
