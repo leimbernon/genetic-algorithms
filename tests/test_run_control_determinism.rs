@@ -17,9 +17,19 @@
 //! Only `PIN_ISLAND_NSGA2` was re-pinned in Phase 94. `PIN_ISLAND_GA` and `PIN_NSGA2`
 //! did not move, because their pin problems end at the optimum: the `IslandGa` best is
 //! all ones, and the `Nsga2Ga` front is 12 copies of the all-zeros individual. Those two
-//! move only when a change also stops a run from converging. `PIN_ISLAND_GA_NOISY` and
-//! `PIN_NSGA2_NOISY` cover the draws: their fitness adds a random draw, so the result
-//! changes whenever the streams do. They are pinned on 64-bit targets only, where
+//! move only when a change also stops a run from converging. `PIN_ISLAND_GA_NOISY`,
+//! `PIN_NSGA2_NOISY` and `PIN_ISLAND_NSGA2_NOISY` cover the draws: their fitness adds a
+//! random draw, so the result changes whenever the streams do. `PIN_ISLAND_NSGA2_NOISY`
+//! is the one that covers the streams of the initial evaluation of `IslandNsga2Ga`.
+//!
+//! `PINS_ISLAND_MIGRATION` covers the migration draws: one value for each policy that
+//! draws (`RandomReplaceWorst`, `TournamentMigrant` and `RandomReplaceRandom`), from four
+//! islands on a fully connected topology, each value hashing every individual of every
+//! island. `BestReplaceWorst` never draws, so no pin can show a change in its draws; it is
+//! the policy behind the island pins above. `IslandNsga2Ga` migrates without drawing
+//! (`migrate_pareto`), so it has no migration pin.
+//!
+//! All of these `_NOISY` and migration values are pinned on 64-bit targets only, where
 //! `SmallRng` is the same generator.
 //!
 //! # Why a dedicated test binary
@@ -38,7 +48,11 @@ use genetic_algorithms::ga::TerminationCause;
 use genetic_algorithms::genotypes::Binary as BinaryGene;
 use genetic_algorithms::initializers::binary_random_initialization;
 use genetic_algorithms::island::configuration::IslandConfiguration;
+#[cfg(target_pointer_width = "64")]
+use genetic_algorithms::island::configuration::MigrationPolicy;
 use genetic_algorithms::island::nsga2::IslandNsga2Ga;
+#[cfg(target_pointer_width = "64")]
+use genetic_algorithms::island::topology::MigrationTopology;
 use genetic_algorithms::island::IslandGa;
 use genetic_algorithms::multi_objective::pareto::ParetoIndividual as MoParetoIndividual;
 use genetic_algorithms::nsga2::configuration::Nsga2Configuration;
@@ -50,7 +64,7 @@ use genetic_algorithms::traits::{
     SelectionConfig, StoppingConfig, VectorFitness,
 };
 
-// The noisy NSGA-II fixture of the determinism binary.
+// The island setup and the noisy NSGA-II fixtures of the determinism binary.
 #[cfg(target_pointer_width = "64")]
 #[allow(dead_code)]
 mod rng_engines;
@@ -60,7 +74,9 @@ const SEED: u64 = 42;
 /// Seeded `run()` fingerprints. The sequential build (`--no-default-features`) gives the
 /// same values. `PIN_ISLAND_GA` and `PIN_NSGA2` date from c886516;
 /// `PIN_ISLAND_NSGA2` was re-pinned in Phase 94. See the module comment for what each
-/// value can detect. The `_NOISY` values date from the Phase 94 gap closure.
+/// value can detect. The `_NOISY` values of `IslandGa` and `Nsga2Ga` date from the Phase 94
+/// gap closure; `PIN_ISLAND_NSGA2_NOISY` and `PINS_ISLAND_MIGRATION` date from Phase 97 and
+/// were captured on the code before the refactor of the same phase.
 const PIN_ISLAND_GA: u64 = 0xaad0513c9bbea7d5;
 const PIN_NSGA2: u64 = 0x40afc6ef52734a25;
 const PIN_ISLAND_NSGA2: u64 = 0xd3f7ec18a0f85725;
@@ -68,6 +84,16 @@ const PIN_ISLAND_NSGA2: u64 = 0xd3f7ec18a0f85725;
 const PIN_ISLAND_GA_NOISY: u64 = 0xcecf62896973d8e2;
 #[cfg(target_pointer_width = "64")]
 const PIN_NSGA2_NOISY: u64 = 0x8276af788e2e4d9c;
+#[cfg(target_pointer_width = "64")]
+const PIN_ISLAND_NSGA2_NOISY: u64 = 0xf78560e0a90c8a08;
+/// One value per migration policy that draws. `BestReplaceWorst` never draws, and it is
+/// the policy behind the island pins above.
+#[cfg(target_pointer_width = "64")]
+const PINS_ISLAND_MIGRATION: [(MigrationPolicy, u64); 3] = [
+    (MigrationPolicy::RandomReplaceWorst, 0x2c24021c327a4f07),
+    (MigrationPolicy::TournamentMigrant, 0xaf0f204af66b0415),
+    (MigrationPolicy::RandomReplaceRandom, 0xe276aa54b2624dc5),
+];
 const ISLAND_GENERATIONS: usize = 12;
 
 /// Two-objective binary chromosome: the ones in the first half and the ones in the
@@ -272,18 +298,42 @@ fn run_island() -> u64 {
     island_fingerprint(&best)
 }
 
+/// The number of ones plus one draw, so the result depends on the streams.
+#[cfg(target_pointer_width = "64")]
+fn noisy_ones(dna: &[BinaryGene]) -> f64 {
+    use rand::Rng;
+    let ones = dna.iter().filter(|g| g.value).count() as f64;
+    ones + 1e-3 * genetic_algorithms::rng::make_rng().random::<f64>()
+}
+
 /// `IslandGa` with a draw in the fitness, so the result depends on the streams.
 #[cfg(target_pointer_width = "64")]
 fn run_island_noisy() -> u64 {
-    use rand::Rng;
     let best = island_engine()
-        .with_fitness_fn(|dna: &[BinaryGene]| {
-            let ones = dna.iter().filter(|g| g.value).count() as f64;
-            ones + 1e-3 * genetic_algorithms::rng::make_rng().random::<f64>()
-        })
+        .with_fitness_fn(noisy_ones)
         .run()
         .expect("IslandGa run");
     island_fingerprint(&best)
+}
+
+/// One seeded `IslandGa` run of four islands under `policy` and a fully connected
+/// topology, with the noisy fitness. The value hashes the DNA and the fitness of every
+/// individual of every island, in island order and then individual order, so a change in
+/// the migration draws of any source island shows (the other pins hash only the best).
+#[cfg(target_pointer_width = "64")]
+fn run_island_migration(policy: MigrationPolicy) -> u64 {
+    let mut engine = IslandGa::<BinaryChromosome>::new(
+        rng_engines::island_setup(policy, MigrationTopology::FullyConnected),
+        island_ga_config(),
+    )
+    .with_initialization_fn(binary_random_initialization)
+    .with_fitness_fn(noisy_ones);
+    engine.run().expect("IslandGa run");
+    fnv(engine
+        .islands
+        .iter()
+        .flat_map(|island| &island.chromosomes)
+        .map(island_fingerprint))
 }
 
 /// The ways to run an NSGA-II engine that must all give the bits of `run()`.
@@ -507,5 +557,19 @@ fn seeded_output_is_unchanged_by_run_control() {
             PIN_NSGA2_NOISY,
             "Nsga2Ga::run changed its seeded draws"
         );
+        assert_eq!(
+            on_one_thread(
+                || rng_engines::run_island_nsga2(rng_engines::island_nsga2_engine(Some(SEED)))
+            ),
+            PIN_ISLAND_NSGA2_NOISY,
+            "IslandNsga2Ga::run changed its seeded draws"
+        );
+        for (policy, pin) in PINS_ISLAND_MIGRATION {
+            assert_eq!(
+                on_one_thread(move || run_island_migration(policy)),
+                pin,
+                "{policy:?}: IslandGa changed its seeded migration draws"
+            );
+        }
     }
 }

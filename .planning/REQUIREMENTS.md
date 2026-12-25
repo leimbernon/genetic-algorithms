@@ -61,11 +61,11 @@ Minor release — additive APIs only. `run()` signatures unchanged. Every item c
 
 Each one is fixed, or documented with the reason for not fixing it.
 
-- [ ] **REV-01**: Jobs that a rayon worker runs while user code waits do not draw from the waiting item's stream (WR-01)
-- [ ] **REV-02**: Migration draws are pinned by a test, and the zdt1 golden checks more than the front size (WR-02)
-- [ ] **REV-03**: Island loop bodies are shared across the `parallel` cfg gates (WR-03)
-- [ ] **REV-04**: The seed-holder thread in `tests/test_rng_isolation.rs` stops when an assertion fails (IN-01)
-- [ ] **REV-05**: The `rng` module docs name `IslandGa::initialize()` as an exception to the 3.1 behaviour (IN-02)
+- [x] **REV-01**: Jobs that a rayon worker runs while user code waits do not draw from the waiting item's stream (WR-01) — closed as a documented limit, not fixed: rayon gives the engine no way to set the context of a job it did not create
+- [x] **REV-02**: Migration draws are pinned by a test, and the zdt1 golden checks more than the front size (WR-02)
+- [x] **REV-03**: Island loop bodies are shared across the `parallel` cfg gates (WR-03)
+- [x] **REV-04**: The seed-holder thread in `tests/test_rng_isolation.rs` stops when an assertion fails (IN-01)
+- [x] **REV-05**: The `rng` module docs name `IslandGa::initialize()` as an exception to the 3.1 behaviour (IN-02)
 
 ### Run loop consolidation (#307)
 
@@ -150,11 +150,11 @@ Each one is reproduced first with a failing test and fixed without breaking the 
 | GATE-03 | Phase 96 | Complete |
 | GATE-04 | Phase 96 | Complete |
 | TEST-01 | Phase 96.1 | Complete |
-| REV-01 | Phase 97 | Pending |
-| REV-02 | Phase 97 | Pending |
-| REV-03 | Phase 97 | Pending |
-| REV-04 | Phase 97 | Pending |
-| REV-05 | Phase 97 | Pending |
+| REV-01 | Phase 97 | Complete |
+| REV-02 | Phase 97 | Complete |
+| REV-03 | Phase 97 | Complete |
+| REV-04 | Phase 97 | Complete |
+| REV-05 | Phase 97 | Complete |
 | DEF-01 | Phase 98 | Pending |
 | DEF-02 | Phase 98 | Pending |
 | DEF-03 | Phase 98 | Pending |

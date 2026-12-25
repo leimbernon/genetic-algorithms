@@ -190,7 +190,7 @@ Full archive: `.planning/milestones/v3.1.0-ROADMAP.md`
 - [x] **Phase 95: Operator Compatibility Checks for Island and NSGA-II** — `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` reject operators that are invalid for the chromosome at `build()` (#308) (completed 2026-12-24)
 - [x] **Phase 96: Clippy Gate Without Default Features** — clippy clean with `--no-default-features` and enforced by CI (#304); `test_suite_s` report-only in `build-perf-gate` (completed 2026-12-24)
 - [x] **Phase 96.1: Fix the Flaky Baldwinian Penalty Test** (INSERTED) — the test that failed in 1-2 % of runs passes every time, with its cause known (#313) (completed 2026-12-25)
-- [ ] **Phase 97: Close the Per-Run RNG Review Findings** — the five open Phase 94 findings fixed, or documented with the reason (#305)
+- [x] **Phase 97: Close the Per-Run RNG Review Findings** — the five open Phase 94 findings fixed, or documented with the reason (#305) (completed 2026-12-25)
 - [ ] **Phase 98: Pre-Release Audit Defects** — the six defects recorded by the v3.2.0 audit reproduced and fixed without breaking the API (#306)
 - [ ] **Phase 99: Multi-Objective Fitness as Closures** — objective closures on `Nsga2Ga` and `IslandNsga2Ga`, with the built-in chromosomes (#309)
 - [ ] **Phase 100: Stagnation and Convergence Stopping for IslandGa** — `IslandGa` honours the stagnation limit and the convergence threshold (#310)
@@ -542,14 +542,14 @@ Plans:
   - Pin the migration draws (WR-02) before sharing the loop bodies (WR-03), so the refactor is checked by the pin.
   - Verifying this phase closes #305.
 
-**Plans**: 2 plans
+**Plans**: 2/2 plans executed
 
 Plans:
 **Wave 1**
-- [ ] 97-01-PLAN.md — Tracer: migration pins over all islands and a noisy IslandNsga2Ga pin; then the zdt1 golden over the front points, and the shared closure in the initial evaluation of IslandNsga2Ga (REV-02, REV-03)
+- [x] 97-01-PLAN.md — Tracer: migration pins over all islands and a noisy IslandNsga2Ga pin; then the zdt1 golden over the front points, and the shared closure in the initial evaluation of IslandNsga2Ga (REV-02, REV-03)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 97-02-PLAN.md — The limit of seeded runs in the docs, final state of the Phase 94 findings and the phase gate (REV-01, REV-04, REV-05)
+- [x] 97-02-PLAN.md — The limit of seeded runs in the docs, final state of the Phase 94 findings and the phase gate (REV-01, REV-04, REV-05)
 
 ### Phase 98: Pre-Release Audit Defects
 
@@ -725,7 +725,7 @@ Phases execute in numeric order (90 → 91 → 92 → 93 → 94 → 95 → 96 �
 | 95. Operator Compatibility Checks for Island and NSGA-II | 2/2 | Complete | 2026-12-24 |
 | 96. Clippy Gate Without Default Features | 2/2 | Complete | 2026-12-24 |
 | 96.1. Fix the Flaky Baldwinian Penalty Test (INSERTED) | 0/0 | Complete | 2026-12-25 |
-| 97. Close the Per-Run RNG Review Findings | 0/0 | Not started | - |
+| 97. Close the Per-Run RNG Review Findings | 2/2 | Complete | 2026-12-25 |
 | 98. Pre-Release Audit Defects | 0/0 | Not started | - |
 | 99. Multi-Objective Fitness as Closures | 0/0 | Not started | - |
 | 100. Stagnation and Convergence Stopping for IslandGa | 0/0 | Not started | - |

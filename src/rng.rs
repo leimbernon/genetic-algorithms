@@ -23,12 +23,17 @@
 //!
 //! A user closure (fitness, repair, a batch evaluator) that calls [`make_rng`] while
 //! the engine runs it inside a work item draws from that item's stream. That keeps a
-//! seeded run reproducible even when the closure draws. A closure that starts its own
-//! rayon work and calls [`make_rng`] inside it is not covered: those threads are not
-//! inside the item. The same holds for a repair function or a custom operator that
-//! uses rayon while other work that calls [`make_rng`] shares the pool: the waiting
-//! thread can pick up a foreign job, which then draws from the item's stream. Run
-//! such work in a rayon pool of its own.
+//! seeded run reproducible even when the closure draws.
+//!
+//! A closure that runs inside a work item (fitness, repair, batch evaluator, local
+//! search or custom operator) and starts its own rayon work is not covered. A draw
+//! inside that rayon work can run on a thread that is not inside the item. Drawing
+//! later is enough to be affected too, when other [`make_rng`] work shares the pool:
+//! while the closure waits, its thread can pick up such a job, which then draws from
+//! the stream of the item. rayon gives the engine no way to set the context of a job
+//! it did not create. Run the other [`make_rng`] work in a rayon pool of its own.
+//! That does not help draws inside the closure's own rayon work: keep that work
+//! sequential, or give each of its jobs a generator from [`make_rng_stream`].
 //!
 //! # Reproducibility
 //!

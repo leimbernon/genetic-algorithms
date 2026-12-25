@@ -2,7 +2,10 @@
 ///
 /// Each test runs the corresponding example binary with `--seed 42` and
 /// asserts that the best-fitness (or Pareto front summary) line in stdout
-/// matches the expected value stored in `tests/golden/<name>.txt`.
+/// matches the expected value stored in `tests/golden/<name>.txt`. For
+/// nsga2_zdt1 the test compares the summary line and the 10 front points the
+/// example samples (`f1` and `f2` to 4 decimals), not the whole front: a change
+/// below 4 decimals, or only in the other points, can pass.
 ///
 /// These tests use `include_str!` so that a missing .txt file is a compile
 /// error rather than a runtime panic.
@@ -65,14 +68,24 @@ fn golden_nsga2_zdt1() {
         .expect("failed to run nsga2_zdt1 example");
 
     let stdout = String::from_utf8_lossy(&output.stdout);
+    if !stdout
+        .lines()
+        .any(|l| l.contains("Completed. Pareto front:"))
+    {
+        panic!(
+            "nsga2_zdt1 stdout did not contain 'Completed. Pareto front:'\nFull stdout:\n{stdout}"
+        );
+    }
+    // The count line and the sampled front points, in the order the example prints them.
     let captured = stdout
         .lines()
-        .find(|l| l.contains("Completed. Pareto front:"))
-        .unwrap_or_else(|| panic!("nsga2_zdt1 stdout did not contain 'Completed. Pareto front:'\nFull stdout:\n{stdout}"));
+        .filter(|l| l.contains("Completed. Pareto front:") || l.starts_with("  f1="))
+        .collect::<Vec<_>>()
+        .join("\n");
 
     assert_eq!(
         captured, expected,
-        "nsga2_zdt1 golden output mismatch:\n  got:      {captured}\n  expected: {expected}"
+        "nsga2_zdt1 golden output mismatch:\n  got:\n{captured}\n  expected:\n{expected}"
     );
 }
 

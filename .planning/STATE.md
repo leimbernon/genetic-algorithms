@@ -2,39 +2,39 @@
 gsd_state_version: "1.0"
 milestone: v3.2.0
 milestone_name: Run Control, Reproducibility & Constraint Fixes
-current_phase: 97
-current_phase_name: Close the Per-Run RNG Review Findings
-status: executing
-stopped_at: Phase 97 context gathered
-last_updated: "2026-12-25T11:49:58.879Z"
+current_phase: 98
+current_phase_name: Pre-Release Audit Defects
+status: planning
+stopped_at: Phase 97 complete, ready to plan Phase 98
+last_updated: "2026-12-25T12:18:01.762Z"
 last_activity: 2026-12-25
-last_activity_desc: Phase 96.1 complete, transitioned to Phase 97
-state_head: 3da2cc9f2a4e17373a6a67a19d851506858f48a3
+last_activity_desc: Phase 97 complete, transitioned to Phase 98
+state_head: 44738c4e5c61fa32587323822bbca50eb607adb5
 progress:
   total_phases: 16
-  completed_phases: 8
+  completed_phases: 9
   total_plans: 25
-  completed_plans: 23
-  percent: 50
+  completed_plans: 25
+  percent: 56
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-24)
+See: .planning/PROJECT.md (updated 2026-12-25)
 
 **Core value:** Users can solve complex optimization problems with composable, performant genetic algorithms — without fighting the library
-**Current focus:** Phase 97 — Close the Per-Run RNG Review Findings
+**Current focus:** Phase 98 — Pre-Release Audit Defects
 
 ## Current Position
 
-Phase: 97 (Close the Per-Run RNG Review Findings) — READY TO EXECUTE
+Phase: 98 — Pre-Release Audit Defects
 Plan: Not started
-Status: Ready to execute
-Last activity: 2026-12-25 — Phase 96.1 complete, transitioned to Phase 97
+Status: Ready to plan
+Last activity: 2026-12-25 — Phase 97 complete, transitioned to Phase 98
 
-Progress: [█████░░░░░] 50%
+Progress: [██████░░░░] 56%
 
 ## Accumulated Context
 
@@ -119,11 +119,11 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-25T11:32:21.713Z
-Stopped at: Phase 97 context gathered
-Resume file: .planning/phases/97-close-the-per-run-rng-review-findings/97-CONTEXT.md
+Last session: 2026-12-25T12:09:11.694Z
+Stopped at: Phase 97 complete, ready to plan Phase 98
+Resume file: None
 
-Next: `/gsd-plan-phase 97`
+Next: `/gsd-discuss-phase 98`
 
 ## Performance Metrics
 
@@ -152,6 +152,8 @@ Next: `/gsd-plan-phase 97`
 | Phase 95 P02 | 20 min | 3 tasks | 12 files |
 | Phase 96 P01 | 6 min | 2 tasks | 5 files |
 | Phase 96 P02 | 13 min | 2 tasks | 6 files |
+| Phase 97 P01 | 5 min | 3 tasks | 4 files |
+| Phase 97 P02 | 10 min | 2 tasks | 4 files |
 
 ## Decisions
 
@@ -189,3 +191,6 @@ Next: `/gsd-plan-phase 97`
 - [Phase 96]: log_disabled! macro (three arms, if false) replaces the four disabled log macros; arguments are used, never evaluated
 - [Phase 96]: test_suite_s is report-only in build-perf-gate; other metrics and 2% tolerance unchanged
 - [Phase 96]: 96-02: CHANGELOG records Phase 96; MIGRATION.md untouched since nothing changes for upgrading users
+- [Phase 97]: 97-01: migration pins use a binary fixture (4 islands, FullyConnected), captured before the D-08 refactor; PIN_ISLAND_NSGA2_NOISY added so the refactor is guarded by a pin that reaches island/nsga2.rs
+- [Phase 97]: 97-01: zdt1 golden compares the count line and 10 sampled front points to 4 decimals (10 of 100 points); limit stated in the file comment
+- [Phase 97]: WR-01 is closed by documentation: rayon gives the engine no way to set the context of a job it did not create; the workaround is a separate rayon pool for the other make_rng() work
