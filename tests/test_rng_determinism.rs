@@ -532,7 +532,7 @@ fn bitflip_run(crossover: Crossover, seed: u64) -> u64 {
     fingerprint(population, |g| u64::from(g.value))
 }
 
-fn swap_run(seed: u64) -> u64 {
+fn swap_run(mutation: Mutation, seed: u64) -> u64 {
     let alphabet: Vec<i32> = (0..10).collect();
     let mut ga: Ga<UniqueChromosome<i32>> = Ga::new()
         .with_population_size(40)
@@ -541,7 +541,7 @@ fn swap_run(seed: u64) -> u64 {
         .with_problem_solving(ProblemSolving::Maximization)
         .with_selection_method(Selection::Random)
         .with_crossover_method(Crossover::Pmx)
-        .with_mutation_method(Mutation::Swap)
+        .with_mutation_method(mutation)
         .with_survivor_method(Survivor::Fitness)
         .with_initialization_fn(move |_n, _| unique_random_initialization(&alphabet))
         .with_fitness_fn(|dna: &[UniqueGenotype<i32>]| {
@@ -577,7 +577,9 @@ fn operator_families_thread_count_independent() {
     assert_same_on_pools("MultiPoint + BitFlip", || {
         bitflip_run(Crossover::MultiPoint, 42)
     });
-    assert_same_on_pools("Pmx + Swap on a permutation", || swap_run(42));
+    assert_same_on_pools("Pmx + Swap on a permutation", || {
+        swap_run(Mutation::Swap, 42)
+    });
 }
 
 // ─── The lexicase loop (Plan 93-02) ───────────────────────────────────────────
@@ -677,6 +679,34 @@ fn cross_build_pin() {
             if got != pin {
                 failures.push(format!(
                     "{name}: pool of {n}: got {got:#018x}, pin {pin:#018x}"
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The fingerprints of a seeded `Ga` over `UniqueChromosome` (no groups) with Pmx and
+/// Swap or Inversion, seed 42. They were recorded before `Swap` and `Inversion` became
+/// group-aware (Phase 98): a chromosome without groups must make the same draws as
+/// before. The run has an integer fitness and no libm function, so the values hold on
+/// every platform.
+#[cfg(target_pointer_width = "64")]
+const GROUPLESS_MUTATION_PINS: [(&str, Mutation, u64); 2] = [
+    ("Pmx + Swap", Mutation::Swap, 0xb3b4d4f4513dff88),
+    ("Pmx + Inversion", Mutation::Inversion, 0xc47882b2d57bcf84),
+];
+
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn groupless_mutation_pins() {
+    let mut failures = Vec::new();
+    for (label, mutation, pin) in GROUPLESS_MUTATION_PINS {
+        for &n in &POOLS {
+            let got = on_pool(n, || swap_run(mutation.clone(), 42));
+            if got != pin {
+                failures.push(format!(
+                    "{label}: pool of {n}: got {got:#018x}, pin {pin:#018x}"
                 ));
             }
         }
