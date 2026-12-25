@@ -130,6 +130,7 @@ Eliminated unnecessary heap allocations, reduced algorithmic complexity, and imp
 - ✓ Clippy clean with `--no-default-features` and run in CI (`clippy_no_default`); `test_suite_s` is report-only in `build-perf-gate` — v3.2.0 Phase 96 (#304, GATE-03/04)
 - ✓ The flaky Baldwinian penalty test has a known cause and is fixed — v3.2.0 Phase 96.1 (#313, TEST-01)
 - ✓ Per-run RNG review findings closed: migration draws and the zdt1 front points are pinned; the limit for closures that start rayon work is documented, not fixed — v3.2.0 Phase 97 (#305, REV-01..05)
+- ✓ Audit defects fixed: `Ga` runs `MultiUniqueChromosome` from a template, the CMA/PSO/EDA observers are called, roulette and SUS accept any fitness, `SmsEmoaGa` works with 3 or more objectives, `learning_rate` and `c` of AOS take effect, two unused traits deprecated — v3.2.0 Phase 98 (#306, DEF-01..05)
 
 ### Active
 
@@ -142,7 +143,6 @@ Eliminated unnecessary heap allocations, reduced algorithmic complexity, and imp
 - [x] MSRV raised to 1.95, CI job on the MSRV, CHANGELOG/README updated — #299
 - [ ] `build-perf-gate` green with its cause confirmed — #303
 - [ ] Standard and lexicase run loops share one inner loop — #307
-- [ ] Known defects from the v3.2.0 pre-release audit fixed — #306
 - [x] `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` reject incompatible operators at `build()` — #308
 - [ ] Objective closures on `Nsga2Ga` and `IslandNsga2Ga` — #309
 - [ ] `IslandGa` honours the stagnation limit and the convergence threshold — #310
@@ -244,4 +244,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-12-25 after Phase 97*
+*Last updated: 2026-12-25 after Phase 98*

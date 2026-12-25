@@ -191,7 +191,7 @@ Full archive: `.planning/milestones/v3.1.0-ROADMAP.md`
 - [x] **Phase 96: Clippy Gate Without Default Features** — clippy clean with `--no-default-features` and enforced by CI (#304); `test_suite_s` report-only in `build-perf-gate` (completed 2026-12-24)
 - [x] **Phase 96.1: Fix the Flaky Baldwinian Penalty Test** (INSERTED) — the test that failed in 1-2 % of runs passes every time, with its cause known (#313) (completed 2026-12-25)
 - [x] **Phase 97: Close the Per-Run RNG Review Findings** — the five open Phase 94 findings fixed, or documented with the reason (#305) (completed 2026-12-25)
-- [ ] **Phase 98: Pre-Release Audit Defects** — the six defects recorded by the v3.2.0 audit reproduced and fixed without breaking the API (#306)
+- [x] **Phase 98: Pre-Release Audit Defects** — the six defects recorded by the v3.2.0 audit reproduced and fixed without breaking the API (#306) (completed 2026-12-25)
 - [ ] **Phase 99: Multi-Objective Fitness as Closures** — objective closures on `Nsga2Ga` and `IslandNsga2Ga`, with the built-in chromosomes (#309)
 - [ ] **Phase 100: Stagnation and Convergence Stopping for IslandGa** — `IslandGa` honours the stagnation limit and the convergence threshold (#310)
 - [ ] **Phase 101: Warm Start for Island and NSGA-II Engines** — `with_seeds` on `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` (#311)
