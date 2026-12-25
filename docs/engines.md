@@ -23,7 +23,7 @@ The library provides these engines:
 | `Nsga3Ga<U>` | `nsga3` | Pareto front | 3+ objective (many-objective) optimisation |
 | `MoeaDGa<U>` | `moead` | Pareto front | Decomposition-based multi-objective |
 | `Spea2Ga<U>` | `spea2` | Pareto front | Strength-Pareto multi-objective with an archive |
-| `SmsEmoaGa<U>` | `sms_emoa` | Pareto front | Hypervolume-based, steady-state, 2 objectives |
+| `SmsEmoaGa<U>` | `sms_emoa` | Pareto front | Hypervolume-based, steady-state, 2+ objectives (cost grows quickly with each one) |
 | `IbeaGa<U>` | `ibea` | Pareto front | Indicator-based multi-objective |
 | `HillClimbEngine<U>` | `hill_climb` | Single best chromosome | Local search baseline |
 | `PermutateEngine<U>` | `permutate` | Single best chromosome | Try every permutation of a small problem |
@@ -861,7 +861,7 @@ contribution to the hypervolume of the worst non-dominated front is removed.
 
 ### When to Use
 
-- **Problem type:** Multi-objective with 2 objectives. With more, the run returns an error
+- **Problem type:** Multi-objective with 2 or more objectives. The exact hypervolume costs O(n^(d-1) log n), so with more than 4 or 5 objectives use NSGA-III or MOEA/D
 - **Variable type:** Continuous (real-valued), binary
 - **Key strength:** Hypervolume-based selection naturally balances convergence and diversity
   without requiring additional diversity preservation mechanisms.
@@ -886,7 +886,7 @@ see [A complete run](multi_objective.md#a-complete-run).
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `num_objectives` | `usize` | `2` | Number of objectives; only 2 works |
+| `num_objectives` | `usize` | `2` | Number of objectives (2 or more) |
 | `population_size` | `usize` | `100` | Population size (≥ 2) |
 | `max_generations` | `usize` | `250` | Number of offspring; raise it, 250 is low |
 | `hypervolume_reference_point` | `Option<Vec<f64>>` | `None` (auto-computed) | Reference for HV calc |

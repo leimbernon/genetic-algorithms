@@ -20,10 +20,10 @@ The hypervolume indicator simultaneously captures **convergence** (closer to the
 ## When to Use
 
 - **Problem type:** Multi-objective
-- **Number of objectives:** 2. With more, the run returns an error
+- **Number of objectives:** 2 or more. The cost of a generation grows quickly with each further objective, see the key weakness
 - **Variable type:** Continuous (real-valued), binary
 - **Key strength:** Hypervolume-based selection naturally balances convergence and diversity without requiring additional diversity preservation mechanisms.
-- **Key weakness:** One offspring per generation, so a run needs many generations. The result depends on the reference point.
+- **Key weakness:** One offspring per generation, so a run needs many generations. The result depends on the reference point. The exact hypervolume costs O(n^(d-1) log n) for n points and d objectives, so the time grows quickly with the number of objectives and with the population. For more than 4 or 5 objectives use [NSGA-III](nsga3.md) or [MOEA/D](moead.md).
 
 ## Quick Reference
 
@@ -31,7 +31,7 @@ The hypervolume indicator simultaneously captures **convergence** (closer to the
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `num_objectives` | `usize` | `2` | Number of objectives; only 2 works. |
+| `num_objectives` | `usize` | `2` | Number of objectives (2 or more). |
 | `population_size` | `usize` | `100` | Population size (>= 2). |
 | `max_generations` | `usize` | `250` | Maximum generations, which is the number of offspring. |
 | `init_fn` | `Fn` | — | Chromosome initialization function. |
@@ -64,6 +64,7 @@ Pass it to `SmsEmoaGa::new(sms_config, ga_config)`, then call `with_initializati
 
 - If `hypervolume_reference_point` is not set, it is auto-computed from the initial population as the worst value of each objective plus a margin of 1.0. For better control, set it to a point that is worse than all the solutions you want to keep.
 - SMS-EMOA produces one offspring per generation, so `max_generations` is the number of fitness evaluations after the initial population. The default of 250 is low: use at least 50 times the population size.
+- Every generation computes the hypervolume of the worst front once, and once more without each of its points, so the time grows quickly with the number of objectives and with the population (see [hypervolume](multi_objective.md#hypervolume)). For more than 4 or 5 objectives use [NSGA-III](nsga3.md) or [MOEA/D](moead.md).
 - A solution that is worse than the reference point in any objective contributes nothing and is the first to be removed. Write the reference point in the units of the objectives, also with `Maximize`.
 
 ## When to Choose This vs IBEA
@@ -73,7 +74,7 @@ Pass it to `SmsEmoaGa::new(sms_config, ga_config)`, then call `with_initializati
 | Selection | Hypervolume contribution | I_eps+ indicator fitness |
 | Indicator | Hypervolume (S-metric) | Additive epsilon (dominance shift) |
 | Reference point | Required (auto or explicit) | Not needed |
-| Objectives | 2 | 2+ (pairwise O(N^2)) |
+| Objectives | 2+ (cost grows quickly with each one) | 2+ (pairwise O(N^2)) |
 | Environmental selection | One removal per generation (steady-state) | Iterative removal + recalculation |
 | Diversity | Implicit via hypervolume | Implicit via indicator |
 
