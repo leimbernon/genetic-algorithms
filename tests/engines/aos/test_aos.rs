@@ -165,12 +165,26 @@ fn pm_learning_rate_scales_the_step() {
 // AP (Adaptive Pursuit) tests
 // ---------------------------------------------------------------------------
 
-#[test]
-fn test_aos_ap_update() {
-    let mut state = AosState::new(2, AosStrategy::AdaptivePursuit { beta: 0.5, c: 1.5 }, 10);
-    state.record_rewards(&[(0, 1.0), (1, -1.0)]);
+/// One update of two arms with the rewards 1.0 and 0.0 from the uniform start.
+fn ap_one_update(beta: f64, c: f64) -> Vec<f64> {
+    let mut state = AosState::new(2, AosStrategy::AdaptivePursuit { beta, c }, 10);
+    state.record_rewards(&[(0, 1.0), (1, 0.0)]);
     state.update();
-    // Verify no panic
+    state.probabilities().to_vec()
+}
+
+#[test]
+fn ap_c_scales_the_pursuit() {
+    // The step is min(beta * c, 1.0): 0.5 * 1.5 = 0.75 with the defaults.
+    assert_probabilities(&ap_one_update(0.5, 1.5), &[0.8, 0.2]);
+
+    // c 1.0 gives the step beta = 0.5.
+    assert_probabilities(&ap_one_update(0.5, 1.0), &[0.7, 0.3]);
+
+    // beta * c above 1.0 moves an arm exactly to its target, never past it, so
+    // c of 2.0 and c of 4.0 give the same result.
+    assert_probabilities(&ap_one_update(0.5, 2.0), &[0.9, 0.1]);
+    assert_probabilities(&ap_one_update(0.5, 4.0), &[0.9, 0.1]);
 }
 
 // ---------------------------------------------------------------------------
