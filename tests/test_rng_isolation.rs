@@ -25,12 +25,13 @@ use genetic_algorithms::ga::Ga;
 use genetic_algorithms::genotypes::Range as RangeGene;
 use genetic_algorithms::island::configuration::MigrationPolicy;
 use genetic_algorithms::island::topology::MigrationTopology;
-use genetic_algorithms::observer::CmaObserver;
+use genetic_algorithms::observer::{CmaObserver, PsoObserver};
 use genetic_algorithms::operations::{
     Crossover, GaussianParams, LocalSearch, LocalSearchApplicationStrategy, LocalSearchMode,
     Mutation, Selection, Survivor,
 };
 use genetic_algorithms::population::Population;
+use genetic_algorithms::pso::{PsoConfiguration, PsoEngine};
 use genetic_algorithms::rng;
 use genetic_algorithms::traits::{
     ChromosomeT, ConfigurationT, CrossoverConfig, LinearChromosome, LocalSearchConfig,
@@ -850,6 +851,18 @@ impl CmaObserver<RangeChromosome<f64>> for Hits {
     }
 }
 
+impl PsoObserver<RangeChromosome<f64>> for Hits {
+    fn on_velocity_updated(&self, _: usize, _: usize) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+    fn on_personal_best_updated(&self, _: usize, _: usize, _: f64) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+    fn on_global_best_updated(&self, _: usize, _: f64) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
 /// A fixed starting population that draws nothing from the random generator.
 fn fixed_range_pop(n: usize, dim: usize) -> Vec<RangeChromosome<f64>> {
     (0..n)
@@ -885,6 +898,20 @@ fn cma_best(observer: Option<Arc<Hits>>) -> Vec<u64> {
     best_bits(&result.best, range_bits)
 }
 
+fn pso_best(observer: Option<Arc<Hits>>) -> Vec<u64> {
+    rng::set_seed(Some(42));
+    let config = PsoConfiguration::default()
+        .with_max_generations(30)
+        .with_population_size(10)
+        .with_problem_solving(ProblemSolving::Minimization);
+    let mut engine = PsoEngine::new(config, |n| fixed_range_pop(n, 3), sphere);
+    if let Some(obs) = observer {
+        engine = engine.with_pso_observer(obs);
+    }
+    let result = engine.run().expect("pso run");
+    best_bits(&result.best, range_bits)
+}
+
 /// D-19: observing never changes a seeded result. Each engine runs twice under
 /// the same global seed, once without and once with its specific observer; the
 /// best chromosome must agree bit for bit.
@@ -897,6 +924,12 @@ fn specific_observers_do_not_change_seeded_runs() {
     let observed = cma_best(Some(Arc::clone(&hits)));
     assert_eq!(plain, observed, "CmaEngine result changed by its observer");
     assert!(hits.count() > 0, "the CMA observer was not called");
+
+    let hits = Arc::new(Hits::default());
+    let plain = pso_best(None);
+    let observed = pso_best(Some(Arc::clone(&hits)));
+    assert_eq!(plain, observed, "PsoEngine result changed by its observer");
+    assert!(hits.count() > 0, "the PSO observer was not called");
 
     rng::set_seed(None);
 }

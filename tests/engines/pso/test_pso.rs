@@ -9,16 +9,16 @@ use genetic_algorithms::pso::{PsoConfiguration, PsoEngine, PsoInertia, PsoTopolo
 
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use genetic_algorithms::chromosomes::Range as RangeChromosome;
 use genetic_algorithms::configuration::ProblemSolving;
 use genetic_algorithms::ga::TerminationCause;
 use genetic_algorithms::genotypes::Range as RangeGene;
-use genetic_algorithms::observer::GaObserver;
+use genetic_algorithms::observer::{GaObserver, PsoObserver};
 use genetic_algorithms::rng;
 use genetic_algorithms::stats::GenerationStats;
-use genetic_algorithms::traits::{LinearChromosome, RealGene};
+use genetic_algorithms::traits::{ChromosomeT, LinearChromosome, RealGene};
 
 // ─── Test helpers ─────────────────────────────────────────────────────────────
 
@@ -449,4 +449,165 @@ fn test_pso_convergence() {
         "PSO should converge to sphere minimum < 1.0; got {}",
         result.best_fitness
     );
+}
+
+// ─── DEF-02: PsoObserver hooks ────────────────────────────────────────────────
+
+/// One event, in the order the engine raised it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum PsoEvent {
+    /// The general `on_new_best`: generation and fitness.
+    NewBest(usize, f64),
+    Velocity(usize, usize),
+    Personal(usize, usize, f64),
+    Global(usize, f64),
+}
+
+/// Records the general and the specific events of one run in a single list.
+#[derive(Default)]
+struct PsoRecorder {
+    events: Mutex<Vec<PsoEvent>>,
+}
+
+impl GaObserver<RangeChromosome<f64>> for PsoRecorder {
+    fn on_new_best(&self, generation: usize, best: &RangeChromosome<f64>) {
+        self.events
+            .lock()
+            .unwrap()
+            .push(PsoEvent::NewBest(generation, best.fitness()));
+    }
+}
+
+impl PsoObserver<RangeChromosome<f64>> for PsoRecorder {
+    fn on_velocity_updated(&self, generation: usize, population_size: usize) {
+        self.events
+            .lock()
+            .unwrap()
+            .push(PsoEvent::Velocity(generation, population_size));
+    }
+    fn on_personal_best_updated(&self, generation: usize, particle_index: usize, fitness: f64) {
+        self.events
+            .lock()
+            .unwrap()
+            .push(PsoEvent::Personal(generation, particle_index, fitness));
+    }
+    fn on_global_best_updated(&self, generation: usize, fitness: f64) {
+        self.events
+            .lock()
+            .unwrap()
+            .push(PsoEvent::Global(generation, fitness));
+    }
+}
+
+/// DEF-02: the three hooks of `PsoObserver` fire during a run, at the documented
+/// moments, together with a general observer on the same engine.
+#[test]
+fn test_pso_specific_observer_hooks() {
+    let init_pop = random_pop(10, 4, -5.12, 5.12, 7);
+    let config = PsoConfiguration::default()
+        .with_max_generations(20)
+        .with_population_size(10)
+        .with_problem_solving(ProblemSolving::Minimization);
+    let recorder = Arc::new(PsoRecorder::default());
+    let mut engine = PsoEngine::new(config, move |_n| init_pop.clone(), sphere)
+        .with_observer(recorder.clone())
+        .with_pso_observer(recorder.clone());
+    let result = engine.run().expect("engine run should succeed");
+    assert_eq!(result.generations, 20);
+
+    let events = recorder.events.lock().unwrap().clone();
+
+    // One velocity event per generation, with the swarm size, after the personal bests
+    // of that generation and before its global best.
+    let mut last_personal: [f64; 10] = [f64::INFINITY; 10];
+    for g in 0..20 {
+        let velocity: Vec<usize> = events
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| matches!(e, PsoEvent::Velocity(x, 10) if *x == g))
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(velocity.len(), 1, "one velocity event in generation {g}");
+        for (i, e) in events.iter().enumerate() {
+            match *e {
+                PsoEvent::Personal(x, p, f) if x == g => {
+                    assert!(p < 10, "particle index {p}");
+                    assert!(i < velocity[0], "personal best after velocity in {g}");
+                    assert!(f < last_personal[p], "personal best of {p} must improve");
+                    last_personal[p] = f;
+                }
+                PsoEvent::Global(x, _) if x == g => {
+                    assert!(i > velocity[0], "global best before velocity in {g}");
+                }
+                _ => {}
+            }
+        }
+    }
+
+    // The global best hook fires once for each on_new_best after the initial one,
+    // right before it, with the same generation and fitness.
+    let new_bests: Vec<(usize, PsoEvent)> = events
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| matches!(e, PsoEvent::NewBest(..)))
+        .map(|(i, e)| (i, *e))
+        .collect();
+    assert!(!new_bests.is_empty(), "the initial best is reported");
+    let globals: Vec<PsoEvent> = events
+        .iter()
+        .copied()
+        .filter(|e| matches!(e, PsoEvent::Global(..)))
+        .collect();
+    assert_eq!(
+        globals.len(),
+        new_bests.len() - 1,
+        "one global per new best"
+    );
+    assert!(
+        !globals.is_empty(),
+        "a sphere run of 20 generations improves the global best"
+    );
+    for (i, nb) in new_bests.iter().skip(1) {
+        let (PsoEvent::NewBest(g, f), PsoEvent::Global(gg, gf)) = (nb, events[i - 1]) else {
+            panic!("on_global_best_updated must come right before on_new_best");
+        };
+        assert_eq!((*g, *f), (gg, gf));
+    }
+    assert!(
+        events.iter().any(|e| matches!(e, PsoEvent::Personal(..))),
+        "personal bests are reported"
+    );
+}
+
+/// DEF-02, edge: in a generation where nothing improves, neither the personal best
+/// nor the global best hook is called. A swarm that starts at the optimum of the
+/// sphere cannot improve on it.
+#[test]
+fn test_pso_specific_observer_silent_without_improvement() {
+    let zero_pop: Vec<RangeChromosome<f64>> = (0..5)
+        .map(|_| {
+            let dna: Vec<RangeGene<f64>> = (0..2)
+                .map(|j| RangeGene::new(j, vec![(0.0, 0.0)], 0.0))
+                .collect();
+            let mut c = <RangeChromosome<f64> as Default>::default();
+            c.set_dna(Cow::Owned(dna));
+            c
+        })
+        .collect();
+    let config = PsoConfiguration::default()
+        .with_max_generations(5)
+        .with_population_size(5)
+        .with_problem_solving(ProblemSolving::Minimization);
+    let recorder = Arc::new(PsoRecorder::default());
+    let mut engine = PsoEngine::new(config, move |_n| zero_pop.clone(), sphere)
+        .with_pso_observer(recorder.clone());
+    engine.run().expect("engine run should succeed");
+
+    let events = recorder.events.lock().unwrap().clone();
+    let velocity = events
+        .iter()
+        .filter(|e| matches!(e, PsoEvent::Velocity(..)))
+        .count();
+    assert_eq!(velocity, 5, "velocity fires in every generation");
+    assert_eq!(events.len(), velocity, "no personal or global best event");
 }

@@ -519,7 +519,17 @@ pub trait CmaObserver<U: ChromosomeT>: Send + Sync {
 ///
 /// `AllObserver<U>` does NOT include `PsoObserver<U>` — adding it would be a
 /// breaking change for existing `AllObserver` implementors. Attach a
-/// `PsoObserver` independently to a `PsoEngine` if your build wires it through.
+/// `PsoObserver` independently to a `PsoEngine` with
+/// [`PsoEngine::with_pso_observer`](crate::pso::PsoEngine::with_pso_observer). It can be
+/// attached next to a [`GaObserver`] given to `with_observer`; both are notified in the
+/// same run, and neither changes a seeded result.
+///
+/// # Order of the hooks
+///
+/// Inside one generation the personal best hooks come first, one for each particle that
+/// improves, during the sweep over the swarm; then `on_velocity_updated`, once, after the
+/// sweep; then `on_global_best_updated`. In a generation where nothing improves neither
+/// the personal best nor the global best hook is called.
 ///
 /// # Examples
 ///
@@ -532,10 +542,22 @@ pub trait CmaObserver<U: ChromosomeT>: Send + Sync {
 /// ```
 pub trait PsoObserver<U: ChromosomeT>: Send + Sync {
     /// Called after velocities are updated for the current generation.
+    ///
+    /// It fires once per generation, after the sweep over all particles, with the
+    /// number of particles.
     fn on_velocity_updated(&self, _generation: usize, _population_size: usize) {}
     /// Called after a particle's personal best is improved.
+    ///
+    /// It fires inside the sweep, once for each particle whose new position is strictly
+    /// better than its personal best, with the index of the particle and the new
+    /// fitness. It is not called for a particle that does not improve.
     fn on_personal_best_updated(&self, _generation: usize, _particle_index: usize, _fitness: f64) {}
     /// Called after the swarm's global (or neighborhood) best is updated.
+    ///
+    /// It fires at most once per generation, and only when the best of the whole swarm
+    /// improves, with the new fitness. With a ring topology the best of the whole swarm
+    /// is still the one reported here, not the best of a neighbourhood. It fires just
+    /// before `on_new_best` of the [`GaObserver`] for the same improvement.
     fn on_global_best_updated(&self, _generation: usize, _fitness: f64) {}
 }
 
