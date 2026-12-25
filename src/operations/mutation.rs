@@ -33,6 +33,7 @@ use crate::traits::{ChromosomeT, LinearChromosome, MutationOperator, RealValuedM
 
 pub mod bit_flip;
 pub mod cauchy;
+pub(crate) mod context;
 pub mod creep;
 pub mod differential;
 pub mod gaussian;
@@ -149,8 +150,8 @@ impl MutationOperator for Mutation {
             }
             Mutation::NonUniform(..) => {
                 return Err(GaError::MutationError(
-                    "Mutation::NonUniform requires generation context (generation, max_generations). \
-                     It is applied automatically by the GA engine."
+                    "Mutation::NonUniform requires the generation and max_generations, which the \
+                     engines supply. Outside an engine, call non_uniform::non_uniform_mutation()."
                         .to_string(),
                 ));
             }
@@ -178,8 +179,8 @@ impl MutationOperator for Mutation {
             Mutation::ListValue => individual.value_mutate(),
             Mutation::Differential(..) => {
                 return Err(GaError::MutationError(
-                    "Mutation::Differential requires population context. \
-                     It is applied automatically by the GA engine when configured."
+                    "Mutation::Differential requires the population, which the engines supply. \
+                     Outside an engine, call differential::differential_mutation()."
                         .to_string(),
                 ));
             }
@@ -442,6 +443,9 @@ where
 
 /// Calculates the mutation probability for adaptive genetic algorithms (AGA).
 ///
+/// The higher fitness is the fitter one here; `Ga` passes values in the direction of its
+/// `ProblemSolving`.
+///
 /// # Arguments
 ///
 /// * `parent_1` - First parent chromosome.
@@ -475,12 +479,21 @@ pub fn aga_probability<U: ChromosomeT>(
     probability_max: f64,
     probability_min: f64,
 ) -> f64 {
-    let larger_f = if parent_1.fitness() > parent_2.fitness() {
-        parent_1.fitness()
-    } else {
-        parent_2.fitness()
-    };
+    aga_probability_of(
+        parent_1.fitness().max(parent_2.fitness()),
+        f_avg,
+        probability_max,
+        probability_min,
+    )
+}
 
+/// [`aga_probability`] for the higher score of the two parents.
+pub(crate) fn aga_probability_of(
+    larger_f: f64,
+    f_avg: f64,
+    probability_max: f64,
+    probability_min: f64,
+) -> f64 {
     if larger_f >= f_avg {
         probability_min
     } else {

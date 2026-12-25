@@ -3,7 +3,7 @@
 //! Applies multiple rounds of swap mutation to non-elite chromosomes,
 //! then marks their fitness as NaN for re-evaluation.
 
-use crate::configuration::ProblemSolving;
+use crate::configuration::{Goal, ProblemSolving};
 use crate::operations::mutation::swap::swap;
 use crate::traits::LinearChromosome;
 /// Applies mass degeneration: protects elite chromosomes and applies
@@ -24,6 +24,21 @@ pub fn mass_degeneration<U: LinearChromosome>(
     mutation_rounds: usize,
     elite_count: usize,
 ) {
+    mass_degeneration_for(
+        chromosomes,
+        problem_solving.into(),
+        mutation_rounds,
+        elite_count,
+    );
+}
+
+/// [`mass_degeneration`] for callers that know the fitness target.
+pub(crate) fn mass_degeneration_for<U: LinearChromosome>(
+    chromosomes: &mut [U],
+    goal: Goal,
+    mutation_rounds: usize,
+    elite_count: usize,
+) {
     if chromosomes.is_empty() {
         return;
     }
@@ -31,22 +46,7 @@ pub fn mass_degeneration<U: LinearChromosome>(
     let elite_count = elite_count.min(chromosomes.len());
 
     // Sort by fitness (best first)
-    match problem_solving {
-        ProblemSolving::Maximization => {
-            chromosomes.sort_by(|a, b| {
-                b.fitness()
-                    .partial_cmp(&a.fitness())
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
-        }
-        ProblemSolving::Minimization | ProblemSolving::FixedFitness => {
-            chromosomes.sort_by(|a, b| {
-                a.fitness()
-                    .partial_cmp(&b.fitness())
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
-        }
-    }
+    chromosomes.sort_by(|a, b| goal.rank(a.fitness(), b.fitness()));
 
     // Apply mutation rounds to non-elite chromosomes
     for chromosome in chromosomes.iter_mut().skip(elite_count) {

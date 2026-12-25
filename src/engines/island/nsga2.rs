@@ -33,11 +33,7 @@
 //! let ga_config = GaConfiguration::default();
 //!
 //! // let mut ga = IslandNsga2Ga::<MyChromosome>::new(island_config, nsga2_config, ga_config)
-//! //     .with_initialization_fn(|n, alleles, repeat| { /* ... */ })
-//! //     .with_objective_fns(vec![
-//! //         Box::new(|dna| { /* objective 1 */ 0.0 }),
-//! //         Box::new(|dna| { /* objective 2 */ 0.0 }),
-//! //     ])
+//! //     .with_initialization_fn(|n, alleles| { /* ... */ })
 //! //     .build()
 //! //     .expect("Invalid configuration");
 //! //
@@ -46,17 +42,22 @@
 
 use crate::configuration::GaConfiguration;
 use crate::error::GaError;
+use crate::ga::TerminationCause;
 use crate::island::configuration::IslandConfiguration;
 use crate::island::migration::migrate_pareto;
+use crate::multi_objective::RunOutcome;
 use crate::nsga2::configuration::Nsga2Configuration;
 use crate::nsga2::crowding_distance::assign_crowding_distance;
 use crate::nsga2::non_dominated_sort::{assign_ranks, non_dominated_sort};
 use crate::nsga2::pareto::{ParetoFront, ParetoIndividual};
 use crate::operations::mutation;
-use crate::traits::{InitializationFn, LinearChromosome, MutationOperator, VectorFitness};
+use crate::rng::{EngineTag, RunStreams, Stage};
+use crate::run_control::{CallbackCadence, RunClock};
+use crate::traits::{InitializationFn, LinearChromosome, VectorFitness};
 use rand::Rng;
 #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
 use rayon::prelude::*;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 /// Island Model + NSGA-II multi-objective genetic algorithm orchestrator.
@@ -140,13 +141,34 @@ where
         self
     }
 
+    /// Sets a wall-clock limit for [`run`](Self::run) and
+    /// [`run_with_callback`](Self::run_with_callback), in seconds.
+    ///
+    /// This is the same field and the same semantics as `Ga`'s builder. The clock starts
+    /// once every island's initial population has been evaluated and ranked, as in `Ga`,
+    /// so initialisation time is not counted against the limit. The elapsed time is
+    /// checked at the end of every generation (after that generation's callback), so the
+    /// generations stop at most one generation after the limit, and the run then ends
+    /// with `TerminationCause::TimeLimitReached`. The call as a whole takes the
+    /// initialisation, the limit, up to one generation and the final merge and sort of
+    /// all islands into the returned global front. It is ignored on wasm32, which has no
+    /// clock. Setting `max_duration_secs` on the `GaConfiguration` passed to
+    /// [`new`](Self::new) is equivalent. A NaN limit never fires; zero or a negative value
+    /// stops the run after the first generation.
+    pub fn with_max_duration_secs(mut self, secs: f64) -> Self {
+        self.ga_config.max_duration_secs = Some(secs);
+        self
+    }
+
     /// Validates configuration and returns a ready-to-run instance.
     ///
     /// Call this after setting all builder options and before calling `run()`.
     ///
     /// # Errors
     ///
-    /// Returns `GaError` if validation fails.
+    /// Returns `GaError` if validation fails (see [`validate`](Self::validate)).
+    /// This includes `GaError::ConfigurationError` when the crossover or the mutation
+    /// is not valid for the chromosome type.
     pub fn build(self) -> Result<Self, GaError> {
         self.validate()?;
         Ok(self)
@@ -157,6 +179,11 @@ where
     /// # Errors
     ///
     /// Returns `GaError` if parameters are invalid.
+    ///
+    /// Returns `GaError::ConfigurationError` if the crossover or the mutation is not
+    /// valid for the chromosome type, as decided by
+    /// [`LinearChromosome::check_operators`].
+    /// This check runs last, so the older errors keep their precedence.
     pub fn validate(&self) -> Result<(), GaError> {
         // Island validations
         if self.island_config.num_islands == 0 {
@@ -201,7 +228,13 @@ where
                 "initialization_fn is required".to_string(),
             ));
         }
-        Ok(())
+        // Last, so the older errors keep their precedence.
+        U::check_operators(&self.ga_config)
+    }
+
+    /// The per-run random streams of this engine (none without a seed).
+    fn rng_streams(&self) -> RunStreams {
+        RunStreams::new(self.ga_config.rng_seed, EngineTag::IslandNsga2Ga)
     }
 
     /// Initializes all islands with random populations wrapped in `ParetoIndividual`.
@@ -229,7 +262,10 @@ where
 
         self.islands = Vec::with_capacity(num_islands);
 
+        // One stream per island, keyed by its index.
+        let (items, _fork) = crate::rng::fork();
         for island_idx in 0..num_islands {
+            let _item = items.enter(island_idx);
             // Create raw chromosomes (no scalar fitness fn for NSGA-II)
             let chromosomes: Vec<U> = crate::traits::initialize_chromosomes(
                 pop_size,
@@ -240,25 +276,24 @@ where
                 0,
             );
 
-            // Wrap in ParetoIndividual and evaluate objectives via VectorFitness
+            // Wrap in ParetoIndividual and evaluate objectives via VectorFitness,
+            // with one stream per individual of this island.
+            let (items, _fork) = crate::rng::fork();
+            let evaluate = |(i, mut chrom): (usize, U)| {
+                let _item = items.enter(i);
+                chrom.calculate_fitness();
+                let objectives = chrom.fitness_values().to_vec();
+                ParetoIndividual::new(chrom, objectives)
+            };
             #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
             let population: Vec<ParetoIndividual<U>> = chromosomes
                 .into_par_iter()
-                .map(|mut chrom| {
-                    chrom.calculate_fitness();
-                    let objectives = chrom.fitness_values().to_vec();
-                    ParetoIndividual::new(chrom, objectives)
-                })
+                .enumerate()
+                .map(evaluate)
                 .collect();
             #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
-            let population: Vec<ParetoIndividual<U>> = chromosomes
-                .into_iter()
-                .map(|mut chrom| {
-                    chrom.calculate_fitness();
-                    let objectives = chrom.fitness_values().to_vec();
-                    ParetoIndividual::new(chrom, objectives)
-                })
-                .collect();
+            let population: Vec<ParetoIndividual<U>> =
+                chromosomes.into_iter().enumerate().map(evaluate).collect();
 
             self.islands.push(population);
             crate::log_debug!(
@@ -315,6 +350,10 @@ where
     /// 3. At migration intervals, performs Pareto-aware migration between islands.
     /// 4. Returns the global Pareto front (rank-0 individuals across all islands).
     ///
+    /// Equal to [`run_with_callback`](Self::run_with_callback) with no callback, keeping
+    /// only the front. It honours `max_duration_secs` (see
+    /// [`with_max_duration_secs`](Self::with_max_duration_secs)).
+    ///
     /// # Returns
     ///
     /// `Ok(ParetoFront<U>)` containing the global non-dominated solutions.
@@ -322,9 +361,66 @@ where
     /// # Errors
     ///
     /// Returns `GaError` on validation, initialization, operator, or migration failure.
+    /// Validation includes `GaError::ConfigurationError` when the crossover or the
+    /// mutation is not valid for the chromosome type.
     pub fn run(&mut self) -> Result<ParetoFront<U>, GaError> {
+        self.run_with_callback(
+            None::<fn(&usize, &[ParetoIndividual<U>]) -> ControlFlow<()>>,
+            0,
+        )
+        .map(RunOutcome::into_front)
+    }
+
+    /// Runs the Island-NSGA-II algorithm like [`run`](Self::run), calls `callback` every
+    /// `generations_to_callback` generations and reports how the run ended.
+    ///
+    /// The callback receives the 0-based index of the generation just completed and the
+    /// global first Pareto front across all islands, the front this run returns if it
+    /// stops at that generation. That front is built only when a call is due, by merging
+    /// and re-sorting every island, so a callback every generation adds that cost to each
+    /// generation; choose `generations_to_callback` accordingly. The callback is called
+    /// every `generations_to_callback` generations and never when that is 0.
+    ///
+    /// `ControlFlow::Break(())` ends the run before the next generation and before that
+    /// generation's migration, with `TerminationCause::CallbackRequested`. When the
+    /// callback and the time limit fall on the same generation the callback is asked
+    /// first, as in `Ga`. Unlike `Ga`, the callback is not called again when the time
+    /// limit or the generation limit ends the run (it receives no cause). This engine has
+    /// no observer; read the cause from the returned [`RunOutcome`]. A callback that
+    /// always continues gives the same result as [`run`](Self::run), which equals
+    /// `run_with_callback(None, 0)`.
+    ///
+    /// # Returns
+    ///
+    /// `Ok(RunOutcome)` with the global front, the number of generations fully executed
+    /// and the cause: `GenerationLimitReached`, `TimeLimitReached` or
+    /// `CallbackRequested`. With `max_generations` 0 the outcome is
+    /// `GenerationLimitReached` with 0 generations.
+    ///
+    /// # Errors
+    ///
+    /// Returns `GaError` on validation, initialization, operator, or migration failure.
+    /// Validation includes `GaError::ConfigurationError` when the crossover or the
+    /// mutation is not valid for the chromosome type.
+    pub fn run_with_callback<F>(
+        &mut self,
+        callback: Option<F>,
+        generations_to_callback: usize,
+    ) -> Result<RunOutcome<ParetoFront<U>>, GaError>
+    where
+        F: Fn(&usize, &[ParetoIndividual<U>]) -> ControlFlow<()>,
+    {
         self.validate()?;
-        self.initialize_islands()?;
+
+        // Apply RNG seed if configured, before the islands are built
+        crate::rng::set_seed(self.ga_config.rng_seed);
+        // Run barrier: callbacks draw from the legacy global seed.
+        let _run = crate::rng::suspend();
+
+        {
+            let _stage = self.rng_streams().stage(0, Stage::Init);
+            self.initialize_islands()?;
+        }
 
         // Runtime objective-count guard
         if let Some(island) = self.islands.first() {
@@ -338,9 +434,6 @@ where
                 }
             }
         }
-
-        // Apply RNG seed if configured
-        crate::rng::set_seed(self.ga_config.rng_seed);
 
         let max_gens = self.nsga2_config.max_generations;
         let pop_size = self.nsga2_config.population_size;
@@ -368,9 +461,32 @@ where
                 .for_each(|island| Self::rank_and_crowd(island));
         }
 
+        let clock = RunClock::start(self.ga_config.max_duration_secs());
+        let mut cadence = CallbackCadence::new(generations_to_callback);
+        let mut generations = 0usize;
+        let mut cause = TerminationCause::NotTerminated;
+
         for gen in 0..max_gens {
             // Evolve each island one NSGA-II generation
-            self.evolve_islands_one_generation(pop_size)?;
+            self.evolve_islands_one_generation(gen, pop_size)?;
+            generations = gen + 1;
+
+            // Periodic callback: the global front is built only when a call is due
+            if let Some(func) = &callback {
+                if cadence.due() {
+                    let front = self.global_pareto_front();
+                    if func(&gen, &front.individuals).is_break() {
+                        cause = TerminationCause::CallbackRequested;
+                        break;
+                    }
+                }
+            }
+
+            // Time limit (a no-op on wasm32)
+            if clock.expired() {
+                cause = TerminationCause::TimeLimitReached;
+                break;
+            }
 
             // Migration at configured intervals
             if gen > 0
@@ -385,8 +501,16 @@ where
             }
         }
 
+        if cause == TerminationCause::NotTerminated {
+            cause = TerminationCause::GenerationLimitReached;
+        }
+
         // Build global Pareto front: merge all islands, re-sort, extract rank 0
-        Ok(self.global_pareto_front())
+        Ok(RunOutcome::new(
+            self.global_pareto_front(),
+            generations,
+            cause,
+        ))
     }
 
     /// Evolves each island for one NSGA-II generation.
@@ -396,143 +520,114 @@ where
     /// 2. Combine parent + offspring.
     /// 3. Non-dominated sort + crowding distance on combined.
     /// 4. Environmental selection: sort by (rank asc, crowding desc), truncate to `pop_size`.
-    fn evolve_islands_one_generation(&mut self, pop_size: usize) -> Result<(), GaError> {
+    fn evolve_islands_one_generation(
+        &mut self,
+        gen: usize,
+        pop_size: usize,
+    ) -> Result<(), GaError> {
         use crate::operations::crossover;
 
+        let max_generations = self.nsga2_config.max_generations;
         let crossover_config = self.ga_config.crossover_configuration;
         let mutation_config = self.ga_config.mutation_configuration;
         let crossover_prob = crossover_config.probability_max.unwrap_or(1.0);
         let mut_prob = mutation_config.probability_max.unwrap_or(0.1);
 
+        // One stream per island and generation. Each item guard ends before the
+        // non-dominated sort, which may start rayon work that does not fork.
+        let _stage = self.rng_streams().stage(gen, Stage::Offspring);
+        let (items, _fork) = crate::rng::fork();
+
+        let evolve =
+            |(idx, island): (usize, &mut Vec<ParetoIndividual<U>>)| -> Result<(), GaError> {
+                // A nested rayon job can run this item inside another island's stream; leave
+                // it, so that nothing outside `_item` below draws from it.
+                let _outer = crate::rng::suspend();
+                let offspring = {
+                    let _item = items.enter(idx);
+                    let mut rng = crate::rng::make_rng();
+                    let mut offspring: Vec<ParetoIndividual<U>> = Vec::with_capacity(pop_size);
+
+                    while offspring.len() < pop_size {
+                        // Binary tournament selection
+                        let parent_a = binary_tournament(island, &mut rng);
+                        let parent_b = binary_tournament(island, &mut rng);
+
+                        let p: f64 = rng.random();
+                        let mut children = if p <= crossover_prob {
+                            crossover::factory(
+                                &island[parent_a].chromosome,
+                                &island[parent_b].chromosome,
+                                crossover_config,
+                            )?
+                        } else {
+                            vec![
+                                island[parent_a].chromosome.clone(),
+                                island[parent_b].chromosome.clone(),
+                            ]
+                        };
+
+                        // Mutation
+                        for (child, parent) in children
+                            .iter_mut()
+                            .zip([parent_a, parent_b].into_iter().cycle())
+                        {
+                            let mp: f64 = rng.random();
+                            if mp <= mut_prob {
+                                crate::operations::mutation::context::mutate_in_context(
+                                    &mutation_config.method,
+                                    child,
+                                    &crate::operations::mutation::context::MutationContext {
+                                        population_size: island.len(),
+                                        individual_at: &|i| &island[i].chromosome,
+                                        parent,
+                                        generation: gen,
+                                        max_generations,
+                                        chromosome_length: self
+                                            .ga_config
+                                            .limit_configuration
+                                            .chromosome_length,
+                                    },
+                                )?;
+                            }
+                        }
+
+                        // Evaluate objectives via VectorFitness and wrap in ParetoIndividual
+                        for mut child in children {
+                            child.calculate_fitness();
+                            let objectives = child.fitness_values().to_vec();
+                            offspring.push(ParetoIndividual::new(child, objectives));
+                            if offspring.len() >= pop_size {
+                                break;
+                            }
+                        }
+                    }
+                    offspring
+                };
+
+                // Combine parent + offspring
+                island.extend(offspring);
+
+                // Non-dominated sort + crowding on combined
+                Self::rank_and_crowd(island);
+
+                // Environmental selection: sort by (rank asc, crowding desc), truncate
+                island.sort_by(|a, b| {
+                    a.rank
+                        .cmp(&b.rank)
+                        .then_with(|| b.crowding_distance.total_cmp(&a.crowding_distance))
+                });
+
+                island.truncate(pop_size);
+
+                Ok(())
+            };
+
         #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
-        self.islands.par_iter_mut().try_for_each(|island| {
-            let mut rng = crate::rng::make_rng();
-            let mut offspring: Vec<ParetoIndividual<U>> = Vec::with_capacity(pop_size);
-
-            while offspring.len() < pop_size {
-                // Binary tournament selection
-                let parent_a = binary_tournament(island, &mut rng);
-                let parent_b = binary_tournament(island, &mut rng);
-
-                let p: f64 = rng.random();
-                let mut children = if p <= crossover_prob {
-                    crossover::factory(
-                        &island[parent_a].chromosome,
-                        &island[parent_b].chromosome,
-                        crossover_config,
-                    )?
-                } else {
-                    vec![
-                        island[parent_a].chromosome.clone(),
-                        island[parent_b].chromosome.clone(),
-                    ]
-                };
-
-                // Mutation
-                for child in children.iter_mut() {
-                    let mp: f64 = rng.random();
-                    if mp <= mut_prob {
-                        mutation_config
-                            .method
-                            .mutate(child, &mutation_config.method)?;
-                    }
-                }
-
-                // Evaluate objectives via VectorFitness and wrap in ParetoIndividual
-                for mut child in children {
-                    child.calculate_fitness();
-                    let objectives = child.fitness_values().to_vec();
-                    offspring.push(ParetoIndividual::new(child, objectives));
-                    if offspring.len() >= pop_size {
-                        break;
-                    }
-                }
-            }
-
-            // Combine parent + offspring
-            island.extend(offspring);
-
-            // Non-dominated sort + crowding on combined
-            Self::rank_and_crowd(island);
-
-            // Environmental selection: sort by (rank asc, crowding desc), truncate
-            island.sort_by(|a, b| {
-                a.rank.cmp(&b.rank).then_with(|| {
-                    b.crowding_distance
-                        .partial_cmp(&a.crowding_distance)
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                })
-            });
-
-            island.truncate(pop_size);
-
-            Ok(())
-        })?;
+        let result = self.islands.par_iter_mut().enumerate().try_for_each(evolve);
         #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
-        self.islands.iter_mut().try_for_each(|island| {
-            let mut rng = crate::rng::make_rng();
-            let mut offspring: Vec<ParetoIndividual<U>> = Vec::with_capacity(pop_size);
-
-            while offspring.len() < pop_size {
-                // Binary tournament selection
-                let parent_a = binary_tournament(island, &mut rng);
-                let parent_b = binary_tournament(island, &mut rng);
-
-                let p: f64 = rng.random();
-                let mut children = if p <= crossover_prob {
-                    crossover::factory(
-                        &island[parent_a].chromosome,
-                        &island[parent_b].chromosome,
-                        crossover_config,
-                    )?
-                } else {
-                    vec![
-                        island[parent_a].chromosome.clone(),
-                        island[parent_b].chromosome.clone(),
-                    ]
-                };
-
-                // Mutation
-                for child in children.iter_mut() {
-                    let mp: f64 = rng.random();
-                    if mp <= mut_prob {
-                        mutation_config
-                            .method
-                            .mutate(child, &mutation_config.method)?;
-                    }
-                }
-
-                // Evaluate objectives via VectorFitness and wrap in ParetoIndividual
-                for mut child in children {
-                    child.calculate_fitness();
-                    let objectives = child.fitness_values().to_vec();
-                    offspring.push(ParetoIndividual::new(child, objectives));
-                    if offspring.len() >= pop_size {
-                        break;
-                    }
-                }
-            }
-
-            // Combine parent + offspring
-            island.extend(offspring);
-
-            // Non-dominated sort + crowding on combined
-            Self::rank_and_crowd(island);
-
-            // Environmental selection: sort by (rank asc, crowding desc), truncate
-            island.sort_by(|a, b| {
-                a.rank.cmp(&b.rank).then_with(|| {
-                    b.crowding_distance
-                        .partial_cmp(&a.crowding_distance)
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                })
-            });
-
-            island.truncate(pop_size);
-
-            Ok(())
-        })?;
-        Ok(())
+        let result = self.islands.iter_mut().enumerate().try_for_each(evolve);
+        result
     }
 
     /// Merges all islands and returns the global Pareto front (rank-0 individuals).

@@ -1,7 +1,7 @@
 <!-- generated-by: gsd-doc-writer -->
-# genetic_algorithms (v3.0.0)
+# genetic_algorithms (v3.2.0)
 
-> **v3.0.0 users:** see [MIGRATION.md](./MIGRATION.md) for the full list of breaking changes and migration recipes.
+> **Upgrading?** See [MIGRATION.md](./MIGRATION.md) for the v3.0.0 breaking changes and the notes for moving from 3.1 to 3.2.
 
 [![Rust Unit Tests](https://github.com/leimbernon/rust_genetic_algorithms/actions/workflows/rust-unit-tests.yml/badge.svg)](https://github.com/leimbernon/rust_genetic_algorithms/actions/workflows/rust-unit-tests.yml)
 
@@ -20,7 +20,7 @@ Key capabilities:
 - **CMA-ES (`CmaEngine`)** with Hansen-default parameter formulas, Jacobi eigendecomposition (no LAPACK, WASM-compatible), and `RestartStrategy::Ipop` / `Bipop` for multimodal landscapes.
 - **PSO (`PsoEngine`)** with configurable inertia (Constant, LinearDecay, RandomRange), topology (Global, Ring, VonNeumann), and absorbing boundary handling.
 - **EDA (`EdaEngine` / `EdaRealEngine`)** — UMDA Bernoulli and Gaussian probabilistic models; no crossover/mutation required.
-- **Constraint handling (`ConstraintHandling`)** — Static / Dynamic / Adaptive / Death penalties and feasibility-rules support.
+- **Constraint handling (`ConstraintHandling`)** — Static / Dynamic / Adaptive penalties and feasibility-rules support.
 - **Hall of Fame (`HallOfFame`)** — bounded elite archive with deduplication and optional minimum-distance diversity (`DistanceMetric`).
 - **Adaptive Operator Selection (`AosStrategy`)** — Probability Matching, Adaptive Pursuit, and Multi-Armed Bandit credit assignment.
 - **Batch fitness (`BatchFitnessEvaluator`)** and **surrogate-assisted evaluation (`SurrogateModel`)** for expensive black-box objectives.
@@ -65,41 +65,42 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-genetic_algorithms = "3.0.0"
+genetic_algorithms = "3.2.0"
 ```
+
+Minimum supported Rust version: 1.95. The MSRV is only raised in minor releases and is always called out in the CHANGELOG.
 
 Optional feature flags:
 
 ```toml
 # PNG/SVG fitness and diversity charts
-genetic_algorithms = { version = "3.0.0", features = ["visualization"] }
+genetic_algorithms = { version = "3.2.0", features = ["visualization"] }
 
-# Checkpoint serialization (serde/serde_json) — includes stack-safe GP tree serialization
-genetic_algorithms = { version = "3.0.0", features = ["serde"] }
+# Checkpoint serialization (serde/serde_json)
+genetic_algorithms = { version = "3.2.0", features = ["serde"] }
 
-# Standard benchmark functions (Sphere, Rastrigin, Rosenbrock, ZDT, DTLZ) and quality indicators
-genetic_algorithms = { version = "3.0.0", features = ["benchmarks"] }
+# Standard benchmark functions (Sphere, Rastrigin, Ackley, ZDT, DTLZ)
+genetic_algorithms = { version = "3.2.0", features = ["benchmarks"] }
 
 # Observer integration with the `tracing` crate
-genetic_algorithms = { version = "3.0.0", features = ["observer-tracing"] }
+genetic_algorithms = { version = "3.2.0", features = ["observer-tracing"] }
 
 # Observer integration with the `metrics` crate
-genetic_algorithms = { version = "3.0.0", features = ["observer-metrics"] }
+genetic_algorithms = { version = "3.2.0", features = ["observer-metrics"] }
 ```
 
 To shed the `log` crate entirely for embedded / ultra-lean / wasm-only builds:
 
 ```toml
-genetic_algorithms = { version = "3.0.0", default-features = false }
+genetic_algorithms = { version = "3.2.0", default-features = false }
 ```
 
-The `logging` feature is on by default. Disabling it removes the `log` dependency and causes all internal log emissions to expand to `()` at compile time. `LogObserver` is also unavailable without this feature.
+The `logging` feature is on by default. Disabling it removes the `log` dependency and means that no internal log message is emitted. The arguments of each message are checked at compile time but never evaluated, so there is no run-time cost. `LogObserver` is also unavailable without this feature.
 
 The `parallel` feature is also on by default. Disable via `default-features = false` to shed the `rayon` + `crossbeam` dependencies for embedded / wasm-only builds:
 
 ```toml
-# Disable rayon for wasm-only or embedded builds
-genetic_algorithms = { version = "3.0.0", default-features = false, features = ["logging"] }
+genetic_algorithms = { version = "3.2.0", default-features = false, features = ["logging"] }
 ```
 
 | Feature | Description | Default |
@@ -112,6 +113,7 @@ genetic_algorithms = { version = "3.0.0", default-features = false, features = [
 Minimal GA using `Range<f64>` chromosomes, minimizing the Rastrigin function:
 
 ```rust
+use genetic_algorithms::chromosomes::ChromosomeLength;
 use genetic_algorithms::chromosomes::Range as RangeChromosome;
 use genetic_algorithms::configuration::ProblemSolving;
 use genetic_algorithms::ga::Ga;
@@ -131,16 +133,16 @@ let fitness_fn = |dna: &[RangeGenotype<f64>]| -> f64 {
 let alleles = vec![RangeGenotype::new(0, vec![(-5.12, 5.12)], 0.0_f64)];
 let alleles_clone = alleles.clone();
 
-let mut ga = Ga::new()
-    .with_genes_per_chromosome(5_usize)
+let mut ga: Ga<RangeChromosome<f64>> = Ga::new()
+    .with_chromosome_length(ChromosomeLength::Fixed(5))
     .with_population_size(100)
-    .with_initialization_fn(move |genes_per_chromosome, _, _| {
-        range_random_initialization(genes_per_chromosome, Some(&alleles_clone), Some(false))
+    .with_initialization_fn(move |genes_per_chromosome, _| {
+        range_random_initialization(genes_per_chromosome, Some(&alleles_clone))
     })
     .with_fitness_fn(fitness_fn)
     .with_selection_method(Selection::Tournament)
     .with_crossover_method(Crossover::Uniform)
-    .with_mutation_method(Mutation::Gaussian)
+    .with_mutation_method(Mutation::Gaussian(Default::default()))
     .with_survivor_method(Survivor::Fitness)
     .with_problem_solving(ProblemSolving::Minimization)
     .with_max_generations(500)
@@ -171,18 +173,24 @@ functions are imported separately since they are problem-specific.
 
 ### Traits
 
-- **`GeneT`** — Requires `Default + Clone + Send + Sync`. Key methods: `new()`, `get_id() -> i32`, `set_id(i32)`.
-- **`ChromosomeT`** — Associated `type Gene: GeneT`. Supports `get_dna()`, `set_dna(Cow<[Gene]>)`, `set_gene(idx, gene)`, `set_fitness_fn(...)`, `calculate_fitness()`, `get_fitness()`, `set_fitness(f64)`, `get_age()`, `set_age(i32)`. Derived metric: `get_fitness_distance(&fitness_target)`.
-- **`ConfigurationT`** — Builder-style API for `Ga` and all engine configuration structs.
+- **`GeneT`** — a gene, with an `id()`.
+- **`ChromosomeT`** — an individual: its fitness and its age.
+- **`LinearChromosome`** — a chromosome with a sequence of genes: `dna()`, `set_dna()`, `set_fitness_fn()`.
+- **`ConfigurationT`** and its parts — the `with_…` builder methods of `Ga` and `GaConfiguration`.
+
+[Traits](docs/traits.md) lists all of them and shows a chromosome of your own.
 
 ### Included Genotypes & Chromosomes
 
 - `genotypes::Binary` — boolean gene.
+- `genotypes::UniqueGenotype<T>` and `genotypes::MultiRangeGenotype<T>` — the genes of permutations and of variables with different limits.
 - `genotypes::Range<T>` — values constrained to one or more `(min, max)` intervals.
 - `genotypes::List<T>` — values drawn from a finite symbolic alphabet.
 - `chromosomes::Binary` — chromosome built from `Binary` genes.
 - `chromosomes::Range<T>` — chromosome built from `Range<T>` genes.
 - `chromosomes::ListChromosome<T>` — chromosome built from `List<T>` genes.
+- `chromosomes::UniqueChromosome<T>` — a permutation.
+- `chromosomes::MultiRangeChromosome<T>` — numeric genes, each one with its own limits.
 - `chromosomes::ChromosomeLength` — `Fixed(usize)` or `Variable { min, max }` — controls length-changing operators.
 - `gp::GpChromosome<N>` — tree chromosome for Genetic Programming (see [Genetic Programming](#genetic-programming-gpga)).
 
@@ -194,15 +202,16 @@ Custom chromosomes can be added by implementing `ChromosomeT`.
 - `initializers::range_random_initialization`
 - `initializers::list_random_initialization` (with repetition)
 - `initializers::list_random_initialization_without_repetitions` (permutation problems)
-- `initializers::generic_random_initialization` (allele slice, optional unique IDs)
-- `initializers::generic_random_initialization_without_repetitions`
+- `initializers::unique_random_initialization` (permutations for `UniqueChromosome`)
+- `initializers::multi_range_random_initialization`
+- `initializers::generic_random_initialization` and `initializers::generic_random_initialization_without_repetitions`
 
 ### Operators
 
 - **Selection:** `Random`, `RouletteWheel`, `StochasticUniversalSampling`, `Tournament`, `Rank`, `Boltzmann`, `Truncation`, `Clearing`, `Lexicase`, `EpsilonLexicase`
 - **Crossover:** `Cycle`, `MultiPoint`, `Uniform`, `SinglePoint`, `Order` (OX), `Pmx` (Partially Mapped), `Sbx` (Simulated Binary), `BlendAlpha` (BLX-α), `Arithmetic`, `Clone`, `Rejuvenate`, `EdgeRecombination`, `VariableLength(AlignmentStrategy)` (for variable-length chromosomes), `Undx`, `Spx`, `Pcx` (multi-parent real-valued crossover via the `RealValued` marker trait)
 - **Mutation:** `Swap`, `Inversion`, `Scramble`, `Value` (Range<T>), `BitFlip` (Binary), `Creep` (uniform perturbation), `Gaussian` (normal perturbation), `Polynomial` (NSGA-II style), `NonUniform` (decreasing magnitude), `PermutationInsert` (permutation move), `Insertion` (grow variable-length chromosome), `Deletion` (shrink variable-length chromosome), `Cauchy`, `LevyFlight`, `Uniform`, `ListValue` (List<T>), `Differential`, `SelfAdaptiveGaussian` (log-normal sigma update, requires `SelfAdaptive` chromosome)
-- **Survivor:** `Fitness` (keep best), `Age` (prefer younger), `MuPlusLambda` (parents + offspring compete), `MuCommaLambda` (offspring only), `DeterministicCrowding`; parsimony pressure via `with_length_penalty`
+- **Survivor:** `Fitness` (keep best), `Age` (prefer younger), `MuPlusLambda` (parents + offspring compete), `MuCommaLambda` (offspring first), `DeterministicCrowding`; parsimony pressure via `with_length_penalty`
 - **Extension:** `Noop`, `MassExtinction`, `MassGenesis`, `MassDegeneration`, `MassDeduplication`
 
 ### Engines
@@ -217,7 +226,7 @@ Start from your problem, not from the algorithm. Pick the first row that matches
 | Real-valued, fast to evaluate, want a swarm | `PsoEngine<U>` | Few parameters, quick convergence on smooth landscapes |
 | Real-valued, rugged/multimodal, robust default | `DeEngine<U>` | Differential Evolution; JADE/L-SHADE self-tune the rates |
 | Binary or categorical (feature selection, OneMax…) | `Ga<U>` or `EdaEngine<U>` | `Ga` for general use; `EdaEngine` (UMDA) when the variables are near-independent |
-| Permutation (TSP, scheduling, routing) | `Ga<U>` with `UniqueChromosome<T>` + `Crossover::Ox`/`Pmx` | Permutation-safe genotype and operators; multiple groups → `MultiUniqueChromosome<T>` |
+| Permutation (TSP, scheduling, routing) | `Ga<U>` with `UniqueChromosome<T>` + `Crossover::Order`/`Pmx` | Permutation-safe genotype and operators |
 | Per-gene different bounds (heterogeneous reals) | `Ga<U>` with `MultiRangeChromosome<T>` | Each gene clamps to its own `(lo, hi)` |
 | Evolving programs / symbolic expressions | `GpGa<N>` | Tree chromosomes, bloat control, ramped half-and-half init |
 | 2–3 objectives (trade-off front) | `Nsga2Ga<U>` | The standard, well-understood MOO baseline |
@@ -244,41 +253,37 @@ Start from your problem, not from the algorithm. Pick the first row that matches
 | `GpGa<N>` | `gp` | Single | Genetic Programming — tree chromosomes, subtree/point/hoist mutation, ramped half-and-half initialization |
 | `Nsga2Ga<U>` | `nsga2` | 2+ | NSGA-II — fast non-dominated sorting with crowding distance diversity |
 | `Nsga3Ga<U>` | `nsga3` | 3+ | NSGA-III — reference-point based selection for many-objective problems |
-| `MoeaDGa<U>` | `moead` | 2+ | MOEA/D — decomposition-based scalarization (Tchebycheff, PBI, weighted sum) |
+| `MoeaDGa<U>` | `moead` | 2+ | MOEA/D — decomposition-based scalarization (Tchebycheff, PBI) |
 | `Spea2Ga<U>` | `spea2` | 2+ | SPEA2 — strength-Pareto archive with k-nearest density estimation |
-| `SmsEmoaGa<U>` / `IbeaGa<U>` | `sms_emoa`/`ibea` | 2+ | Hypervolume contribution / indicator-based MOEAs |
+| `IslandNsga2Ga<U>` | `island::nsga2` | 2+ | NSGA-II in several islands with migration |
+| `SmsEmoaGa<U>` | `sms_emoa` | 2+ | Steady-state, by hypervolume contribution |
+| `IbeaGa<U>` | `ibea` | 2+ | Selection by the epsilon indicator |
 
 ### Variable-Length Chromosomes
 
-Set `ChromosomeLength::Variable { min, max }` on the mutation configuration to enable chromosomes whose length can change during evolution.
+`ChromosomeLength::Variable { min, max }` lets the length of a chromosome change during the run, in `Ga` and `IslandGa`.
 
 ```rust
-use genetic_algorithms::chromosomes::ChromosomeLength;
-use genetic_algorithms::operations::Mutation;
-use genetic_algorithms::traits::MutationConfig;
+use genetic_algorithms::chromosomes::{Binary, ChromosomeLength};
+use genetic_algorithms::ga::Ga;
+use genetic_algorithms::initializers::binary_random_initialization;
+use genetic_algorithms::operations::{AlignmentStrategy, Crossover, Mutation};
+use genetic_algorithms::traits::{ConfigurationT, CrossoverConfig, MutationConfig, SurvivorConfig};
 
-// Enable length-changing mutations (grow or shrink by 1 gene per application).
-let mut ga = Ga::new()
-    .with_mutation_method(Mutation::Insertion)          // grow by 1
-    // or .with_mutation_method(Mutation::Deletion)     // shrink by 1
+let mut ga = Ga::<Binary>::new()
+    .with_population_size(50)
     .with_chromosome_length(ChromosomeLength::Variable { min: 2, max: 20 })
-    // Optional: penalize longer chromosomes during survivor selection.
+    .with_initialization_fn(binary_random_initialization)
+    .with_fitness_fn(|dna| dna.iter().filter(|g| g.value).count() as f64)
+    // Adds a gene; `Mutation::Deletion` removes one.
+    .with_mutation_method(Mutation::Insertion)
+    // Cuts the longer parent. `Pad` makes the shorter one longer.
+    .with_crossover_method(Crossover::VariableLength(AlignmentStrategy::Trim))
+    // Optional: long chromosomes are worse.
     .with_length_penalty(0.01)
-    // ... rest of configuration
     .build()
-    .expect("valid config");
-```
-
-For variable-length parents use `Crossover::VariableLength(AlignmentStrategy)`:
-
-```rust
-use genetic_algorithms::operations::{Crossover, AlignmentStrategy};
-
-// Trim both parents to min(len_a, len_b) before single-point crossover.
-.with_crossover_method(Crossover::VariableLength(AlignmentStrategy::Trim))
-
-// Pad the shorter parent (from its alleles) to max(len_a, len_b).
-.with_crossover_method(Crossover::VariableLength(AlignmentStrategy::Pad))
+    .expect("valid configuration");
+ga.run().expect("GA run failed");
 ```
 
 ### Genetic Programming (GpGa)
@@ -299,11 +304,9 @@ let config = GpConfiguration::new()
         (GpMutation::PointMutation { p_per_node: 0.05 }, 0.1),
     ]);
 
-// GpGa::with_ramped_half_and_half uses the built-in initializer automatically.
+// The fitness of a program: its distance to x^2 at three points.
 let mut engine = GpGa::<MathNode>::with_ramped_half_and_half(config, |tree| {
-    // Evaluate the expression tree — return a fitness value.
-    // Use Node::<MathNode>::eval_with_vars(tree, &[x0, x1]) for variable injection.
-    0.0
+    [-1.0, 0.0, 2.0].iter().map(|&x| (tree.eval_with_vars(&[x]) - x * x).abs()).sum()
 });
 let result = engine.run().unwrap();
 println!("Best fitness: {}", result.best_fitness);
@@ -328,81 +331,14 @@ GP mutation operators:
 
 Attach a lifecycle observer via `.with_observer(Arc::new(my_observer))`. All hooks take `&self` — safe in rayon parallel regions. Zero overhead when no observer is attached (stored as `Option<Arc<_>>`).
 
-#### Core trait: `GaObserver<U>`
-
-| Hook | When it fires |
-|------|--------------|
-| `on_run_start` | Before the first generation |
-| `on_generation_start` | At the start of each generation |
-| `on_selection_complete` | After parent selection |
-| `on_crossover_complete` | After crossover batch |
-| `on_mutation_complete` | After mutation batch |
-| `on_fitness_evaluation_complete` | After fitness re-evaluation |
-| `on_survivor_selection_complete` | After survivor selection |
-| `on_new_best` | When a new best chromosome is found |
-| `on_stagnation` | When no improvement for N generations |
-| `on_extension_triggered` | When diversity extension fires |
-| `on_restart` | When `CmaEngine` triggers an IPOP/BIPOP restart (`RestartEvent`) |
-| `on_generation_end` | End of each generation (with `GenerationStats`) |
-| `on_run_end` | After the last generation |
-
-#### Engine-specific sub-traits
-
-- `IslandGaObserver<U>` — additional hooks for island migration events; attach via `island::IslandGa::with_observer`.
-- `Nsga2Observer<U>` — additional hooks for NSGA-II pareto-front and crowding events; attach via `nsga2::Nsga2::with_observer`.
-- `Nsga3Observer<U>` — additional hooks for NSGA-III reference-point and normalization events.
-- `MoeaDObserver<U>` — additional hooks for MOEA/D subproblem and neighborhood updates.
-- `Spea2Observer<U>` — additional hooks for SPEA2 archive and fitness assignment events.
-- `SmsEmoaObserver<U>` — additional hooks for SMS-EMOA hypervolume contribution events.
-- `IbeaObserver<U>` — additional hooks for IBEA indicator-based fitness events.
-
-#### Built-in observers
-
-**`LogObserver`** — logs every hook via the `log` crate. No feature flags required. Implements `GaObserver`, `IslandGaObserver`, and `Nsga2Observer`.
-
-```rust
-use std::sync::Arc;
-use genetic_algorithms::{ga::Ga, LogObserver};
-
-let mut ga = Ga::new()
-    /* ...configuration... */
-    .with_observer(Arc::new(LogObserver))
-    .build()
-    .expect("Invalid configuration");
-```
-
-**`CompositeObserver<U>`** — fan-out observer that forwards all hooks to a list of inner observers.
-
-```rust
-use std::sync::Arc;
-use genetic_algorithms::{ga::Ga, CompositeObserver, LogObserver};
-
-let composite = CompositeObserver::new()
-    .add(Arc::new(LogObserver));
-
-let mut ga = Ga::new()
-    /* ...configuration... */
-    .with_observer(Arc::new(composite))
-    .build()
-    .expect("Invalid configuration");
-```
-
-**`MetricsObserver`** — emits `metrics`-crate gauges, counters, and histograms per generation. Requires `observer-metrics` feature.
-
-Emitted metrics: `ga.generation.best_fitness`, `ga.generation.mean_fitness`, `ga.generation.diversity`, `ga.operator.*_ms` histograms, `ga.event.new_best` / `ga.event.stagnation` / `ga.event.extension_triggered` counters.
-
-**`TracingObserver`** — emits `tracing`-crate spans and events. Requires `observer-tracing` feature.
-
-**`NoopObserver`** — satisfies the `GaObserver` bound with no-op implementations. Useful for testing or disabling observers at compile time.
-
-**`AllObserver`** — implements `GaObserver`, `IslandGaObserver`, and `Nsga2Observer` with blanket coverage, so a single observer type can be used across all engine types.
+Built in: `LogObserver`, `MetricsObserver` (feature `observer-metrics`), `TracingObserver` (feature `observer-tracing`), `CompositeObserver`, which calls several, and `NoopObserver`. [Observers](docs/observer.md) lists the hooks and which trait each engine uses.
 
 #### Custom observer
 
 Implement `GaObserver<U>` on your own type. All hooks have default no-op implementations — only override what you need:
 
 ```rust
-use genetic_algorithms::{GaObserver, stats::GenerationStats};
+use genetic_algorithms::{stats::GenerationStats, GaObserver};
 
 struct MyObserver;
 
@@ -415,20 +351,19 @@ impl<U: genetic_algorithms::traits::ChromosomeT> GaObserver<U> for MyObserver {
 
 ### Visualization
 
-Requires the `visualization` feature. Three functions in `genetic_algorithms::visualization`:
+Requires the `visualization` feature. The functions are in `genetic_algorithms::visualization`:
 
-```rust
-// Fitness over generations (best, average, worst lines)
-visualization::plot_fitness(&stats, "fitness.png")?;
-visualization::plot_fitness(&stats, "fitness.svg")?;
-
-// Diversity over generations
-visualization::plot_diversity(&stats, "diversity.png")?;
-
-// Fitness distribution for a generation
-let fitness: Vec<f64> = population.iter().map(|c| c.get_fitness()).collect();
-visualization::plot_histogram(&fitness, "distribution.png")?;
+```rust,ignore
+// Best, average and worst fitness of each generation
+plot_fitness(ga.stats(), "fitness.png")?;
+// Diversity of each generation
+plot_diversity(ga.stats(), "diversity.svg")?;
+// Distribution of the fitness in a population
+let fitness: Vec<f64> = population.chromosomes.iter().map(|c| c.fitness()).collect();
+plot_histogram(&fitness, "distribution.png")?;
 ```
+
+`plot_pareto_front_2d` and `plot_pareto_front_3d` draw Pareto fronts.
 
 Format is determined by path extension (`.png` or `.svg`). All functions return `Result<(), VisualizationError>`.
 
@@ -461,22 +396,12 @@ cargo run --example rastrigin --features visualization -- --plot
 
 ### GA Configuration
 
-`GaConfiguration` (or the `Ga` builder) exposes:
-
-- **Limits:** `problem_solving` (`Minimization | Maximization | FixedFitness`), `max_generations`, `fitness_target`, `population_size`, `genes_per_chromosome`, `needs_unique_ids`, `alleles_can_be_repeated`.
-- **Selection:** `number_of_couples`, `method`.
-- **Crossover:** `number_of_points` (MultiPoint), `probability_min` / `probability_max`, `method`, `sbx_eta`, `blend_alpha`, `arithmetic_alpha`.
-- **Mutation:** `probability_min` / `probability_max`, `method`, `step` (Creep), `sigma` (Gaussian), `eta_m` (Polynomial), `non_uniform_b` (NonUniform).
-- **Survivor:** `survivor`.
-- **Elitism:** `elitism_count` — preserve the top N individuals unchanged across generations.
-- **Extension:** configure via `with_extension_method()`, `with_extension_diversity_threshold()`, `with_extension_survival_rate()`, `with_extension_mutation_rounds()`, `with_extension_elite_count()`.
-- **Stopping criteria:** `StoppingCriteria` with `stagnation_generations`, `convergence_threshold`, `max_duration_secs`. The GA stops when any enabled criterion is met.
-- **Infra:** `adaptive_ga`, `number_of_threads`.
+The `with_…` methods of `Ga` and `GaConfiguration` set the limits, the operators, elitism, niching, extension, checkpoints and the seed. A run stops at the first of these: `with_max_generations`, `with_fitness_target`, `with_stagnation_limit`, `with_convergence_threshold` and `with_max_duration_secs`. [Configuration](docs/configuration.md) has the complete tables.
 
 ### Adaptive GA
 
 When `adaptive_ga = true`:
-- Crossover and mutation probabilities are recomputed per parent pair using relative fitness (`f_max`, `f_avg`).
+- Crossover and mutation probabilities are computed for each couple from its fitness: better couples change less.
 - Both `probability_min` and `probability_max` must be set for crossover and mutation.
 
 When `adaptive_ga = false`:
@@ -484,7 +409,7 @@ When `adaptive_ga = false`:
 
 ### Multithreading & Performance
 
-- `with_threads(n)` configures `rayon` parallelism.
+- `with_threads(n)` is kept for compatibility and does not change the thread count. The `rayon` pool decides it: the global pool (`RAYON_NUM_THREADS`) or a dedicated `rayon::ThreadPool` entered with `install`. A seeded `Ga`, `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` run gives the same result at any thread count. See [RNG Seed](docs/configuration.md#rng-seed-reproducibility) for the stream keys and the island 0 seed rule of `IslandGa`.
 - Selection, crossover, mutation, and fitness evaluation are parallelized each generation.
 - `Cow<[Gene]>` prevents needless cloning of DNA vectors.
 - `select_nth_unstable_by()` used over full sort when finding top-k individuals.
@@ -494,27 +419,15 @@ When `adaptive_ga = false`:
 The library emits structured `log!()` events (using the [`log`](https://crates.io/crates/log)
 facade) but **does not install a logger**. Install your own subscriber in `main()`:
 
-```rust
+```rust,ignore
 fn main() {
     env_logger::init(); // or: tracing_subscriber::fmt::init(), etc.
-
-    let mut ga = Ga::new()
-        // ... configure ...
-        .build()
-        .unwrap();
-    ga.run().unwrap();
+    // ... build and run ...
 }
 ```
 
 Control verbosity with `RUST_LOG`: `RUST_LOG=genetic_algorithms=warn cargo run`. The GA emits
 events on the `ga_events`, `population_events`, and related log targets.
-
-Add `env_logger` to your project's `[dev-dependencies]` for examples and tests:
-
-```toml
-[dev-dependencies]
-env_logger = "0.11"
-```
 
 ## WebAssembly
 
@@ -526,7 +439,7 @@ The repository ships a `.cargo/config.toml` that automatically applies the neces
 
 ```toml
 [dependencies]
-genetic_algorithms = "3.0.0"
+genetic_algorithms = "3.2.0"
 ```
 
 Build with `wasm-pack` or directly with Cargo:
@@ -577,8 +490,8 @@ Run any example directly with `cargo run --example <name>`:
 | `nsga3_dtlz2` | Many-objective (NSGA-III) | `cargo run --example nsga3_dtlz2` |
 | `moead_dtlz2` | Decomposition (MOEA/D) | `cargo run --example moead_dtlz2` |
 | `spea2_zdt1` | Strength Pareto (SPEA2) | `cargo run --example spea2_zdt1` |
-| `sms_emoa_zdt1` | Hypervolume-based (SMS-EMOA) | `cargo run --example sms_emoa_zdt1` |
-| `ibea_zdt1` | Indicator-based (IBEA) | `cargo run --example ibea_zdt1` |
+| `sms_emoa_zdt1` | Hypervolume-based (SMS-EMOA) | `cargo run --example sms_emoa_zdt1 --features benchmarks` |
+| `ibea_zdt1` | Indicator-based (IBEA) | `cargo run --example ibea_zdt1 --features benchmarks` |
 | `aos_demo` | Adaptive operator selection | `cargo run --example aos_demo` |
 | `constrained_g1` | Constraint handling | `cargo run --example constrained_g1` |
 | `hall_of_fame_demo` | Solution archive | `cargo run --example hall_of_fame_demo` |
@@ -595,12 +508,13 @@ Run any example directly with `cargo run --example <name>`:
 | `cellular_ga` | Cellular GA (Moore neighborhood) | `cargo run --example cellular_ga` |
 | `alps` | ALPS age-layered evolution | `cargo run --example alps` |
 | `gp_symbolic_regression` | GP symbolic regression (MathNode) | `cargo run --example gp_symbolic_regression` |
+| `gp_symbolic_regression_f32` | GP symbolic regression (MathNode32) | `cargo run --example gp_symbolic_regression_f32` |
 
 ## Development
 
 ### Prerequisites
 
-- Rust `>= 1.81.0` (set in `Cargo.toml` `rust-version`)
+- Rust `>= 1.95` (set in `Cargo.toml` `rust-version`)
 
 ### Build
 
@@ -620,7 +534,7 @@ cargo test -- --nocapture               # With visible stdout/stderr
 
 ### Run Benchmarks
 
-Benchmarks use [Criterion](https://github.com/bheisler/criterion.rs) and are in `benches/`.
+Benchmarks use [divan](https://crates.io/crates/divan) and are in `benches/`.
 
 ```bash
 cargo bench                        # Run all benchmarks
@@ -628,14 +542,12 @@ cargo bench --bench crossover      # Run only crossover benchmarks
 cargo bench --bench ga_run         # Run only GA run benchmarks
 cargo bench --bench nsga2          # Run NSGA-II benchmarks
 cargo bench --bench island_ga      # Run island model benchmarks
-cargo bench --bench de             # Run Differential Evolution benchmarks
+cargo bench --bench de --features benchmarks  # Run Differential Evolution benchmarks
 cargo bench --bench scatter        # Run Scatter Search benchmarks
 cargo bench --bench alps           # Run ALPS benchmarks
 cargo bench --bench cellular       # Run Cellular GA benchmarks
 cargo bench --no-run               # Compile only (useful in CI)
 ```
-
-Reports are generated in `target/criterion/` and can be viewed in a browser.
 
 ### Code Quality
 

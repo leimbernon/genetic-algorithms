@@ -15,7 +15,7 @@
 //! - **Maximization** — subtract: `fitness - (penalty × length)` (longer ≡ worse)
 //! - **Minimization** — add: `fitness + (penalty × length)` (longer ≡ worse)
 
-use crate::configuration::{LimitConfiguration, ProblemSolving};
+use crate::configuration::{Goal, LimitConfiguration};
 use crate::error::GaError;
 use crate::operations::Survivor;
 use crate::traits::LinearChromosome;
@@ -33,13 +33,10 @@ fn adjusted_fitness(
     raw_fitness: f64,
     dna_length: usize,
     length_penalty: f64,
-    problem_solving: ProblemSolving,
+    goal: impl Into<Goal>,
 ) -> f64 {
-    let adjustment = length_penalty * dna_length as f64;
-    match problem_solving {
-        ProblemSolving::Maximization => raw_fitness - adjustment,
-        ProblemSolving::Minimization | ProblemSolving::FixedFitness => raw_fitness + adjustment,
-    }
+    goal.into()
+        .worsen(raw_fitness, length_penalty * dna_length as f64)
 }
 
 /// Runs survivor selection with parsimony pressure applied.
@@ -84,13 +81,13 @@ pub fn apply_parsimony_pressure<U: LinearChromosome>(
         length_penalty, limit_configuration.problem_solving, chromosomes.len()
     );
 
-    let problem_solving = limit_configuration.problem_solving;
+    let goal = limit_configuration.goal();
 
     // Step 1: apply temporary fitness adjustment
     for c in chromosomes.iter_mut() {
         let raw = c.fitness();
         let len = c.dna().len();
-        let adj = adjusted_fitness(raw, len, length_penalty, problem_solving);
+        let adj = adjusted_fitness(raw, len, length_penalty, goal);
         c.set_fitness(adj);
     }
 
@@ -102,12 +99,7 @@ pub fn apply_parsimony_pressure<U: LinearChromosome>(
     for c in chromosomes.iter_mut() {
         let adj = c.fitness();
         let len = c.dna().len();
-        let raw = match problem_solving {
-            ProblemSolving::Maximization => adj + length_penalty * len as f64,
-            ProblemSolving::Minimization | ProblemSolving::FixedFitness => {
-                adj - length_penalty * len as f64
-            }
-        };
+        let raw = goal.worsen(adj, -(length_penalty * len as f64));
         c.set_fitness(raw);
     }
 

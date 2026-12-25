@@ -1,0 +1,76 @@
+name: MSRV
+
+on:
+  pull_request:
+    branches: [main, "milestone/**"]
+
+jobs:
+  msrv:
+    name: cargo check + test (MSRV toolchain)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency:
+      group: msrv-${{ github.ref }}
+      cancel-in-progress: true
+    env:
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: "true"
+      CARGO_TERM_COLOR: always
+      CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: Install MSRV toolchain with wasm32 target
+        uses: dtolnay/rust-toolchain@1.95
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Check toolchain matches Cargo.toml rust-version
+        run: |
+          declared=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          actual=$(rustc --version)
+          echo "$actual"
+          case "$actual" in
+            "rustc ${declared}."*|"rustc ${declared} "*) ;;
+            *)
+              echo "::error::Installed toolchain ($actual) does not match Cargo.toml rust-version ($declared)"
+              exit 1
+              ;;
+          esac
+
+      - name: Cache cargo registry and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: msrv
+
+      - name: cargo check (default features)
+        run: cargo check
+
+      - name: cargo check (all targets - tests, examples, benches)
+        run: cargo check --all-targets
+
+      - name: cargo check (no default features)
+        run: cargo check --no-default-features
+
+      - name: Install system dependencies for all-features
+        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev
+
+      - name: cargo check (all features)
+        run: cargo check --all-features
+
+      - name: cargo check (wasm32-unknown-unknown)
+        run: cargo check --target wasm32-unknown-unknown --lib
+
+      - name: cargo test (default features)
+        run: cargo test
+
+      - name: cargo test (serde feature)
+        run: cargo test --features serde
+
+      - name: sccache stats
+        run: sccache --show-stats

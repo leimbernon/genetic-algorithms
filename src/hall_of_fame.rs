@@ -5,7 +5,8 @@
 //! genotypic).
 //!
 //! The archive is implemented as an ordered `Vec<Entry<U>>` sorted by
-//! fitness descending (best first). Insertion uses binary search for
+//! fitness, best first. `Ga` ranks the entries in the direction of its
+//! `ProblemSolving`; an archive used on its own prefers the higher fitness. Insertion uses binary search for
 //! O(log n) position finding with O(n) shift -- acceptable for the
 //! typical archive sizes (10-100 entries).
 //!
@@ -22,8 +23,9 @@
 //! or prevent loss of elite solutions during the GA run. Attach it to the
 //! engine builder via `with_hall_of_fame()`.
 
+use crate::configuration::{Goal, ProblemSolving};
+use crate::niching::genotype::differing_genes;
 use crate::traits::{GeneT, LinearChromosome};
-use std::cmp::Ordering;
 
 /// Distance metric for diversity filtering in the Hall of Fame.
 ///
@@ -51,7 +53,8 @@ pub enum DistanceMetric {
         /// Minimum allowed distance between two entries in fitness space.
         min_distance: f64,
     },
-    /// Genotypic distance: fraction of differing gene positions (by `gene.id()`).
+    /// Genotypic distance: fraction of differing gene positions (by id, and by value for
+    /// `Range` and `Binary` genes).
     ///
     /// Chromosomes whose DNA is closer than `min_distance` to an existing
     /// entry are rejected. Range: [0, 1].
@@ -129,7 +132,8 @@ pub struct Entry<U: LinearChromosome> {
 
 /// Bounded archive of top-N unique solutions across the entire GA run.
 ///
-/// Entries are stored in descending order of fitness (best first).
+/// Entries are stored best first. In a `Ga` the best fitness follows its `ProblemSolving`; in an
+/// archive created with [`HallOfFame::new`] it is the highest.
 /// When the archive is full and a new solution qualifies, the worst
 /// entry is evicted (D-04).
 ///
@@ -149,12 +153,19 @@ pub struct Entry<U: LinearChromosome> {
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct HallOfFame<U: LinearChromosome> {
-    /// Entries sorted by fitness descending (best first).
+    /// Entries sorted by fitness, best first.
     entries: Vec<Entry<U>>,
     /// Maximum number of entries.
     capacity: usize,
     /// Distance metric for diversity filtering.
     distance_metric: DistanceMetric,
+    /// Which fitness is better.
+    #[cfg_attr(feature = "serde", serde(default = "higher_is_better"))]
+    pub(crate) goal: Goal,
+}
+
+fn higher_is_better() -> Goal {
+    ProblemSolving::Maximization.into()
 }
 
 impl<U: LinearChromosome> HallOfFame<U> {
@@ -164,6 +175,7 @@ impl<U: LinearChromosome> HallOfFame<U> {
             entries: Vec::new(),
             capacity: config.capacity,
             distance_metric: config.distance_metric,
+            goal: higher_is_better(),
         }
     }
 
@@ -171,9 +183,10 @@ impl<U: LinearChromosome> HallOfFame<U> {
     ///
     /// A chromosome is admitted if:
     /// 1. It does not have NaN fitness (T-41-01)
-    /// 2. The archive is not full, or its fitness is >= the worst entry
+    /// 2. The archive is not full, or its fitness is at least as good as the worst entry
     /// 3. Its DNA is not already in the archive (genotypic uniqueness, D-07)
-    /// 4. It passes the distance filter (if Genotypic with `min_distance > 0.0`)
+    /// 4. It is not closer than `min_distance` to any entry, by the configured
+    ///    [`DistanceMetric`]. The entry already there stays, even if the new one is better
     ///
     /// Returns `true` if the chromosome was admitted.
     pub fn try_insert(&mut self, chromosome: &U, generation: u64) -> bool {
@@ -198,54 +211,41 @@ impl<U: LinearChromosome> HallOfFame<U> {
             true
         } else {
             // Archive is full -- must beat or match the worst (last) entry's fitness.
-            // Since entries are sorted descending, the last has the worst fitness.
-            fitness >= self.entries.last().unwrap().fitness_at_addition
+            self.matches_the_worst(fitness)
         };
         if !meets_threshold {
             return false;
         }
 
         // Check 2: Genotypic uniqueness (D-07)
-        // Linear scan over entries comparing DNA slices via gene.id().
-        // Uses the same max_len/unwrap_or(-1) pattern as niching (ga.rs:1045-1056).
-        if self.entries.iter().any(|e| {
-            let existing_dna = e.chromosome.dna();
-            let max_len = dna.len().max(existing_dna.len());
-            if max_len == 0 {
-                return true; // both empty are equal
-            }
-            (0..max_len).all(|i| {
-                let id_a = dna.get(i).map(|g| g.id()).unwrap_or(-1);
-                let id_b = existing_dna.get(i).map(|g| g.id()).unwrap_or(-1);
-                id_a == id_b
-            })
-        }) {
+        // Linear scan over entries comparing the ids and values of the genes.
+        if self
+            .entries
+            .iter()
+            .any(|e| differing_genes(dna, e.chromosome.dna()) == 0)
+        {
             return false; // DNA already in archive
         }
 
         // Check 3: Distance filter (D-01, D-03)
-        if let DistanceMetric::Genotypic { min_distance } = self.distance_metric {
-            if min_distance > 0.0 {
-                for entry in self.entries.iter() {
-                    let existing_dna = entry.chromosome.dna();
-                    let distance = genotypic_distance(dna, existing_dna);
-                    if distance < min_distance {
-                        return false; // Too close to an existing entry
-                    }
-                }
+        let too_close = |entry: &Entry<U>| match self.distance_metric {
+            DistanceMetric::Fitness { min_distance } => {
+                (fitness - entry.fitness_at_addition).abs() < min_distance
             }
+            DistanceMetric::Genotypic { min_distance } => {
+                let existing_dna = entry.chromosome.dna();
+                let genes = dna.len().max(existing_dna.len()).max(1);
+                (differing_genes(dna, existing_dna) as f64 / genes as f64) < min_distance
+            }
+        };
+        if self.entries.iter().any(too_close) {
+            return false;
         }
 
-        // Insert at correct sorted position (descending by fitness).
-        // binary_search_by expects ascending order, so we reverse the comparison.
+        // Insert at correct sorted position (best first).
         let pos = self
             .entries
-            .binary_search_by(|e| {
-                e.fitness_at_addition
-                    .partial_cmp(&fitness)
-                    .unwrap_or(Ordering::Equal)
-                    .reverse() // descending: higher fitness first
-            })
+            .binary_search_by(|e| self.goal.rank(e.fitness_at_addition, fitness))
             .unwrap_or_else(|e| e);
 
         self.entries.insert(
@@ -258,7 +258,7 @@ impl<U: LinearChromosome> HallOfFame<U> {
         );
 
         // Enforce capacity (D-04: evict worst).
-        // The last element is the worst (descending order).
+        // The last element is the worst.
         if self.entries.len() > self.capacity {
             self.entries.pop();
         }
@@ -276,7 +276,7 @@ impl<U: LinearChromosome> HallOfFame<U> {
 
     /// Returns the top `k` entries (or all, if fewer than `k`).
     ///
-    /// The returned slice is sorted by fitness descending (best first).
+    /// The returned slice is sorted by fitness, best first.
     pub fn top(&self, k: usize) -> &[Entry<U>] {
         let end = k.min(self.entries.len());
         &self.entries[..end]
@@ -292,8 +292,15 @@ impl<U: LinearChromosome> HallOfFame<U> {
         if self.entries.len() < self.capacity {
             true
         } else {
-            chromosome.fitness() >= self.entries.last().unwrap().fitness_at_addition
+            self.matches_the_worst(chromosome.fitness())
         }
+    }
+
+    /// Whether `fitness` is at least as good as the worst entry. NaN is not.
+    fn matches_the_worst(&self, fitness: f64) -> bool {
+        self.entries.last().is_some_and(|worst| {
+            self.goal.score(fitness) >= self.goal.score(worst.fitness_at_addition)
+        })
     }
 
     /// Returns the number of entries in the archive.
@@ -321,7 +328,7 @@ impl<U: LinearChromosome> HallOfFame<U> {
 
     /// Returns a reference to the internal entries vector.
     ///
-    /// Entries are sorted by fitness descending (best first).
+    /// Entries are sorted by fitness, best first.
     pub fn entries(&self) -> &[Entry<U>] {
         &self.entries
     }
@@ -333,7 +340,8 @@ impl<U: LinearChromosome> HallOfFame<U> {
 /// Missing positions (when lengths differ) count as differing, with
 /// the missing gene's ID treated as `-1`.
 ///
-/// Reuses the `.id()` comparison pattern from niching (ga.rs:1045-1056).
+/// It compares ids only. [`HallOfFame`] also compares the values of `Range` and `Binary` genes,
+/// which usually share their ids.
 ///
 /// # Examples
 ///

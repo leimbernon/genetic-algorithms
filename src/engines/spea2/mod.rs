@@ -49,7 +49,6 @@
 //! | `archive_size` | `usize` | `100` | External archive size (≤ pop_size). |
 //! | `max_generations` | `usize` | `250` | Maximum generations. |
 //! | `init_fn` | `Fn` | — | Chromosome initialisation. |
-//! | `objective_fns` | `Vec<ObjectiveFn>` | — | One per objective. |
 //!
 //! ### Optional Parameters
 //!
@@ -75,11 +74,7 @@
 //!
 //! let ga_config = GaConfiguration::default();
 //! // let mut spea2 = Spea2Ga::<MyChromosome>::new(spea2_config, ga_config)
-//! //     .with_initialization_fn(|n, alleles, repeat| { /* ... */ })
-//! //     .with_objective_fns(vec![
-//! //         Box::new(|dna| { /* ZDT1 f1 */ 0.0 }),
-//! //         Box::new(|dna| { /* ZDT1 f2 */ 0.0 }),
-//! //     ])
+//! //     .with_initialization_fn(|n, alleles| { /* ... */ })
 //! //     .build()?;
 //! //
 //! // let pareto_front = spea2.run()?;
@@ -120,7 +115,7 @@ use crate::nsga2::configuration::ObjectiveDirection;
 use crate::observer::Spea2Observer;
 use crate::operations::{crossover, mutation};
 use crate::spea2::configuration::Spea2Configuration;
-use crate::traits::{InitializationFn, LinearChromosome, MutationOperator, VectorFitness};
+use crate::traits::{InitializationFn, LinearChromosome, VectorFitness};
 use rand::Rng;
 #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
 use rayon::prelude::*;
@@ -320,7 +315,7 @@ where
                 .filter(|&j| j != i)
                 .map(|j| Self::euclidean_distance(&union[i].objectives, &union[j].objectives))
                 .collect();
-            distances.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            distances.sort_by(f64::total_cmp);
             let sigma_k = distances
                 .get(effective_k.saturating_sub(1))
                 .copied()
@@ -353,7 +348,7 @@ where
                         Self::euclidean_distance(&archive[i].objectives, &archive[j].objectives)
                     })
                     .collect();
-                dists.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+                dists.sort_by(f64::total_cmp);
 
                 if i == 0 {
                     remove_dist_list = dists;
@@ -414,7 +409,7 @@ where
                 .map(|(i, ind)| (fitness[i], *ind))
                 .collect();
             // Sort by fitness (lower is better) -- fill with best dominated
-            dominated.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+            dominated.sort_by(|a, b| a.0.total_cmp(&b.0));
             let needed = target_archive_size - new_archive.len();
             for (_, ind) in dominated.into_iter().take(needed) {
                 new_archive.push(ind.clone());
@@ -582,7 +577,7 @@ where
             }
 
             // 4e: Binary tournament from archive -> produce new population
-            population = self.create_offspring(&archive)?;
+            population = self.create_offspring(&archive, gen)?;
         }
 
         // Step 5: Post-hoc non-dominated sort on final archive -> ParetoFront
@@ -662,6 +657,7 @@ where
     fn create_offspring(
         &self,
         archive: &[ParetoIndividual<U>],
+        gen: usize,
     ) -> Result<Vec<ParetoIndividual<U>>, GaError> {
         let pop_size = self.spea2_config.population_size;
         let mut rng = crate::rng::make_rng();
@@ -692,12 +688,24 @@ where
                 vec![parent_a.clone(), parent_b.clone()]
             };
 
-            for mut child in children {
+            for (mut child, parent) in children
+                .into_iter()
+                .zip([p1_idx, p2_idx].into_iter().cycle())
+            {
                 let mp: f64 = rng.random();
                 if mp <= mut_prob {
-                    mutation_config
-                        .method
-                        .mutate(&mut child, &mutation_config.method)?;
+                    crate::operations::mutation::context::mutate_in_context(
+                        &mutation_config.method,
+                        &mut child,
+                        &crate::operations::mutation::context::MutationContext {
+                            population_size: archive.len(),
+                            individual_at: &|i| &archive[i].chromosome,
+                            parent,
+                            generation: gen,
+                            max_generations: self.spea2_config.max_generations,
+                            chromosome_length: self.ga_config.limit_configuration.chromosome_length,
+                        },
+                    )?;
                 }
                 offspring.push(child);
                 if offspring.len() >= pop_size {

@@ -71,14 +71,13 @@ println!("Generations: {}", result.generations);
 Implement `GpNode` on your own enum to define the function and terminal set.
 
 ```rust
-use genetic_algorithms::gp::{GpNode, Node};
+use genetic_algorithms::gp::GpNode;
 use rand::Rng;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 enum MyNode {
     Add,
     Mul,
-    #[default]
     Const(f64),
 }
 
@@ -99,7 +98,7 @@ impl GpNode for MyNode {
     }
 
     fn sample_random_terminal(rng: &mut impl Rng) -> Self {
-        MyNode::Const(rng.gen_range(-5.0..=5.0))
+        MyNode::Const(rng.random_range(-5.0..=5.0))
     }
 
     fn all_functions() -> Vec<Self> {
@@ -121,12 +120,7 @@ impl GpNode for MyNode {
 
 The recursive expression tree type:
 
-```rust
-pub enum Node<N: GpNode> {
-    Function { value: N, children: Vec<Box<Node<N>>> },
-    Terminal(N),
-}
-```
+A node is a `Function { value, children }` or a `Terminal(value)`.
 
 Key methods:
 - `node.depth() -> usize` — maximum depth from root to any leaf.
@@ -135,7 +129,7 @@ Key methods:
 
 ### `GpChromosome<N>`
 
-The concrete tree chromosome type. Implements `ChromosomeT` but has no flat DNA representation — `dna()`, `dna_mut()`, and `set_dna()` always panic. Always use `GpGa` instead of `Ga` for tree chromosomes.
+The tree chromosome. It implements `ChromosomeT` and not `LinearChromosome`, because it has no sequence of genes, so only `GpGa` can evolve it.
 
 ```rust
 use genetic_algorithms::gp::{GpChromosome, MathNode, Node};
@@ -150,17 +144,7 @@ println!("{}", chrom);  // → "1.0000"
 
 ### `TreeChromosome` Supertrait
 
-```rust
-pub trait TreeChromosome: ChromosomeT {
-    type GpNodeType: GpNode;
-    fn tree(&self) -> &Node<Self::GpNodeType>;
-    fn tree_mut(&mut self) -> &mut Node<Self::GpNodeType>;
-    fn depth(&self) -> usize;
-    fn node_count(&self) -> usize;
-}
-```
-
-Provides tree-specific accessors used internally by the engine and operators.
+It has `tree()`, `tree_mut()`, `depth()` and `node_count()`. `GpChromosome<N>` implements it.
 
 ## Built-in Primitive Sets
 
@@ -182,10 +166,13 @@ For evolving mathematical expressions over real-valued inputs.
 ```rust
 use genetic_algorithms::gp::{MathNode, Node};
 
-// Evaluate (add x0 (mul x1 2.0)) with x0=3.0, x1=4.0.
-// eval_with_vars replaces Var(i) with vars[i] automatically.
-let vars = [3.0_f64, 4.0_f64];
-let result = Node::<MathNode>::eval_with_vars(&tree, &vars);
+let leaf = |value| Box::new(Node::Terminal(value));
+let tree = Node::Function {
+    value: MathNode::Mul,
+    children: vec![leaf(MathNode::Var(0)), leaf(MathNode::Const(2.0))],
+};
+// x0 = 3
+assert_eq!(tree.eval_with_vars(&[3.0_f64]), 6.0);
 ```
 
 ### `MathNode32` — Symbolic Regression (f32)
@@ -207,10 +194,13 @@ Suitable when f32 performance or memory is preferred over f64.
 ```rust
 use genetic_algorithms::gp::{MathNode32, Node};
 
-// Evaluate (add x0 (mul x1 2.0)) with x0=3.0, x1=4.0.
-// eval_with_vars replaces Var(i) with vars[i] automatically.
-let vars = [3.0_f32, 4.0_f32];
-let result = Node::<MathNode32>::eval_with_vars(&tree, &vars);
+let leaf = |value| Box::new(Node::Terminal(value));
+let tree = Node::Function {
+    value: MathNode32::Mul,
+    children: vec![leaf(MathNode32::Var(0)), leaf(MathNode32::Const(2.0))],
+};
+// x0 = 3
+assert_eq!(tree.eval_with_vars(&[3.0_f32]), 6.0);
 ```
 
 **Fitness sanitization:**
@@ -218,12 +208,12 @@ let result = Node::<MathNode32>::eval_with_vars(&tree, &vars);
 When f32 evaluation overflows to `inf` or `NaN` (e.g., from large multiplications or divisions by very small numbers), use `sanitize_f32_fitness(fitness, is_maximization)` in your fitness function before returning `f64` to the engine. For minimization use `false`, for maximization use `true`.
 
 ```rust
-use genetic_algorithms::gp::{MathNode32, Node, sanitize_f32_fitness};
+use genetic_algorithms::gp::{sanitize_f32_fitness, MathNode32, Node};
 
 let fitness_fn = |tree: &Node<MathNode32>| -> f64 {
-    let mse: f32 = /* compute MSE using tree.eval_with_vars(...) */ 0.0_f32;
-    // Convert to f64 and sanitize: replace NaN/inf with worst finite value
-    sanitize_f32_fitness(mse as f64, false) // false = minimization
+    let error = tree.eval_with_vars(&[2.0]) - 4.0;
+    // NaN and infinity become the worst finite value. `false` = minimisation.
+    sanitize_f32_fitness(f64::from(error * error), false)
 };
 ```
 
@@ -250,8 +240,6 @@ For evolving Boolean decision rules.
 
 ```rust
 use genetic_algorithms::gp::{GpConfiguration, GpCrossover, GpMutation};
-use genetic_algorithms::operations::{Selection, Survivor};
-use genetic_algorithms::configuration::SelectionConfiguration;
 
 let config = GpConfiguration::new()
     .with_population_size(200)
@@ -335,53 +323,42 @@ The default initialization strategy. Generates diverse trees by iterating over d
 Remainder slots (when `pop_size` is not divisible by the number of depths) are filled with `grow_tree(init_max_depth)`.
 
 ```rust
-// Using the built-in initializer (recommended).
-let mut engine = GpGa::<MathNode>::with_ramped_half_and_half(config, fitness_fn);
+use genetic_algorithms::gp::{ramped_half_and_half, GpConfiguration, GpGa, MathNode, Node};
+use genetic_algorithms::rng::make_rng;
 
-// Custom initialization function.
-let mut engine = GpGa::<MathNode>::new(config, fitness_fn, |pop_size, init_max_depth| {
-    // Return Vec<GpChromosome<MathNode>> of length pop_size.
-    genetic_algorithms::gp::ramped_half_and_half(pop_size, init_max_depth, &mut rand::rng())
+let fitness_fn = |tree: &Node<MathNode>| tree.eval_with_vars(&[1.0]).abs();
+
+// The built-in initialization.
+let engine = GpGa::<MathNode>::with_ramped_half_and_half(GpConfiguration::new(), fitness_fn);
+
+// Your own: it returns `population_size` chromosomes.
+let engine = GpGa::<MathNode>::new(GpConfiguration::new(), fitness_fn, |population_size, depth| {
+    ramped_half_and_half(population_size, depth, &mut make_rng())
 });
 ```
 
 ## GpGa Engine
-
-### Construction
-
-```rust
-// Standard: ramped half-and-half initialization.
-let engine = GpGa::<MathNode>::with_ramped_half_and_half(config, fitness_fn);
-
-// Custom initialization function.
-let engine = GpGa::<MathNode>::new(config, fitness_fn, my_init_fn);
-```
 
 ### Attaching an Observer
 
 `GpGa` uses the standard `GaObserver<GpChromosome<N>>` system. All lifecycle hooks fire (on_generation_end with `GenerationStats`, on_new_best, on_run_start/end, etc.).
 
 ```rust
-use std::sync::Arc;
+use genetic_algorithms::gp::{GpConfiguration, GpGa, MathNode, TreeChromosome};
 use genetic_algorithms::LogObserver;
+use std::sync::Arc;
 
-let mut engine = GpGa::<MathNode>::with_ramped_half_and_half(config, fitness_fn)
-    .with_observer(Arc::new(LogObserver));
+let mut engine = GpGa::<MathNode>::with_ramped_half_and_half(
+    GpConfiguration::new().with_max_generations(5),
+    |tree| (tree.eval_with_vars(&[1.0]) - 3.0).abs(),
+)
+.with_observer(Arc::new(LogObserver));
+
+let result = engine.run().unwrap();
+println!("{} (depth {}, {} nodes)", result.best, result.best.depth(), result.best.node_count());
 ```
 
-`GenerationStats` includes `avg_node_count: Option<f64>` which is populated by the GP engine with the mean node count across all individuals — useful for tracking bloat.
-
-### Running
-
-```rust
-let result: GpResult<MathNode> = engine.run().unwrap();
-
-println!("Best fitness:   {}", result.best_fitness);
-println!("Best program:   {}", result.best);        // Lisp S-expression
-println!("Tree depth:     {}", result.best.depth());
-println!("Node count:     {}", result.best.node_count());
-println!("Generations:    {}", result.generations);
-```
+`GenerationStats` includes `avg_node_count`, the mean number of nodes of the population. Use it to watch the growth of the trees.
 
 ### `GpResult<N>`
 
@@ -405,20 +382,10 @@ Bloat (uncontrolled tree growth) is a well-known challenge in GP. `GpGa` provide
 With the `serde` feature enabled, `GpChromosome<N>` and `Node<N>` are fully serializable (assuming `N: Serialize + Deserialize`). The fitness function is skipped during serialization and must be re-installed after loading.
 
 ```toml
-genetic_algorithms = { version = "3.0.0", features = ["serde"] }
+genetic_algorithms = { version = "3.2.0", features = ["serde"] }
 ```
 
-For trees with depth > ~500 (very unusual), use `serde_stacker` wrappers at the serialization call site to grow the stack dynamically:
-
-```rust
-// Serialize a very deep tree safely.
-let json = serde_json::to_string_pretty(&chromosome).unwrap();  // Fine for depth <= 64
-
-// For extreme depths only:
-// let mut buf = Vec::new();
-// let mut serializer = serde_json::Serializer::new(&mut buf);
-// chromosome.serialize(serde_stacker::Serializer::new(&mut serializer)).unwrap();
-```
+`serde_json` refuses to read JSON that is nested too deeply. Trees up to depth 64 are fine; for deeper ones read the file with the `serde_stacker` crate.
 
 > **Security note:** Checkpoint files should be treated as trusted input. Deserialization does not bound allocation — a maliciously crafted JSON blob with an unbounded `children` array could exhaust process memory.
 

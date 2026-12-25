@@ -21,7 +21,7 @@
 //! type of `ga.run()` and provides access to the evolved solutions and their
 //! fitness statistics.
 
-use crate::configuration::ProblemSolving;
+use crate::configuration::{Goal, ProblemSolving};
 use crate::traits::ChromosomeT;
 #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
 use rayon::prelude::*;
@@ -129,44 +129,59 @@ where
     ///
     /// Uses rayon's parallel iterators for efficient work distribution.
     /// A chromosome is considered unevaluated if its fitness is `NaN`.
+    ///
+    /// `FixedFitness` has no target here, so the lowest fitness counts as the best. The
+    /// engines, which know the target, keep the closest one.
     pub fn fitness_calculation(
         &mut self,
         _number_of_threads: usize,
         problem_solving: ProblemSolving,
     ) {
+        self.evaluate(problem_solving.into());
+    }
+
+    /// [`fitness_calculation`](Self::fitness_calculation) for callers that know the target.
+    pub(crate) fn evaluate(&mut self, goal: Goal) {
         crate::log_debug!(target="population_events", method="fitness_calculation"; "Started the population fitness calculation");
 
         // Calculate fitness in parallel for chromosomes that have not yet been evaluated.
         // NaN fitness indicates a chromosome whose fitness has never been computed.
+        // One stream per chromosome, keyed by its position, so a fitness function that draws
+        // gives the same result on any thread. On the legacy path (no engine stream) the fork
+        // is a no-op.
+        let (items, _fork) = crate::rng::fork();
         #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
-        self.chromosomes.par_iter_mut().for_each(|chromosome| {
-            if chromosome.fitness().is_nan() {
-                chromosome.calculate_fitness();
-            }
-        });
+        self.chromosomes
+            .par_iter_mut()
+            .enumerate()
+            .for_each(|(index, chromosome)| {
+                let _item = items.enter(index);
+                if chromosome.fitness().is_nan() {
+                    chromosome.calculate_fitness();
+                }
+            });
         #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
-        self.chromosomes.iter_mut().for_each(|chromosome| {
-            if chromosome.fitness().is_nan() {
-                chromosome.calculate_fitness();
-            }
-        });
+        self.chromosomes
+            .iter_mut()
+            .enumerate()
+            .for_each(|(index, chromosome)| {
+                let _item = items.enter(index);
+                if chromosome.fitness().is_nan() {
+                    chromosome.calculate_fitness();
+                }
+            });
 
         // Update best chromosome: scan for the best fitness among all
         // chromosomes and clone only the winner (instead of cloning every
         // chromosome in the loop).
-        if let Some(best_idx) = find_best_index(&self.chromosomes, problem_solving) {
+        if let Some(best_idx) = find_best_index(&self.chromosomes, goal) {
             if !self.best_chromosome_is_set {
                 self.best_chromosome = self.chromosomes[best_idx].clone();
                 self.best_chromosome_is_set = true;
             } else {
                 let candidate_fitness = self.chromosomes[best_idx].fitness();
                 let current_fitness = self.best_chromosome.fitness();
-                let candidate_is_better = match problem_solving {
-                    ProblemSolving::Maximization | ProblemSolving::FixedFitness => {
-                        candidate_fitness > current_fitness
-                    }
-                    ProblemSolving::Minimization => candidate_fitness < current_fitness,
-                };
+                let candidate_is_better = goal.is_better(candidate_fitness, current_fitness);
                 if candidate_is_better {
                     self.best_chromosome = self.chromosomes[best_idx].clone();
                 }
@@ -191,10 +206,9 @@ where
                 ProblemSolving::Maximization => {
                     self.best_chromosome.fitness() >= new_chromosome.fitness()
                 }
-                ProblemSolving::Minimization => {
+                ProblemSolving::Minimization | ProblemSolving::FixedFitness => {
                     self.best_chromosome.fitness() < new_chromosome.fitness()
                 }
-                _ => self.best_chromosome.fitness() >= new_chromosome.fitness(),
             };
 
             if !is_self_better {
@@ -206,13 +220,10 @@ where
     }
 }
 
-/// Finds the index of the best chromosome in a slice according to `problem_solving`.
+/// Finds the index of the best chromosome in a slice according to `goal`.
 ///
 /// Returns `None` for an empty slice.
-fn find_best_index<U: ChromosomeT>(
-    chromosomes: &[U],
-    problem_solving: ProblemSolving,
-) -> Option<usize> {
+fn find_best_index<U: ChromosomeT>(chromosomes: &[U], goal: Goal) -> Option<usize> {
     if chromosomes.is_empty() {
         return None;
     }
@@ -220,11 +231,7 @@ fn find_best_index<U: ChromosomeT>(
     let mut best_fit = chromosomes[0].fitness();
     for (i, c) in chromosomes.iter().enumerate().skip(1) {
         let fit = c.fitness();
-        let is_better = match problem_solving {
-            ProblemSolving::Maximization | ProblemSolving::FixedFitness => fit > best_fit,
-            ProblemSolving::Minimization => fit < best_fit,
-        };
-        if is_better {
+        if goal.is_better(fit, best_fit) {
             best_idx = i;
             best_fit = fit;
         }

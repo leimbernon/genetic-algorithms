@@ -24,18 +24,33 @@
 //! `MultiUniqueChromosome<T>` only accepts multi-group-aware crossover operators.
 //! Standard `Pmx` and `Order` are **not** valid — they would corrupt group membership.
 //! Configuring an incompatible operator causes `Ga::build()` to return
-//! `Err(GaError::ConfigurationError)` before any generation runs.
+//! `Err(GaError::ConfigurationError)` before any generation runs. The
+//! [`LinearChromosome::check_operators`] override applies the same sets on
+//! `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga`.
 //!
 //! | Category | Allowed |
 //! |----------|---------|
 //! | Crossover | `MultiGroupPmx`, `MultiGroupOx`, `Clone`, `Rejuvenate` |
-//! | Mutation | `Insertion`, `Swap`, `Inversion` |
+//! | Mutation | `Swap`, `Inversion` |
+//!
+//! `Insertion` is **not** valid: it adds a gene, which breaks the groups. `Swap` and
+//! `Inversion` stay inside one group of a chromosome with groups.
+//!
+//! # Engine support
+//!
+//! Only [`Ga`](crate::ga::Ga) runs this type, and it needs a template, because a
+//! chromosome created by `new()` has no groups: give it one with
+//! [`Ga::with_chromosome_template`](crate::ga::Ga::with_chromosome_template). No other
+//! engine (`IslandGa`, `Nsga2Ga`, `IslandNsga2Ga`) supports chromosomes with groups.
 
+use crate::configuration::GaConfiguration;
+use crate::error::GaError;
 use crate::fitness::FitnessFnWrapper;
 use crate::genotypes::UniqueGenotype;
 use crate::operations::mutation::ValueMutable;
 use crate::operations::{Crossover, Mutation};
 use crate::traits::{ChromosomeT, LinearChromosome, OperatorCompat, VectorFitness};
+use crate::validators::generic_validator::operator_compat_check;
 use std::borrow::Cow;
 use std::fmt;
 use std::fmt::Debug;
@@ -54,7 +69,14 @@ use std::sync::Arc;
 /// # OperatorCompat restriction
 ///
 /// Only `MultiGroupPmx`, `MultiGroupOx`, `Clone`, and `Rejuvenate` crossovers are
-/// valid. Standard `Pmx` and `Order` are rejected at `Ga::build()` time.
+/// valid, and only the `Swap` and `Inversion` mutations. Standard `Pmx` and `Order`, and
+/// `Insertion` (it adds a gene and breaks the groups), are rejected at `Ga::build()` time.
+///
+/// # Engine support
+///
+/// Only [`Ga`](crate::ga::Ga) runs this type, and it needs
+/// [`Ga::with_chromosome_template`](crate::ga::Ga::with_chromosome_template) with a
+/// chromosome that has its groups. No other engine supports chromosomes with groups.
 ///
 /// # Examples
 ///
@@ -197,7 +219,7 @@ impl<T: Sync + Send + Clone + Default + Debug + 'static> OperatorCompat
     }
 
     fn valid_mutations() -> Option<&'static [Mutation]> {
-        Some(&[Mutation::Insertion, Mutation::Swap, Mutation::Inversion])
+        Some(&[Mutation::Swap, Mutation::Inversion])
     }
 }
 
@@ -277,6 +299,11 @@ impl<T: Sync + Send + Clone + Default + Debug + 'static> LinearChromosome
     fn group_ranges(&self) -> Vec<(usize, usize)> {
         // Delegate to the inherent method — same logic, no duplication.
         MultiUniqueChromosome::group_ranges(self)
+    }
+
+    /// Applies the `OperatorCompat` sets of this type through the shared check.
+    fn check_operators(configuration: &GaConfiguration) -> Result<(), GaError> {
+        operator_compat_check::<Self>(configuration)
     }
 }
 

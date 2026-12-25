@@ -103,7 +103,7 @@ cargo test                        # All tests
 cargo test --features serde       # Including serde tests
 cargo clippy                      # Lint check
 cargo doc --no-deps               # Doc generation
-cargo bench                       # Benchmarks (criterion)
+cargo bench                       # Benchmarks (divan)
 ```
 
 All PRs must pass: `cargo test`, `cargo test --features serde`, `cargo clippy`, zero rustdoc warnings.

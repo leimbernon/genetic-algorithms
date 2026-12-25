@@ -656,9 +656,10 @@ fn test_generation_stats_avg_node_count() {
 /// # Design
 ///
 /// A depth-64 right-spine tree is the engine's practical maximum (configurable
-/// via `GpConfiguration::with_max_depth`). The `serde_stacker` crate is wired
-/// into the `serde` feature so that users checkpointing GP runs have access to
-/// stack-safe serialization for arbitrarily deep trees.
+/// via `GpConfiguration::with_max_depth`). `serde_stacker` is a dev-dependency
+/// of this crate, used here to show the wrapping pattern. Users who checkpoint
+/// very deep GP trees add `serde_stacker` to their own dependencies and wrap the
+/// `serde_json` serializer and deserializer the same way.
 ///
 /// For depth 64 the JSON nesting is 64 × 2 levels (struct + array per node),
 /// totalling 128 levels — exactly at serde_json's default recursion limit.

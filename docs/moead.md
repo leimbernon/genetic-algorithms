@@ -38,7 +38,7 @@ MOEA/D does NOT use Pareto ranking for selection — it is a decomposition-based
 | `population_size` | `usize` | `100` | Population size (one per sub-problem). |
 | `max_generations` | `usize` | `200` | Maximum generations. |
 | `init_fn` | `Fn` | — | Chromosome initialization function. |
-| `objective_fns` | `Vec<ObjectiveFn>` | — | One closure per objective. |
+| `U` | `VectorFitness` | — | A chromosome that computes the objectives. |
 
 ### Optional Parameters
 
@@ -48,59 +48,25 @@ MOEA/D does NOT use Pareto ranking for selection — it is a decomposition-based
 | `scalarization` | `ScalarizationFn` | `Tchebycheff` | Tchebycheff or PBI with penalty theta. |
 | `neighborhood_size` | `usize` | `20` | T — number of neighbours per sub-problem. |
 | `max_neighbor_replacements` | `usize` | `2` | Max replacements per offspring. |
-| `ga_config` | `GaConfiguration` | `Default` | GA operators, limits, RNG seed. |
-| `observer` | `MoeaDObserver<U>` | `None` | Lifecycle observer. |
+| `ga_config` | `GaConfiguration` | `Default` | Crossover, mutation, chromosome length and seed. |
+| `with_observer` | `Arc<dyn MoeaDObserver<U>>` | none | Lifecycle observer. |
 
-## Complete Example
+## Example
 
-```rust,ignore
-use genetic_algorithms::chromosomes::Range as RangeChromosome;
-use genetic_algorithms::configuration::GaConfiguration;
-use genetic_algorithms::genotypes::Range as RangeGenotype;
-use genetic_algorithms::initializers::range_random_initialization;
-use genetic_algorithms::moead::MoeaDGa;
+```rust
 use genetic_algorithms::moead::configuration::{MoeaDConfiguration, ScalarizationFn};
-use genetic_algorithms::operations::{Crossover, Mutation};
-
-type MyChromosome = RangeChromosome<f64>;
 
 let moead_config = MoeaDConfiguration::new()
     .with_num_objectives(3)
     .with_population_size(91)
     .with_max_generations(300)
-    .with_weight_vectors_auto(12)
+    .with_weight_vectors_auto(12) // 91 vectors
     .with_scalarization(ScalarizationFn::Tchebycheff)
     .with_neighborhood_size(20)
     .with_max_neighbor_replacements(2);
-
-let ga_config = GaConfiguration::default()
-    .with_crossover_method(Crossover::Sbx)
-    .with_mutation_method(Mutation::Polynomial);
-
-let alleles = vec![RangeGenotype::new(0, vec![(0.0, 1.0)], 0.0_f64)];
-let alleles_clone = alleles.clone();
-
-let mut moead = MoeaDGa::<MyChromosome>::new(moead_config, ga_config)
-    .with_initialization_fn(move |n, _, _| {
-        range_random_initialization(n, Some(&alleles_clone), Some(false))
-    })
-    .with_objective_fns(vec![
-        Box::new(|dna: &[RangeGenotype<f64>]| -> f64 {
-            (0..dna.len()).map(|i| dna[i].value).sum::<f64>()
-        }),
-        Box::new(|dna: &[RangeGenotype<f64>]| -> f64 {
-            (0..dna.len()).map(|i| (dna[i].value - 1.0).powi(2)).sum::<f64>()
-        }),
-        Box::new(|dna: &[RangeGenotype<f64>]| -> f64 {
-            (0..dna.len()).map(|i| (dna[i].value - 0.5).powi(2)).sum::<f64>()
-        }),
-    ])
-    .build()
-    .expect("Valid MOEA/D configuration");
-
-let pareto_front = moead.run().expect("MOEA/D run failed");
-println!("Front size: {}", pareto_front.len());
 ```
+
+Pass it to `MoeaDGa::new(moead_config, ga_config)`, then call `with_initialization_fn`, `build` and `run`. The objectives come from the chromosome: [A complete run](multi_objective.md#a-complete-run) shows the whole program, and [moead_dtlz2.rs](../examples/moead_dtlz2.rs) one with this engine.
 
 ## Configuration Tips
 

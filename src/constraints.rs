@@ -5,8 +5,9 @@
 //! Three penalty strategies (static, dynamic, adaptive) make fitness worse in
 //! proportion to constraint violation severity: the penalty is added when
 //! minimising and subtracted when maximising. Deb's feasibility rules compare solutions
-//! by feasibility first, then fitness. The `RepairOperator` trait fixes
-//! infeasible chromosomes.
+//! by feasibility first, then fitness, and are applied to the whole population
+//! in every generation. [`Ga::with_repair_operator`](crate::ga::Ga::with_repair_operator)
+//! fixes infeasible chromosomes.
 //!
 //! # Key items
 //!
@@ -14,7 +15,7 @@
 //! |------|-------------|
 //! | [`ConstraintHandling`] | Master configuration struct for constraint enforcement |
 //! | [`PenaltyStrategy`] | Enum: Static, Dynamic, or Adaptive penalty scaling |
-//! | `RepairOperator` | Trait for repairing infeasible chromosomes |
+//! | [`Ga::with_repair_operator`](crate::ga::Ga::with_repair_operator) | Builder method that repairs infeasible chromosomes |
 //!
 //! # When to use
 //! Enable constraint handling when your optimization problem has constraints
@@ -22,7 +23,7 @@
 //! non-linear constraints). Pass a [`ConstraintHandling`] instance to the
 //! engine builder via `with_constraint_handling()`.
 
-use crate::configuration::ProblemSolving;
+use crate::configuration::Goal;
 use crate::error::GaError;
 
 /// Strategy for applying penalty to infeasible solutions.
@@ -50,6 +51,11 @@ pub enum PenaltyStrategy {
     },
     /// Joines & Houck (1994) dynamic penalty:
     /// `fitness_penalized = fitness + (C * gen)^alpha * sum(violations^beta)`
+    ///
+    /// An individual keeps the penalty of the generation in which it was
+    /// scored; lexicase parents are scored again every generation. The count
+    /// restarts in every run, so individuals loaded from a checkpoint are
+    /// priced as in generation 1.
     Dynamic {
         /// Scale factor C.
         c: f64,
@@ -59,8 +65,26 @@ pub enum PenaltyStrategy {
         beta: f64,
     },
     /// Bean & Hadj-Alouane (1997) adaptive penalty.
-    /// The penalty coefficient is adjusted every `window_size` generations:
-    /// increased if the best individual has been feasible, decreased if infeasible.
+    ///
+    /// The feasibility of the best individual of each generation (the lowest
+    /// fitness when minimising, the highest when maximising) is observed in
+    /// every generation. After each window of `window_size` generations the
+    /// coefficient is multiplied by 1.1 if the best was infeasible for the
+    /// whole window, divided by 1.1 if it was feasible for the whole window,
+    /// and left alone if the window was mixed. The coefficient stays between
+    /// 0.001 and 1e12 (a coefficient outside that range is never moved the
+    /// wrong way).
+    ///
+    /// When the coefficient changes, all current individuals and the best so
+    /// far are re-priced on the new coefficient without calling the fitness
+    /// function, so the reported best fitness may move at a window boundary.
+    /// Baldwinian local search stores the refined raw objective plus the penalty
+    /// of the individual's own DNA, which keeps that re-pricing consistent.
+    /// The coefficient stays at its initial value while
+    /// [`ConstraintHandling::FeasibilityRules`] is on. A run resumed from a
+    /// checkpoint starts again at the initial coefficient, and the loaded
+    /// individuals and the best so far are priced on it; a second `run()` of
+    /// the same engine continues on the coefficient reached so far.
     Adaptive {
         /// Initial penalty coefficient.
         initial_coefficient: f64,
@@ -157,7 +181,8 @@ pub fn apply_dynamic_penalty(
 ///
 /// Used by every engine site that penalises: the initial population, the
 /// offspring and the fitness function handed to local search operators.
-/// Minimization and FixedFitness add the penalty, Maximization subtracts it.
+/// Minimization adds the penalty, Maximization subtracts it and FixedFitness moves
+/// the fitness away from the target.
 /// `fitness` is returned unchanged for `PenaltyStrategy::None` and unless
 /// `total_violation > 0.0` (so also for NaN). `adaptive_coefficient` is the
 /// engine's current Adaptive coefficient; while it is still 0.0 the strategy's
@@ -168,7 +193,7 @@ pub(crate) fn penalize(
     strategy: &PenaltyStrategy,
     generation: usize,
     adaptive_coefficient: f64,
-    problem_solving: ProblemSolving,
+    goal: impl Into<Goal>,
 ) -> f64 {
     if total_violation.is_nan() || total_violation <= 0.0 {
         return fitness;
@@ -191,10 +216,7 @@ pub(crate) fn penalize(
             coefficient * total_violation
         }
     };
-    match problem_solving {
-        ProblemSolving::Maximization => fitness - amount,
-        ProblemSolving::Minimization | ProblemSolving::FixedFitness => fitness + amount,
-    }
+    goal.into().worsen(fitness, amount)
 }
 
 /// Validates a penalty strategy configuration.
@@ -267,6 +289,7 @@ pub fn validate_penalty_strategy(strategy: &PenaltyStrategy) -> Result<(), GaErr
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::configuration::ProblemSolving;
 
     const STATIC: PenaltyStrategy = PenaltyStrategy::Static { coefficient: 3.5 };
     const DYNAMIC: PenaltyStrategy = PenaltyStrategy::Dynamic {

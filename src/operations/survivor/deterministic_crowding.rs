@@ -6,35 +6,25 @@
 //!
 //! **Algorithm:**
 //! 1. Partition the population into offspring (`age() == 0`) and parents (`age() > 0`).
-//! 2. For each offspring, find the most similar available parent using Hamming
-//!    distance on gene IDs (positions where `gene_a.id() != gene_b.id()`).
-//!    Comparisons use `min(len_a, len_b)` positions — extra positions are ignored.
+//! 2. For each offspring, find the most similar available parent: the one at the smallest
+//!    Euclidean distance for numeric genes (`Range`, `MultiRangeGenotype`), or with the fewest
+//!    differing genes otherwise.
 //! 3. Keep the fitter of the (offspring, most-similar-parent) pair; discard the other.
 //! 4. Offspring that have no available parent to pair with survive unconditionally.
 
-use crate::traits::{GeneT, LinearChromosome};
-/// Hamming distance between two DNA slices on gene IDs.
-///
-/// Counts positions where `gene_a.id() != gene_b.id()`, comparing up to
-/// `min(len_a, len_b)` positions. Extra positions beyond the shorter slice
-/// are ignored (D-08).
-fn hamming_distance<U: LinearChromosome>(a: &U, b: &U) -> usize {
-    a.dna()
-        .iter()
-        .zip(b.dna().iter())
-        .filter(|(ga, gb)| ga.id() != gb.id())
-        .count()
-}
-
+use crate::configuration::{Goal, ProblemSolving};
+use crate::niching::genotype::dna_distance;
+use crate::traits::LinearChromosome;
 /// Deterministic Crowding survivor selection.
 ///
-/// Each offspring competes against its most similar parent (by Hamming distance).
+/// Each offspring competes against its most similar parent: by Euclidean distance for numeric
+/// genes, by the number of differing genes otherwise.
 /// The fitter individual of the pair survives; the other is removed. Offspring
 /// with no available parent survive unconditionally.
 ///
-/// The population is modified in place. The `population_size` and
-/// `limit_configuration` parameters are accepted for API compatibility but the
-/// final population size reflects the outcome of the crowding competition.
+/// The population is modified in place, and its final size reflects the outcome of the
+/// crowding competition. This function has no `ProblemSolving`: the higher fitness wins.
+/// [`factory`](super::factory) follows the one in its `LimitConfiguration`.
 ///
 /// # Arguments
 ///
@@ -49,6 +39,11 @@ fn hamming_distance<U: LinearChromosome>(a: &U, b: &U) -> usize {
 /// deterministic_crowding(&mut population);
 /// ```
 pub fn deterministic_crowding<U: LinearChromosome>(chromosomes: &mut Vec<U>) {
+    crowding_for(chromosomes, ProblemSolving::Maximization.into());
+}
+
+/// [`deterministic_crowding`] in the direction of `goal`.
+pub(crate) fn crowding_for<U: LinearChromosome>(chromosomes: &mut Vec<U>, goal: Goal) {
     crate::log_debug!(target="survivor_events", method="deterministic_crowding"; "Starting deterministic crowding survivor");
 
     // Partition indices into offspring (age==0) and parents (age>0).
@@ -82,15 +77,15 @@ pub fn deterministic_crowding<U: LinearChromosome>(chromosomes: &mut Vec<U>) {
             continue;
         }
 
-        // Find the most similar available parent (minimum Hamming distance).
+        // Find the most similar available parent (minimum distance).
         let (best_pos, best_parent_idx, _) = available_parents
             .iter()
             .enumerate()
             .map(|(pos, &par_idx)| {
-                let dist = hamming_distance(&chromosomes[off_idx], &chromosomes[par_idx]);
+                let dist = dna_distance(chromosomes[off_idx].dna(), chromosomes[par_idx].dna());
                 (pos, par_idx, dist)
             })
-            .min_by_key(|&(_, _, dist)| dist)
+            .min_by(|a, b| a.2.total_cmp(&b.2))
             .expect("available_parents is non-empty");
 
         // Keep the fitter individual; remove the other.
@@ -98,8 +93,9 @@ pub fn deterministic_crowding<U: LinearChromosome>(chromosomes: &mut Vec<U>) {
         // always loses, preventing silent wrong-winner selection on either side.
         let off_fitness = chromosomes[off_idx].fitness();
         let par_fitness = chromosomes[best_parent_idx].fitness();
-        let off_wins = off_fitness
-            .partial_cmp(&par_fitness)
+        let off_wins = goal
+            .score(off_fitness)
+            .partial_cmp(&goal.score(par_fitness))
             .map(|ord| ord != std::cmp::Ordering::Less)
             .unwrap_or(false); // NaN on either side -> offspring loses
 

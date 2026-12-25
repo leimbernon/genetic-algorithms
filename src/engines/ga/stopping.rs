@@ -10,7 +10,16 @@ use super::*;
 ///
 /// Epsilon comparison is used instead of exact `==` to handle floating-point fitness
 /// functions that approach but never exactly reach the target value.
-pub(crate) fn limit_reached<U>(limit: LimitConfiguration, chromosomes: &[U]) -> bool
+///
+/// `feasible` is asked only about an individual that meets the numeric condition,
+/// so runs that never hit the target pay nothing. The engine passes a predicate
+/// that is always true unless the feasibility rules are on, in which case only a
+/// feasible individual can end the run.
+pub(crate) fn limit_reached<U>(
+    limit: LimitConfiguration,
+    chromosomes: &[U],
+    feasible: impl Fn(&U) -> bool,
+) -> bool
 where
     U: LinearChromosome,
 {
@@ -19,7 +28,7 @@ where
     if limit.problem_solving == ProblemSolving::Minimization {
         //If the problem-solving is minimization, fitness must be near 0
         for chromosome in chromosomes {
-            if chromosome.fitness().abs() < 1e-9 {
+            if chromosome.fitness().abs() < 1e-9 && feasible(chromosome) {
                 result = true;
                 break;
             }
@@ -28,7 +37,7 @@ where
         //If the problem-solving is maximization, check against fitness_target if set
         if let Some(target) = limit.fitness_target {
             for chromosome in chromosomes {
-                if chromosome.fitness() >= target {
+                if chromosome.fitness() >= target && feasible(chromosome) {
                     result = true;
                     break;
                 }
@@ -39,7 +48,9 @@ where
         if let Some(target) = limit.fitness_target {
             for chromosome in chromosomes {
                 // Relative epsilon: tolerates floating-point imprecision near target
-                if (chromosome.fitness() - target).abs() <= target.abs() * 1e-9 + 1e-12 {
+                if (chromosome.fitness() - target).abs() <= target.abs() * 1e-9 + 1e-12
+                    && feasible(chromosome)
+                {
                     result = true;
                     break;
                 }

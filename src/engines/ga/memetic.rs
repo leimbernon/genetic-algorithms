@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 struct StepContext {
     rng_seed: Option<u64>,
     generation: usize,
-    problem_solving: ProblemSolving,
+    goal: Goal,
     /// Wall-clock limit of the run; no operator call starts once it has passed.
     deadline: Option<Instant>,
     /// Constraint penalties are active for this step.
@@ -41,7 +41,7 @@ fn select_candidates<U>(
     offspring: &[U],
     strategy: LocalSearchApplicationStrategy,
     generation: usize,
-    problem_solving: ProblemSolving,
+    goal: Goal,
 ) -> Vec<usize>
 where
     U: LinearChromosome,
@@ -53,15 +53,7 @@ where
             let k = n.min(indices.len());
             if k > 0 {
                 indices.select_nth_unstable_by(k.saturating_sub(1), |&a, &b| {
-                    let (fa, fb) = (offspring[a].fitness(), offspring[b].fitness());
-                    match problem_solving {
-                        ProblemSolving::Minimization | ProblemSolving::FixedFitness => {
-                            fa.partial_cmp(&fb).unwrap_or(std::cmp::Ordering::Equal)
-                        }
-                        ProblemSolving::Maximization => {
-                            fb.partial_cmp(&fa).unwrap_or(std::cmp::Ordering::Equal)
-                        }
-                    }
+                    goal.rank(offspring[a].fitness(), offspring[b].fitness())
                 });
             }
             indices.truncate(k);
@@ -74,7 +66,7 @@ where
                 .collect()
         }
         LocalSearchApplicationStrategy::EveryNGenerations { interval } => {
-            if interval == 0 || (generation + 1) % interval == 0 {
+            if interval == 0 || (generation + 1).is_multiple_of(interval) {
                 (0..offspring.len()).collect()
             } else {
                 Vec::new()
@@ -135,7 +127,8 @@ where
 /// then reverted when its fitness is not finite or strictly worse than the
 /// original's; a reverted candidate keeps its DNA and fitness. Only then does
 /// Lamarckian mode store the refined clone and Baldwinian mode copy just its
-/// fitness onto the original.
+/// fitness onto the original. (With an active Adaptive penalty
+/// `local_search_step` does the Baldwinian write-back itself, D-12.)
 ///
 /// Returns aggregated `LocalSearchStats` with applied, improved, improvements,
 /// best_delta, evaluations, delta_evaluations, and elapsed time. `improved`
@@ -157,7 +150,13 @@ where
     #[cfg(not(target_arch = "wasm32"))]
     let start = Instant::now();
 
+    // One item stream per candidate, keyed by its offspring index. It covers the draws that
+    // reach `make_rng()` from inside the operator, the fitness function and the delta hook.
+    // `ctx.rng` keeps its own v3.1.0 key below.
+    let (items, _fork) = crate::rng::fork();
+
     let refine = |idx: usize| -> (usize, Result<Option<U>, GaError>, u64, u64, u64, f64, bool) {
+        let _item = items.enter(idx);
         let original = &source[idx];
         let mut individual = original.clone();
         let mut rng =
@@ -166,9 +165,12 @@ where
             &mut rng,
             step.generation,
             step.deadline,
-            step.problem_solving,
+            step.goal.problem_solving,
         )
         .with_penalties_active(step.penalised);
+        if let Some(target) = step.goal.target {
+            ctx = ctx.with_fitness_target(target);
+        }
         if ctx.expired() {
             // operator not called — mark applied=false
             return (idx, Ok(None), 0, 0, 0, 0.0, false);
@@ -202,14 +204,8 @@ where
         // Compute best_delta for this candidate (if improved)
         let mut best_delta = 0.0f64;
         if let Ok(Some(ref refined)) = outcome {
-            let delta = match step.problem_solving {
-                ProblemSolving::Minimization | ProblemSolving::FixedFitness => {
-                    original_fitness - refined.fitness() // positive = improvement
-                }
-                ProblemSolving::Maximization => {
-                    refined.fitness() - original_fitness // positive = improvement
-                }
-            };
+            // positive = improvement
+            let delta = step.goal.cost(original_fitness) - step.goal.cost(refined.fitness());
             if delta.is_finite() && delta > best_delta {
                 best_delta = delta;
             }
@@ -327,6 +323,10 @@ where
     /// `deadline` is the instant after which no operator call starts; candidates
     /// not yet processed then stay as they were.
     ///
+    /// In Baldwinian mode with an active Adaptive penalty the individuals learn the
+    /// refined raw objective and keep their own penalty (D-12); the statistics
+    /// still describe what the operator achieved on the penalised fitness.
+    ///
     /// Returns `LocalSearchStats` with aggregated metrics, or a zeroed struct
     /// when local search is disabled or no candidates were selected.
     pub(crate) fn local_search_step(
@@ -346,13 +346,11 @@ where
             Some(custom) => custom,
             None => ls_config.built_in_operator(),
         };
-        let problem_solving = self.configuration.limit_configuration.problem_solving;
-        let candidates = select_candidates(
-            offspring,
-            ls_config.application_strategy,
-            generation,
-            problem_solving,
-        );
+        let goal = self.configuration.limit_configuration.goal();
+        let candidates = {
+            let _g = self.rng_streams().stage(generation, Stage::LsPick);
+            select_candidates(offspring, ls_config.application_strategy, generation, goal)
+        };
         // If no candidates selected (e.g., EveryNGenerations off-cycle), return zeroed stats.
         if candidates.is_empty() {
             return Ok(LocalSearchStats::default());
@@ -377,10 +375,11 @@ where
         let step = StepContext {
             rng_seed: self.configuration.rng_seed,
             generation,
-            problem_solving,
+            goal,
             deadline,
             penalised: penalised.is_some(),
         };
+        let _g = self.rng_streams().stage(generation, Stage::LocalSearch);
         match penalised {
             Some((constraint_fns, strategy)) => {
                 let coefficient = self.penalty_coefficient;
@@ -392,9 +391,26 @@ where
                         strategy,
                         age,
                         coefficient,
-                        problem_solving,
+                        goal,
                     )
                 };
+                if self.learns_raw_objective() {
+                    // Refine a copy, so that the refined DNA is still there to take its
+                    // penalty off again (D-12).
+                    let mut refined = offspring.to_vec();
+                    let stats = refine_offspring(
+                        &mut refined,
+                        &candidates,
+                        LocalSearchMode::Lamarckian,
+                        operator,
+                        &penalised_fn,
+                        step,
+                    )?;
+                    for idx in candidates {
+                        self.learn_from(&mut offspring[idx], &refined[idx]);
+                    }
+                    return Ok(stats);
+                }
                 refine_offspring(
                     offspring,
                     &candidates,
@@ -449,7 +465,7 @@ mod tests {
         StepContext {
             rng_seed: Some(7),
             generation,
-            problem_solving: ProblemSolving::Minimization,
+            goal: ProblemSolving::Minimization.into(),
             deadline: None,
             penalised: false,
         }
@@ -500,6 +516,41 @@ mod tests {
             }
             Halve.improve(individual, fitness_fn, ctx)
         }
+    }
+
+    /// D-12 changes the stored fitness only: the statistics compare the operator's
+    /// result with the penalised fitness, exactly as for a Static penalty.
+    #[test]
+    fn step_adaptive_baldwinian_keeps_the_statistics() {
+        let run = |strategy: PenaltyStrategy| {
+            let mut ga: Ga<Chrom> = Ga::new()
+                .with_fitness_fn(sphere)
+                .with_problem_solving(ProblemSolving::Minimization)
+                .with_constraint_fns(vec![|dna: &[Gene]| dna[0].value])
+                .with_penalty_strategy(strategy)
+                .with_local_search_configuration(crate::configuration::LocalSearchConfiguration {
+                    mode: LocalSearchMode::Baldwinian,
+                    ..Default::default()
+                })
+                .with_local_search_operator(Arc::new(Halve));
+            ga.penalty_coefficient = 2.0;
+            let mut offspring = vec![chromosome(&[2.0, 4.0]), chromosome(&[1.0, 1.0])];
+            ga.penalise(&mut offspring, 1);
+            let mut stats = ga.local_search_step(&mut offspring, 0, 1, None).unwrap();
+            stats.elapsed = 0.0;
+            let fitness: Vec<f64> = offspring.iter().map(|c| c.fitness()).collect();
+            (stats, fitness)
+        };
+        let (adaptive, learned) = run(PenaltyStrategy::Adaptive {
+            initial_coefficient: 2.0,
+            window_size: 5,
+        });
+        let (fixed, stored) = run(PenaltyStrategy::Static { coefficient: 2.0 });
+        assert_eq!(adaptive, fixed);
+        // 20 + 2 * 2 = 24 improves to 5 + 2 * 1 = 7.
+        assert_eq!(adaptive.best_delta, 17.0);
+        assert_eq!(stored, vec![7.0, 1.5]);
+        assert_eq!(learned, vec![9.0, 2.5]);
     }
 
     /// Several random moves drawn from the context stream.
@@ -636,11 +687,13 @@ mod tests {
         let offspring = with_fitness(&[3.0, 1.0, 4.0, 0.0, 2.0]);
         let strategy = LocalSearchApplicationStrategy::BestN { n: 2 };
 
-        let mut lowest = select_candidates(&offspring, strategy, 0, ProblemSolving::Minimization);
+        let mut lowest =
+            select_candidates(&offspring, strategy, 0, ProblemSolving::Minimization.into());
         lowest.sort();
         assert_eq!(lowest, vec![1, 3]);
 
-        let mut highest = select_candidates(&offspring, strategy, 0, ProblemSolving::Maximization);
+        let mut highest =
+            select_candidates(&offspring, strategy, 0, ProblemSolving::Maximization.into());
         highest.sort();
         assert_eq!(highest, vec![0, 2]);
     }
@@ -651,23 +704,26 @@ mod tests {
         let every_3 = LocalSearchApplicationStrategy::EveryNGenerations { interval: 3 };
         let applied: Vec<usize> = (0..7)
             .filter(|&g| {
-                !select_candidates(&offspring, every_3, g, ProblemSolving::Minimization).is_empty()
+                !select_candidates(&offspring, every_3, g, ProblemSolving::Minimization.into())
+                    .is_empty()
             })
             .collect();
         assert_eq!(applied, vec![2, 5]);
 
         let never = LocalSearchApplicationStrategy::Probabilistic { probability: 0.0 };
-        assert!(select_candidates(&offspring, never, 0, ProblemSolving::Minimization).is_empty());
+        assert!(
+            select_candidates(&offspring, never, 0, ProblemSolving::Minimization.into()).is_empty()
+        );
         let always = LocalSearchApplicationStrategy::Probabilistic { probability: 1.0 };
         assert_eq!(
-            select_candidates(&offspring, always, 0, ProblemSolving::Minimization),
+            select_candidates(&offspring, always, 0, ProblemSolving::Minimization.into()),
             vec![0, 1, 2]
         );
     }
 
     fn step_for(problem_solving: ProblemSolving) -> StepContext {
         StepContext {
-            problem_solving,
+            goal: problem_solving.into(),
             ..step(0)
         }
     }

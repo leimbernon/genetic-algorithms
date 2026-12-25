@@ -60,7 +60,10 @@ pub fn spread(approx_front: &[Vec<f64>], extreme_points: &[Vec<f64>]) -> Result<
 
     // Sort by first objective ascending (per Deb 2002)
     let mut sorted: Vec<&[f64]> = approx_front.iter().map(|v| v.as_slice()).collect();
-    sorted.sort_by(|a, b| a[0].partial_cmp(&b[0]).unwrap_or(std::cmp::Ordering::Equal));
+    sorted.sort_by(|a, b| {
+        a[0].partial_cmp(&b[0])
+            .unwrap_or_else(|| a[0].is_nan().cmp(&b[0].is_nan()))
+    });
 
     // Consecutive Euclidean distances
     let mut d = Vec::with_capacity(n - 1);

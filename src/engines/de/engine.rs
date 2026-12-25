@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use super::configuration::{DeAdaptive, DeConfiguration, DeMutationStrategy};
 use super::crossover::crossover;
 use super::mutation::{mutate, DeMutationParams, JadeState, LShadeState};
-use crate::configuration::ProblemSolving;
+use crate::configuration::{Goal, ProblemSolving};
 use crate::rng::make_rng;
 use crate::stats::GenerationStats;
 use crate::traits::RealGene;
@@ -91,7 +91,10 @@ where
     {
         let mut rng = make_rng();
         let pop_size = self.config.population_size;
-        let is_maximization = matches!(self.config.problem_solving, ProblemSolving::Maximization);
+        let goal = Goal {
+            problem_solving: self.config.problem_solving,
+            target: self.config.fitness_target,
+        };
 
         // D-05: bootstrap cache handle at run() start.
         if let Some(size) = self.config.fitness_cache_size {
@@ -234,8 +237,7 @@ where
 
             // Per-generation stats + cache delta.
             let fitness_values: Vec<f64> = pop.iter().map(|c| c.fitness()).collect();
-            let mut stats =
-                GenerationStats::from_fitness_values(generations, &fitness_values, is_maximization);
+            let mut stats = GenerationStats::for_goal(generations, &fitness_values, goal);
             if let Some(ref ch) = self.fitness_cache {
                 let c = ch.lock().expect("fitness cache lock poisoned");
                 stats.cache_hits = Some(c.hits().saturating_sub(prev_cache_hits));

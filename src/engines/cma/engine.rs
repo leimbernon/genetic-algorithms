@@ -7,20 +7,23 @@
 //!
 //! # WASM compatibility
 //!
-//! The core loop contains no `Instant::now()` calls and no parallel iteration.
-//! The engine compiles safely for `wasm32-unknown-unknown`.
+//! The core loop contains no parallel iteration. It reads a clock (`Instant::now()`)
+//! only when a [`CmaObserver`] is attached, to time the eigendecomposition for
+//! `on_eigendecomposition_complete`, and never on `wasm32`, where that hook is not
+//! called. The engine compiles safely for `wasm32-unknown-unknown`.
 
 use std::borrow::Cow;
 use std::fmt::Debug;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use rand::Rng;
 
-use crate::configuration::ProblemSolving;
+use crate::configuration::{Goal, ProblemSolving};
 use crate::error::GaError;
 use crate::fitness::BatchFitnessEvaluator;
 use crate::ga::TerminationCause;
-use crate::observer::GaObserver;
+use crate::observer::{CmaObserver, GaObserver};
 use crate::rng::make_rng;
 use crate::stats::GenerationStats;
 use crate::traits::{FitnessFn, LinearChromosome, RealGene};
@@ -340,6 +343,7 @@ where
     init_fn: Arc<dyn Fn(usize) -> Vec<U> + Send + Sync>,
     fitness_fn: Arc<FitnessFn<U::Gene>>,
     observer: Option<Arc<dyn GaObserver<U> + Send + Sync>>,
+    cma_observer: Option<Arc<dyn CmaObserver<U> + Send + Sync>>,
     batch_evaluator: Option<Arc<dyn BatchFitnessEvaluator<U> + Send + Sync>>,
     fitness_cache: Option<Arc<Mutex<crate::fitness::cache::FitnessCache>>>,
 }
@@ -364,6 +368,7 @@ where
             init_fn: Arc::new(init_fn),
             fitness_fn: Arc::new(fitness_fn),
             observer: None,
+            cma_observer: None,
             batch_evaluator: None,
             fitness_cache: None,
         }
@@ -372,6 +377,17 @@ where
     /// Attach a lifecycle observer (see [`GaObserver`] for available hooks).
     pub fn with_observer(mut self, obs: Arc<dyn GaObserver<U> + Send + Sync>) -> Self {
         self.observer = Some(obs);
+        self
+    }
+
+    /// Attach an observer for the events of CMA-ES itself (see [`CmaObserver`]):
+    /// the step size, the condition number and the eigendecomposition time.
+    ///
+    /// It is a second slot: it can be attached together with the observer of
+    /// [`with_observer`](Self::with_observer), and both are notified in the same run.
+    /// Attaching it does not change a seeded result.
+    pub fn with_cma_observer(mut self, obs: Arc<dyn CmaObserver<U> + Send + Sync>) -> Self {
+        self.cma_observer = Some(obs);
         self
     }
 
@@ -474,6 +490,14 @@ where
     #[inline]
     fn notify<F: FnOnce(&dyn GaObserver<U>)>(&self, f: F) {
         if let Some(ref obs) = self.observer {
+            f(obs.as_ref());
+        }
+    }
+
+    /// Dispatches a [`CmaObserver`] hook if one is attached. No-op otherwise.
+    #[inline]
+    fn notify_cma<F: FnOnce(&dyn CmaObserver<U>)>(&self, f: F) {
+        if let Some(ref obs) = self.cma_observer {
             f(obs.as_ref());
         }
     }
@@ -582,6 +606,10 @@ where
     {
         let mut rng = make_rng();
         let is_maximization = matches!(self.config.problem_solving, ProblemSolving::Maximization);
+        let goal = Goal {
+            problem_solving: self.config.problem_solving,
+            target: self.config.fitness_target,
+        };
 
         // D-05/D-06: bootstrap cache handle at run() start.
         if let Some(size) = self.config.fitness_cache_size {
@@ -891,18 +919,54 @@ where
                 state.sigma *= ((state.cs / state.ds) * (ps_norm / state.chi_n - 1.0)).exp();
                 // Clamp to prevent NaN/Inf (T-56-03-04)
                 state.sigma = state.sigma.clamp(1e-20, 1e20);
+                self.notify_cma(|obs| obs.on_sigma_updated(gen, state.sigma));
 
                 // ── Update mean ───────────────────────────────────────────────
                 state.mean = new_mean;
 
                 // ── Eigendecomposition (scheduled) ────────────────────────────
                 if gen >= state.eigeneval + state.t_eigen {
+                    // The clock is read only for an attached observer, and never on wasm32.
+                    let t_eigen_start: Option<Instant> = if self.cma_observer.is_some() {
+                        #[cfg(not(target_arch = "wasm32"))]
+                        {
+                            Some(Instant::now())
+                        }
+                        #[cfg(target_arch = "wasm32")]
+                        {
+                            None
+                        }
+                    } else {
+                        None
+                    };
                     let (b_new, d_new) = jacobi_eigendecompose(&state.c_mat, n);
                     state.b_mat = b_new;
                     state.d_vec = d_new;
                     state.invsqrtc = compute_invsqrtc(&state.b_mat, &state.d_vec, n);
                     state.eigeneval = gen;
+                    if let Some(start) = t_eigen_start {
+                        self.notify_cma(|obs| {
+                            obs.on_eigendecomposition_complete(
+                                gen,
+                                start.elapsed().as_secs_f64() * 1000.0,
+                            )
+                        });
+                    }
                 }
+
+                // The condition number comes from the last decomposition (up to
+                // `t_eigen - 1` generations old). `d_vec` holds square roots of the
+                // eigenvalues, floored relative to the largest, so it is finite.
+                self.notify_cma(|obs| {
+                    let d_max = state
+                        .d_vec
+                        .iter()
+                        .cloned()
+                        .fold(f64::NEG_INFINITY, f64::max);
+                    let d_min = state.d_vec.iter().cloned().fold(f64::INFINITY, f64::min);
+                    let ratio = d_max / d_min;
+                    obs.on_covariance_updated(gen, ratio * ratio)
+                });
 
                 // ── Best tracking ─────────────────────────────────────────────
                 let (bi, bf) = self.find_best(&pop);
@@ -924,8 +988,7 @@ where
 
                 // ── Statistics ────────────────────────────────────────────────
                 let fitness_values: Vec<f64> = pop.iter().map(|c| c.fitness()).collect();
-                let mut stats =
-                    GenerationStats::from_fitness_values(gen, &fitness_values, is_maximization);
+                let mut stats = GenerationStats::for_goal(gen, &fitness_values, goal);
                 // D-07: populate per-generation cache delta stats when a cache is active.
                 if let Some(ref ch) = self.fitness_cache {
                     let c = ch.lock().map_err(|_| {

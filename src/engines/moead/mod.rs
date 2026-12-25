@@ -85,7 +85,7 @@
 //!
 //! let ga_config = GaConfiguration::default();
 //! // let mut moead = MoeaDGa::<MyChromosome>::new(moead_config, ga_config)
-//! //     .with_initialization_fn(|n, alleles, repeat| { /* ... */ })
+//! //     .with_initialization_fn(|n, alleles| { /* ... */ })
 //! //     .build()?;
 //! //
 //! // let pareto_front = moead.run()?;
@@ -127,13 +127,14 @@ pub mod configuration;
 use crate::configuration::GaConfiguration;
 use crate::error::GaError;
 use crate::moead::configuration::{MoeaDConfiguration, ScalarizationFn};
+use crate::multi_objective::costs;
 use crate::multi_objective::non_dominated_sort::{
     assign_ranks, non_dominated_sort_with_directions,
 };
 use crate::multi_objective::pareto::{ParetoFront, ParetoIndividual};
 use crate::observer::MoeaDObserver;
 use crate::operations::{crossover, mutation};
-use crate::traits::{InitializationFn, LinearChromosome, MutationOperator, VectorFitness};
+use crate::traits::{InitializationFn, LinearChromosome, VectorFitness};
 use rand::Rng;
 #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
 use rayon::prelude::*;
@@ -388,7 +389,6 @@ where
         let weight_vectors = self.validate_and_get_weight_vectors()?;
         crate::rng::set_seed(self.ga_config.rng_seed);
 
-        let pop_size = self.moead_config.population_size;
         let max_gens = self.moead_config.max_generations;
         let directions = self.moead_config.effective_directions();
         let scalarization = self.moead_config.scalarization;
@@ -420,10 +420,11 @@ where
             }
         }
 
-        // Step 4: initialise ideal point z* across all initial individuals.
+        // Step 4: initialise ideal point z* across all initial individuals. It and the
+        // scalarization work on costs, so that lower is better in every direction.
         let mut ideal_point = vec![f64::INFINITY; num_objectives];
         for ind in &population {
-            for (k, &f) in ind.objectives.iter().enumerate() {
+            for (k, f) in costs(&ind.objectives, &directions).into_iter().enumerate() {
                 if f < ideal_point[k] {
                     ideal_point[k] = f;
                 }
@@ -435,8 +436,6 @@ where
                 *v = 0.0;
             }
         }
-
-        let n_subproblems = population.len();
 
         // Step 5: generation loop.
         for gen in 0..max_gens {
@@ -455,16 +454,16 @@ where
 
             // Sub-problem update loop.
             let mut rng = crate::rng::make_rng();
-            for i in 0..n_subproblems {
+            for neigh in &neighbourhoods {
                 // 5a: sample two parents from neighbours[i].
-                let neigh = &neighbourhoods[i];
                 let parent_a_idx = neigh[rng.random_range(0..neigh.len())];
                 let parent_b_idx = neigh[rng.random_range(0..neigh.len())];
 
                 // 5b: produce one offspring via crossover + mutation.
                 let offspring_chrom = self.create_offspring_for_subproblem(
-                    &population[parent_a_idx].chromosome,
-                    &population[parent_b_idx].chromosome,
+                    &population,
+                    [parent_a_idx, parent_b_idx],
+                    gen,
                     &mut rng,
                 )?;
 
@@ -474,7 +473,8 @@ where
                 let offspring_objectives = offspring_chrom.fitness_values().to_vec();
 
                 // 5d: update ideal point z* incrementally per component.
-                for (k, &f) in offspring_objectives.iter().enumerate() {
+                let offspring_costs = costs(&offspring_objectives, &directions);
+                for (k, &f) in offspring_costs.iter().enumerate() {
                     if f < ideal_point[k] {
                         ideal_point[k] = f;
                     }
@@ -486,14 +486,15 @@ where
                     if replacement_count >= max_replacements {
                         break;
                     }
+                    // Both compete in sub-problem j, so both use its weights.
                     let g_offspring = scalarize(
-                        &offspring_objectives,
-                        &weight_vectors[i],
+                        &offspring_costs,
+                        &weight_vectors[j],
                         &ideal_point,
                         scalarization,
                     );
                     let g_current = scalarize(
-                        &population[j].objectives,
+                        &costs(&population[j].objectives, &directions),
                         &weight_vectors[j],
                         &ideal_point,
                         scalarization,
@@ -528,9 +529,6 @@ where
                 });
             }
             self.notify(|obs| obs.on_pareto_front_assigned(gen, front_count, population.len()));
-
-            // Suppress pop_size dead-store warning when pop_size differs from n_subproblems.
-            let _ = pop_size;
         }
 
         let front_individuals: Vec<ParetoIndividual<U>> =
@@ -599,10 +597,13 @@ where
     /// generation.
     fn create_offspring_for_subproblem(
         &self,
-        parent_a: &U,
-        parent_b: &U,
+        population: &[ParetoIndividual<U>],
+        [parent_a_idx, parent_b_idx]: [usize; 2],
+        gen: usize,
         rng: &mut impl Rng,
     ) -> Result<U, GaError> {
+        let parent_a = &population[parent_a_idx].chromosome;
+        let parent_b = &population[parent_b_idx].chromosome;
         let crossover_config = self.ga_config.crossover_configuration;
         let mutation_config = self.ga_config.mutation_configuration;
         let crossover_prob = crossover_config.probability_max.unwrap_or(1.0);
@@ -616,6 +617,11 @@ where
         };
 
         // Pick a single offspring from the children vec (use first; defensive empty handling).
+        let parent = if children.len() > 1 {
+            parent_b_idx
+        } else {
+            parent_a_idx
+        };
         let mut child = children.pop().unwrap_or_else(|| parent_a.clone());
         // Drop the rest deterministically (no use for the second child in MOEA/D).
         drop(children);
@@ -623,19 +629,18 @@ where
         // Mutation dispatch — trait-based single call (params are in the variant).
         let mp: f64 = rng.random();
         if mp <= mut_prob {
-            if matches!(
-                mutation_config.method,
-                crate::operations::Mutation::Differential(..)
-            ) {
-                return Err(GaError::MutationError(
-                    "Differential mutation is not supported in MOEA/D; \
-                     use Cauchy, LevyFlight, Polynomial, or a standard mutation method instead."
-                        .to_string(),
-                ));
-            }
-            mutation_config
-                .method
-                .mutate(&mut child, &mutation_config.method)?;
+            crate::operations::mutation::context::mutate_in_context(
+                &mutation_config.method,
+                &mut child,
+                &crate::operations::mutation::context::MutationContext {
+                    population_size: population.len(),
+                    individual_at: &|i| &population[i].chromosome,
+                    parent,
+                    generation: gen,
+                    max_generations: self.moead_config.max_generations,
+                    chromosome_length: self.ga_config.limit_configuration.chromosome_length,
+                },
+            )?;
         }
 
         Ok(child)
@@ -661,7 +666,7 @@ fn precompute_neighbourhoods(weight_vectors: &[Vec<f64>], t: usize) -> Vec<Vec<u
                 (j, d_sq.sqrt())
             })
             .collect();
-        dists.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+        dists.sort_by(|a, b| a.1.total_cmp(&b.1));
         neighbourhoods.push(dists.into_iter().take(t).map(|(j, _)| j).collect());
     }
     neighbourhoods

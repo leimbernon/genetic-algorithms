@@ -9,7 +9,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use super::configuration::ScatterConfiguration;
-use crate::configuration::ProblemSolving;
+use crate::configuration::{Goal, ProblemSolving};
 use crate::rng::make_rng;
 use crate::traits::RealGene;
 use crate::traits::{FitnessFn, LinearChromosome};
@@ -260,22 +260,11 @@ where
     }
 
     fn sort_by_fitness(&self, pop: &mut [U]) {
-        match self.config.problem_solving {
-            ProblemSolving::Minimization | ProblemSolving::FixedFitness => {
-                pop.sort_unstable_by(|a, b| {
-                    a.fitness()
-                        .partial_cmp(&b.fitness())
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                });
-            }
-            ProblemSolving::Maximization => {
-                pop.sort_unstable_by(|a, b| {
-                    b.fitness()
-                        .partial_cmp(&a.fitness())
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                });
-            }
-        }
+        let goal = Goal {
+            problem_solving: self.config.problem_solving,
+            target: self.config.fitness_target,
+        };
+        pop.sort_unstable_by(|a, b| goal.rank(a.fitness(), b.fitness()));
     }
 
     fn find_best(&self, pop: &[U]) -> (usize, f64) {

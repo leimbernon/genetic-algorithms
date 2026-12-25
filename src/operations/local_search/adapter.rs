@@ -86,7 +86,7 @@ impl<U: LinearChromosome> ChromosomeLocalSearch<U> for HillClimbingConfig {
 
         for iter in 0..max_iter {
             // Periodic deadline check (avoid calling expired() every iteration)
-            if iter % 8 == 0 && ctx.expired() {
+            if iter.is_multiple_of(8) && ctx.expired() {
                 break;
             }
 

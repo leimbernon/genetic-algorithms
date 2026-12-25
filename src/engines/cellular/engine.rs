@@ -19,12 +19,13 @@
 
 use std::sync::Arc;
 
-use crate::configuration::{CrossoverConfiguration, ProblemSolving};
+use crate::configuration::{CrossoverConfiguration, Goal, ProblemSolving, SelectionConfiguration};
 use crate::error::GaError;
 use crate::operations::crossover;
 use crate::operations::mutation::ValueMutable;
+use crate::operations::selection;
 use crate::rng::make_rng;
-use crate::traits::{FitnessFn, LinearChromosome, MutationOperator, SelectionOperator};
+use crate::traits::{FitnessFn, LinearChromosome};
 use rand::Rng;
 
 use super::configuration::{CellularConfiguration, Neighborhood, UpdateMode};
@@ -160,11 +161,21 @@ where
             ..CrossoverConfiguration::default()
         };
 
+        let selection_config = SelectionConfiguration {
+            method: self.config.selection,
+            number_of_couples: 1,
+            ..Default::default()
+        };
+        let goal = Goal {
+            problem_solving: self.config.problem_solving,
+            target: self.config.fitness_target,
+        };
+
         let mut rng = make_rng();
         let mut generations = 0usize;
 
         // ── Main loop ─────────────────────────────────────────────────────────
-        for _gen in 0..self.config.max_generations {
+        for gen in 0..self.config.max_generations {
             let source: Vec<U> = match self.config.update_mode {
                 UpdateMode::Synchronous => pop.clone(), // read from snapshot
                 UpdateMode::Asynchronous => vec![],     // unused; reads directly from pop
@@ -198,14 +209,14 @@ where
                     // Select a mate from the neighborhood using the configured operator.
                     // We ask for 1 couple with num_parents=2; take the second element of the
                     // group as the mate so we don't just pick the cell itself.
-                    // Degrade gracefully when the configured selection cannot run through the
-                    // trait (e.g. Lexicase requires VectorFitness, not available here).
-                    let pairs = match self.config.selection.select(&local, 1, 1, 2) {
+                    // Degrade gracefully when the configured selection cannot run here
+                    // (e.g. Lexicase requires VectorFitness, or a neighbor has a NaN fitness).
+                    let pairs = match selection::factory_for(&local, selection_config, 1, 2, goal) {
                         Ok(p) => p,
                         Err(_) => {
                             crate::log_warn!(target: "selection_events",
-                                "CellularEngine: configured selection cannot run through the \
-                                 trait (e.g. Lexicase); skipping mate selection for this cell");
+                                "CellularEngine: configured selection cannot run here \
+                                 (e.g. Lexicase, or a NaN fitness); skipping mate selection for this cell");
                             // Fallback: use the first neighbor as mate (index 1 in local).
                             vec![vec![0, 1]]
                         }
@@ -238,10 +249,18 @@ where
                         };
 
                     // Mutate offspring
-                    let _ = self
-                        .config
-                        .mutation
-                        .mutate(&mut offspring, &self.config.mutation);
+                    let _ = crate::operations::mutation::context::mutate_in_context(
+                        &self.config.mutation,
+                        &mut offspring,
+                        &crate::operations::mutation::context::MutationContext {
+                            population_size: src_pop.len(),
+                            individual_at: &|i| &src_pop[i],
+                            parent: cell_idx,
+                            generation: gen,
+                            max_generations: self.config.max_generations,
+                            chromosome_length: crate::chromosomes::ChromosomeLength::default(),
+                        },
+                    );
 
                     // Evaluate
                     let offspring_fitness = (self.fitness_fn)(offspring.dna());

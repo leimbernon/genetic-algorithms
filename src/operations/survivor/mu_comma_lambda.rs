@@ -15,14 +15,14 @@ use rayon::prelude::*;
 /// Select survivors using the (mu,lambda) strategy.
 ///
 /// In a (mu,lambda) evolutionary strategy, only the offspring (individuals born
-/// in the most recent generation, i.e. those with the maximum age value in the
-/// merged population) are eligible to survive. All parents are unconditionally
+/// in the most recent generation, i.e. those with age 0) are eligible to survive. All parents are unconditionally
 /// discarded. This enforces that every generation is composed entirely of newly
 /// created individuals, preventing stagnation from long-lived parents.
 ///
 /// If fewer offspring exist than `population_size`, all offspring are kept
-/// (resulting in a temporarily smaller population). The remaining offspring are
-/// then ranked by fitness and truncated to `population_size`.
+/// (resulting in a smaller population). [`factory`](super::factory), which the engines use,
+/// then fills the remaining places with the best parents. Otherwise the offspring are ranked
+/// by fitness and truncated to `population_size`.
 ///
 /// # Examples
 ///
@@ -56,13 +56,13 @@ pub fn mu_comma_lambda<U: ChromosomeT>(
     // Rank offspring by fitness and truncate.
     if limit_configuration.problem_solving != ProblemSolving::FixedFitness {
         #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
-        chromosomes.par_sort_unstable_by(|a, b| {
+        chromosomes.par_sort_by(|a, b| {
             b.fitness()
                 .partial_cmp(&a.fitness())
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
         #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
-        chromosomes.sort_unstable_by(|a, b| {
+        chromosomes.sort_by(|a, b| {
             b.fitness()
                 .partial_cmp(&a.fitness())
                 .unwrap_or(std::cmp::Ordering::Equal)
@@ -70,13 +70,13 @@ pub fn mu_comma_lambda<U: ChromosomeT>(
     } else {
         let target = limit_configuration.fitness_target.unwrap_or(0.0);
         #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
-        chromosomes.par_sort_unstable_by(|a, b| {
+        chromosomes.par_sort_by(|a, b| {
             b.fitness_distance(&target)
                 .partial_cmp(&a.fitness_distance(&target))
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
         #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
-        chromosomes.sort_unstable_by(|a, b| {
+        chromosomes.sort_by(|a, b| {
             b.fitness_distance(&target)
                 .partial_cmp(&a.fitness_distance(&target))
                 .unwrap_or(std::cmp::Ordering::Equal)

@@ -31,6 +31,8 @@
 //! stopping criteria. Use [`LocalSearchStats`] via
 //! `GenerationStats.local_search` to monitor memetic algorithm behavior.
 
+use crate::configuration::{Goal, ProblemSolving};
+
 /// Statistics collected during a single generation's local search step.
 ///
 /// Present as `GenerationStats.local_search: Option<LocalSearchStats>`.
@@ -238,5 +240,28 @@ impl GenerationStats {
             true_fitness_calls: None,
             local_search: None,
         }
+    }
+
+    /// [`from_fitness_values`](Self::from_fitness_values) with "best" and "worst" as `goal`
+    /// defines them.
+    pub(crate) fn for_goal(generation: usize, fitness_values: &[f64], goal: Goal) -> Self {
+        let mut stats = Self::from_fitness_values(
+            generation,
+            fitness_values,
+            goal.problem_solving == ProblemSolving::Maximization,
+        );
+        if goal.problem_solving == ProblemSolving::FixedFitness && goal.target.is_some() {
+            // The first value is the start, so the result is always one of the values.
+            let pick = |better: fn(Goal, f64, f64) -> bool| {
+                fitness_values
+                    .iter()
+                    .copied()
+                    .reduce(|kept, f| if better(goal, f, kept) { f } else { kept })
+                    .unwrap_or(0.0)
+            };
+            stats.best_fitness = pick(|goal, f, kept| goal.is_better(f, kept));
+            stats.worst_fitness = pick(|goal, f, kept| goal.is_better(kept, f));
+        }
+        stats
     }
 }

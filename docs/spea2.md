@@ -37,64 +37,29 @@ Per generation, SPEA2:
 | `archive_size` | `usize` | `100` | External archive size (<= pop_size). |
 | `max_generations` | `usize` | `250` | Maximum generations. |
 | `init_fn` | `Fn` | — | Chromosome initialization function. |
-| `objective_fns` | `Vec<ObjectiveFn>` | — | One closure per objective. |
+| `U` | `VectorFitness` | — | A chromosome that computes the objectives. |
 
 ### Optional Parameters
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `objective_directions` | `Vec<ObjectiveDirection>` | All `Minimize` | Per-objective Min/Max. |
-| `ga_config` | `GaConfiguration` | `Default` | GA operators, limits, RNG seed. |
-| `observer` | `Spea2Observer<U>` | `None` | Lifecycle observer. |
+| `ga_config` | `GaConfiguration` | `Default` | Crossover, mutation, chromosome length and seed. |
+| `with_observer` | `Arc<dyn Spea2Observer<U>>` | none | Lifecycle observer. |
 
-## Complete Example
+## Example
 
-```rust,ignore
-use genetic_algorithms::chromosomes::Range as RangeChromosome;
-use genetic_algorithms::configuration::GaConfiguration;
-use genetic_algorithms::genotypes::Range as RangeGenotype;
-use genetic_algorithms::initializers::range_random_initialization;
-use genetic_algorithms::operations::{Crossover, Mutation};
-use genetic_algorithms::spea2::Spea2Ga;
+```rust
 use genetic_algorithms::spea2::configuration::Spea2Configuration;
-
-type MyChromosome = RangeChromosome<f64>;
 
 let spea2_config = Spea2Configuration::new()
     .with_num_objectives(2)
     .with_population_size(100)
     .with_archive_size(100)
     .with_max_generations(250);
-
-let ga_config = GaConfiguration::default()
-    .with_crossover_method(Crossover::Sbx)
-    .with_mutation_method(Mutation::Polynomial);
-
-let alleles = vec![RangeGenotype::new(0, vec![(0.0, 1.0)], 0.0_f64)];
-let alleles_clone = alleles.clone();
-
-let mut spea2 = Spea2Ga::<MyChromosome>::new(spea2_config, ga_config)
-    .with_initialization_fn(move |n, _, _| {
-        range_random_initialization(n, Some(&alleles_clone), Some(false))
-    })
-    .with_objective_fns(vec![
-        // ZDT1 f1
-        Box::new(|dna: &[RangeGenotype<f64>]| -> f64 {
-            dna[0].value
-        }),
-        // ZDT1 f2
-        Box::new(|dna: &[RangeGenotype<f64>]| -> f64 {
-            let n = dna.len();
-            let g = 1.0 + 9.0 * dna[1..].iter().map(|g| g.value).sum::<f64>() / (n - 1) as f64;
-            g * (1.0 - (dna[0].value / g).sqrt())
-        }),
-    ])
-    .build()
-    .expect("Valid SPEA2 configuration");
-
-let pareto_front = spea2.run().expect("SPEA2 run failed");
-println!("Front size: {}", pareto_front.len());
 ```
+
+Pass it to `Spea2Ga::new(spea2_config, ga_config)`, then call `with_initialization_fn`, `build` and `run`. The objectives come from the chromosome: [A complete run](multi_objective.md#a-complete-run) shows the whole program, and [spea2_zdt1.rs](../examples/spea2_zdt1.rs) one with this engine.
 
 ## Configuration Tips
 

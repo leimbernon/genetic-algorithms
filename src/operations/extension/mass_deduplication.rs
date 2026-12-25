@@ -1,15 +1,17 @@
 //! MassDeduplication extension strategy.
 //!
-//! Removes duplicate chromosomes (by gene ID comparison), keeping the one
+//! Removes duplicate chromosomes (the same gene ids and values), keeping the one
 //! with the best fitness in each group. The GA loop handles regrowing the
 //! population back to its target size.
 
-use crate::configuration::ProblemSolving;
-use crate::traits::{GeneT, LinearChromosome};
+use crate::configuration::{Goal, ProblemSolving};
+use crate::niching::genotype::gene_key;
+use crate::traits::LinearChromosome;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-/// Applies mass deduplication: removes chromosomes with duplicate gene-ID sequences.
+/// Applies mass deduplication: removes chromosomes with the same sequence of genes,
+/// compared by id and, for `Range` and `Binary` genes, also by value.
 ///
 /// For each group of duplicates, the one with the best fitness is kept.
 /// The population may be smaller after this operation; the GA loop handles regrowth.
@@ -27,6 +29,11 @@ pub fn mass_deduplication<U: LinearChromosome>(
     chromosomes: &mut Vec<U>,
     problem_solving: ProblemSolving,
 ) {
+    mass_deduplication_for(chromosomes, problem_solving.into());
+}
+
+/// [`mass_deduplication`] for callers that know the fitness target.
+pub(crate) fn mass_deduplication_for<U: LinearChromosome>(chromosomes: &mut Vec<U>, goal: Goal) {
     if chromosomes.is_empty() {
         return;
     }
@@ -35,45 +42,30 @@ pub fn mass_deduplication<U: LinearChromosome>(
 
     // Sort by fitness (best first) so when we encounter duplicates,
     // the first one seen is the best.
-    match problem_solving {
-        ProblemSolving::Maximization => {
-            chromosomes.sort_by(|a, b| {
-                b.fitness()
-                    .partial_cmp(&a.fitness())
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
-        }
-        ProblemSolving::Minimization | ProblemSolving::FixedFitness => {
-            chromosomes.sort_by(|a, b| {
-                a.fitness()
-                    .partial_cmp(&b.fitness())
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
-        }
-    }
+    chromosomes.sort_by(|a, b| goal.rank(a.fitness(), b.fitness()));
 
-    // Use gene IDs as the deduplication key via incremental DefaultHasher.
-    // On the common path (no collision), no Vec<i32> is allocated.
-    let mut seen: HashMap<u64, Vec<i32>> = HashMap::new();
+    // Use the ids and values of the genes as the deduplication key via incremental DefaultHasher.
+    // On the common path (no collision), no Vec is allocated.
+    let mut seen: HashMap<u64, Vec<(i32, u64)>> = HashMap::new();
     chromosomes.retain(|c| {
-        // Incremental hash of gene IDs — no Vec<i32> allocation on common path
+        // Incremental hash of the genes — no Vec allocation on common path
         let mut hasher = DefaultHasher::new();
         for g in c.dna() {
-            g.id().hash(&mut hasher);
+            gene_key(g).hash(&mut hasher);
         }
         let h = hasher.finish();
 
         match seen.entry(h) {
             std::collections::hash_map::Entry::Vacant(e) => {
-                // First chromosome with this hash — store gene IDs for collision check
-                let ids: Vec<i32> = c.dna().iter().map(|g| g.id()).collect();
-                e.insert(ids);
+                // First chromosome with this hash — store its genes for collision check
+                let keys: Vec<_> = c.dna().iter().map(gene_key).collect();
+                e.insert(keys);
                 true // keep
             }
             std::collections::hash_map::Entry::Occupied(e) => {
-                // Hash collision — exact compare gene IDs
-                let ids: Vec<i32> = c.dna().iter().map(|g| g.id()).collect();
-                if ids != *e.get() {
+                // Hash collision — exact compare genes
+                let keys: Vec<_> = c.dna().iter().map(gene_key).collect();
+                if keys != *e.get() {
                     true // hash collision but distinct chromosome — keep
                 } else {
                     false // true duplicate — remove (best was kept via prior sort)

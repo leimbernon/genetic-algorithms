@@ -31,7 +31,7 @@ Two bench files require non-default features:
 # de.rs — Differential Evolution strategies (requires benchmarks feature)
 cargo bench --bench de --features benchmarks
 
-# metrics_observer.rs — MetricsObserver correctness under parallel load (requires observer-metrics)
+# metrics_observer.rs — cost of `MetricsObserver` (requires observer-metrics)
 cargo bench --bench metrics_observer --features observer-metrics
 ```
 
@@ -52,7 +52,7 @@ This module provides implementations of well-known single-objective, bi-objectiv
 **Feature flag:** Add `benchmarks` to your `Cargo.toml`:
 
 ```toml
-genetic_algorithms = { version = "3.0", features = ["benchmarks"] }
+genetic_algorithms = { version = "3.2.0", features = ["benchmarks"] }
 ```
 
 ## Key Concepts
@@ -101,81 +101,50 @@ All benchmark functions implement the `BenchmarkFn` trait:
 
 ## Usage Example
 
-```rust,ignore
-use genetic_algorithms::benchmarks::{Sphere, Rastrigin, BenchmarkFn};
+Give the number of variables to `new`. `Default` gives the usual one.
 
-// Evaluate Sphere at the optimum
-let sphere = Sphere;
-let x = vec![0.0, 0.0, 0.0, 0.0, 0.0];
-let result = sphere.evaluate(&x);
-println!("Sphere({:?}) = {}", x, result[0]);
-assert!(result[0].abs() < 1e-10);
+```rust
+use genetic_algorithms::benchmarks::{BenchmarkFn, Rastrigin, Sphere, DTLZ2, ZDT1};
 
-// Evaluate Rastrigin at a non-optimum point
-let rastrigin = Rastrigin;
-let x = vec![1.0, 2.0, 3.0];
-let result = rastrigin.evaluate(&x);
-println!("Rastrigin({:?}) = {}", x, result[0]);
+assert_eq!(Sphere::new(5).evaluate(&[0.0; 5]), vec![0.0]);
+println!("{:?}", Rastrigin::new(3).evaluate(&[1.0, 2.0, 3.0]));
+
+// One value per objective.
+assert_eq!(ZDT1::new(30).evaluate(&[0.5; 30]).len(), 2);
+assert_eq!(DTLZ2::new(12, 3).evaluate(&[0.5; 12]).len(), 3); // 12 variables, 3 objectives
 ```
 
-### Using Benchmarks with a GA
+### With a GA
 
-```rust,ignore
+```rust
+use genetic_algorithms::benchmarks::{BenchmarkFn, Rastrigin};
+use genetic_algorithms::chromosomes::{ChromosomeLength, Range};
 use genetic_algorithms::ga::Ga;
-use genetic_algorithms::chromosomes::Range as RangeChromosome;
-use genetic_algorithms::genotypes::Range as RangeGenotype;
+use genetic_algorithms::genotypes::Range as Gene;
 use genetic_algorithms::initializers::range_random_initialization;
-use genetic_algorithms::configuration::ProblemSolving;
-use genetic_algorithms::benchmarks::{Rastrigin, BenchmarkFn};
-use genetic_algorithms::operations::{Crossover, Mutation, Selection, Survivor};
+use genetic_algorithms::operations::{GaussianParams, Mutation};
+use genetic_algorithms::traits::{ConfigurationT, MutationConfig, StoppingConfig};
 
-type MyChromosome = RangeChromosome<f64>;
+let function = Rastrigin::new(5);
+// The bounds are the same in every dimension.
+let alleles = vec![Gene::new(0, vec![function.bounds()[0]], 0.0)];
 
-let benchmark = Rastrigin;
-let bounds = benchmark.bounds().to_vec();
-let alleles = vec![RangeGenotype::new(0, bounds, 0.0_f64)];
-let alleles_clone = alleles.clone();
-let n = bounds.len() as f64;
-
-let mut ga = Ga::new()
-    .with_genes_per_chromosome(bounds.len())
+let mut ga = Ga::<Range<f64>>::new()
+    .with_chromosome_length(ChromosomeLength::Fixed(5))
     .with_population_size(100)
-    .with_initialization_fn(move |genes, _, _| {
-        range_random_initialization(genes, Some(&alleles_clone), Some(false))
-    })
-    .with_fitness_fn(move |dna: &[RangeGenotype<f64>]| -> f64 {
+    .with_max_generations(200)
+    .with_initialization_fn(move |n, _| range_random_initialization(n, Some(&alleles)))
+    .with_fitness_fn(move |dna: &[Gene<f64>]| {
         let x: Vec<f64> = dna.iter().map(|g| g.value).collect();
-        benchmark.evaluate(&x)[0]
+        function.evaluate(&x)[0]
     })
-    .with_selection_method(Selection::Tournament)
-    .with_crossover_method(Crossover::Uniform)
-    .with_mutation_method(Mutation::Gaussian)
-    .with_survivor_method(Survivor::Fitness)
-    .with_problem_solving(ProblemSolving::Minimization)
-    .with_max_generations(500)
+    .with_mutation_method(Mutation::Gaussian(GaussianParams { sigma: Some(0.1) }))
     .build()
-    .expect("Valid configuration");
-
-ga.run().expect("GA run failed");
+    .unwrap();
+println!("best fitness {}", ga.run().unwrap().best_chromosome.fitness);
 ```
 
-### Multi-Objective Benchmarks
-
-```rust,ignore
-use genetic_algorithms::benchmarks::{ZDT1, DTLZ2, BenchmarkFn};
-
-// ZDT1: bi-objective convex front
-let zdt1 = ZDT1;
-let x = vec![0.5; 30];  // 30-dimensional input
-let result = zdt1.evaluate(&x);
-println!("ZDT1 f1={:.4}, f2={:.4}", result[0], result[1]);
-
-// DTLZ2: many-objective spherical front
-let dtlz2 = DTLZ2;
-let x = vec![0.5; 12];  // 12-dimensional input
-let result = dtlz2.evaluate(&x);
-println!("DTLZ2: {:?}", result);
-```
+For the multi-objective functions, call `evaluate` in the `calculate_fitness` of your chromosome; see [A complete run](multi_objective.md#a-complete-run).
 
 ## See Also
 

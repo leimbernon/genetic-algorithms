@@ -39,79 +39,74 @@ The final learned model is returned in `EdaResult::learned_model` as an `EdaMode
 
 ## Complete Example
 
-### Binary Chromosomes → Bernoulli UMDA
+### Binary chromosomes: Bernoulli model
 
-```rust,ignore
-use genetic_algorithms::chromosomes::Binary as BinaryChromosome;
-use genetic_algorithms::configuration::ProblemSolving;
+```rust
+use genetic_algorithms::chromosomes::Binary;
 use genetic_algorithms::eda::{EdaConfiguration, EdaEngine};
+use genetic_algorithms::genotypes::Binary as Gene;
+use genetic_algorithms::initializers::binary_random_initialization;
+use genetic_algorithms::traits::{ChromosomeT, LinearChromosome};
+use std::borrow::Cow;
 
-// Configuration — note: Maximization is the default, shown explicitly for clarity
-let config = EdaConfiguration::default()
+let config = EdaConfiguration::default() // maximises
     .with_population_size(300)
-    .with_max_generations(500)
+    .with_max_generations(100)
     .with_selection_ratio(0.3)
-    .with_problem_solving(ProblemSolving::Maximization);
+    .with_fitness_target(30.0);
 
-// EdaEngine<BinaryChromosome> selects the Bernoulli UMDA model
-let mut engine = EdaEngine::<BinaryChromosome>::new(
+let mut engine = EdaEngine::<Binary>::new(
     config,
-    |n| init_population(n),   // fn(usize) -> Vec<BinaryChromosome>
-    trap_fitness,              // fn(&[BinaryGene]) -> f64
+    |n| {
+        (0..n)
+            .map(|_| {
+                let mut c = Binary::new();
+                c.set_dna(Cow::Owned(binary_random_initialization(30, None)));
+                c
+            })
+            .collect()
+    },
+    |dna: &[Gene]| dna.iter().filter(|g| g.value).count() as f64,
 );
 
-let result = engine.run().expect("EDA run failed");
-println!("Best fitness: {:.1}", result.best_fitness);
-println!("Generations: {}", result.generations);
+let result = engine.run().unwrap();
+println!("{} generations, best fitness {}", result.generations, result.best_fitness);
 ```
 
-### Continuous Chromosomes → Gaussian Univariate Model (f64 or f32)
+### Real-valued chromosomes: Gaussian model
 
-```rust,ignore
-use genetic_algorithms::chromosomes::Range as RangeChromosome;
-use genetic_algorithms::configuration::ProblemSolving;
+`EdaRealEngine` has the same interface. It works with `f64` and `f32` genes; see [RealGene](traits.md#realgene) for the precision of `f32`.
+
+```rust
+use genetic_algorithms::chromosomes::Range;
 use genetic_algorithms::eda::{EdaConfiguration, EdaRealEngine};
-
-// For minimization (e.g., sphere function), override the Maximization default explicitly
-let config = EdaConfiguration::default()
-    .with_population_size(100)
-    .with_max_generations(300)
-    .with_selection_ratio(0.5)
-    .with_problem_solving(ProblemSolving::Minimization);
-
-// EdaRealEngine<RangeChromosome<f64>> selects the Gaussian univariate model
-let mut engine = EdaRealEngine::<RangeChromosome<f64>>::new(
-    config,
-    |n| init_population(n),   // fn(usize) -> Vec<RangeChromosome<f64>>
-    sphere_fitness,            // fn(&[RangeGenotype<f64>]) -> f64
-);
-
-let result = engine.run().expect("EDA run failed");
-println!("Best fitness: {:.6}", result.best_fitness);
-```
-
-### f32 variant (same ergonomics, f32 genes)
-
-```rust,ignore
-use genetic_algorithms::chromosomes::Range as RangeChromosome;
 use genetic_algorithms::configuration::ProblemSolving;
-use genetic_algorithms::eda::{EdaConfiguration, EdaRealEngine};
+use genetic_algorithms::genotypes::Range as Gene;
+use genetic_algorithms::initializers::range_random_initialization;
+use genetic_algorithms::traits::{ChromosomeT, LinearChromosome};
+use std::borrow::Cow;
+
+const DIMENSIONS: usize = 5;
+
+let population = |n: usize| -> Vec<Range<f64>> {
+    let alleles = [Gene::new(0, vec![(-5.12, 5.12)], 0.0)];
+    (0..n)
+        .map(|_| {
+            let mut c = Range::new();
+            c.set_dna(Cow::Owned(range_random_initialization(DIMENSIONS, Some(&alleles))));
+            c
+        })
+        .collect()
+};
 
 let config = EdaConfiguration::default()
-    .with_population_size(100)
+    .with_population_size(200)
     .with_max_generations(300)
-    .with_selection_ratio(0.5)
-    .with_problem_solving(ProblemSolving::Minimization);
+    .with_problem_solving(ProblemSolving::Minimization); // the default is to maximise
 
-// EdaRealEngine<RangeChromosome<f32>> uses f32 genes — precision floor documented in RealGene
-let mut engine = EdaRealEngine::<RangeChromosome<f32>>::new(
-    config,
-    |n| init_population_f32(n), // fn(usize) -> Vec<RangeChromosome<f32>>
-    sphere_fitness_f32,          // fn(&[RangeGenotype<f32>]) -> f64
-);
-
-let result = engine.run().expect("EDA run failed");
-println!("Best fitness: {:.6}", result.best_fitness);
+let sphere = |dna: &[Gene<f64>]| dna.iter().map(|g| g.value * g.value).sum();
+let result = EdaRealEngine::new(config, population, sphere).run().unwrap();
+println!("{} generations, best fitness {:.6}", result.generations, result.best_fitness);
 ```
 
 ## Configuration Tips

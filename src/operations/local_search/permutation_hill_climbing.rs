@@ -287,7 +287,7 @@ impl<U: LinearChromosome> Climb<'_, '_, U> {
     fn halted(&mut self) -> bool {
         self.evaluated >= self.config.max_iterations
             || self.no_improve >= self.config.max_no_improve
-            || (self.evaluated % 8 == 0 && self.ctx.expired())
+            || (self.evaluated.is_multiple_of(8) && self.ctx.expired())
     }
 
     /// Evaluates `mv` and counts the evaluation. When the result says the move
@@ -319,7 +319,7 @@ impl<U: LinearChromosome> Climb<'_, '_, U> {
         if !candidate.is_finite() {
             return None;
         }
-        let g = gain(self.ctx.problem_solving, self.current, candidate);
+        let g = gain(self.ctx.goal(), self.current, candidate);
         if g > 0.0 {
             Some(g)
         } else {

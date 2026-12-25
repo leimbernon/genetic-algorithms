@@ -1,431 +1,221 @@
-# Core Traits
+# Traits
 
-> Fundamental traits for genes, chromosomes, and genetic algorithm configuration.
+> What to implement to use your own genes, chromosomes and operators.
+
+You need this page only for types of your own. The built-in [chromosomes](chromosomes.md) and [genotypes](genotypes.md) implement every trait they support. The full signatures are on [docs.rs](https://docs.rs/genetic_algorithms/latest/genetic_algorithms/traits/index.html).
 
 ## Overview
 
-The core traits define the essential abstractions for building genetic algorithms in this library. They provide the interfaces for representing genes, chromosomes, and the overall configuration of a genetic algorithm. By implementing these traits, users can customize the genetic representation, fitness evaluation, and algorithm behavior to suit a wide variety of optimization problems.
+| Trait | Implemented by | Needed for |
+|-------|----------------|------------|
+| `GeneT` | genes | Everything |
+| `ChromosomeT` | chromosomes | Everything: fitness and age |
+| `LinearChromosome` | chromosomes with a sequence of genes | All the engines but `GpGa` |
+| `ValueMutable` | chromosomes | `Value`, `ListValue`, `BitFlip`, `Creep` and `Gaussian` mutations |
+| `RealValuedMutation` | chromosomes | `Polynomial`, `Cauchy`, `LevyFlight`, `Uniform` and `SelfAdaptiveGaussian` mutations |
+| `OperatorCompat` | chromosomes | `Ga::build()` rejects operators that do not suit the type; see [below](#operatorcompat-and-the-engines) for the other engines |
+| `VectorFitness` | chromosomes | The multi-objective engines and lexicase selection |
+| `SelfAdaptive` | chromosomes | Step sizes that evolve with the individual |
+| [`RealGene`](#realgene) | genes | The DE, scatter search, CMA-ES, PSO and EDA engines |
+| `TreeChromosome`, `GpNode` | trees | [Genetic programming](gp.md) |
+| `ConfigurationT` and its parts | `Ga`, `GaConfiguration` | The [`with_…` builder methods](configuration.md) |
+| `GaObserver` and others | observers | [Observing a run](observer.md) |
 
-The `GeneT` trait represents the smallest unit of genetic information, allowing for unique identification and cloning. The `ChromosomeT` trait models a sequence of genes (the DNA), along with metadata such as fitness and age, and provides efficient methods for manipulating genetic material using Rust's `Cow` for zero-copy or minimal-copy operations. The `ConfigurationT` trait exposes a builder-style API for specifying all aspects of the genetic algorithm, including population size, selection and crossover methods, mutation parameters, and stopping criteria.
+`ValueMutable`, `RealValuedMutation` and `OperatorCompat` have a default for every method, so an empty `impl` is enough. A `ValueMutable` method that you do not write swaps two genes and logs a warning, and one of `RealValuedMutation` returns an error.
 
-These traits are the foundation for extending and customizing the library. Users typically implement their own gene and chromosome types to encode problem-specific information, and use the configuration trait to tune the algorithm for their optimization task.
+Import the traits whose methods you call. For example, `with_population_size` needs `ConfigurationT` in scope and `with_max_generations` needs `StoppingConfig`.
 
-## Key Concepts
+### `OperatorCompat` and the engines
 
-### GeneT
+`Ga::build()` reads `OperatorCompat` directly. `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` do not: they
+call `LinearChromosome::check_operators` from `validate()`, so `build()`, `validate()` and `run()`
+return the same `GaError::ConfigurationError`. Its default accepts everything, so a type that does not
+override it is never rejected. `UniqueChromosome` and `MultiUniqueChromosome` override it.
 
-| Method         | Signature                                 | Description                                  |
-|----------------|-------------------------------------------|----------------------------------------------|
-| `new`          | `fn new() -> Self`                        | Creates a new gene instance.                 |
-| `default`      | `fn default(mut self) -> Self`            | Resets gene to its default state.            |
-| `get_id`       | `fn get_id(&self) -> i32`                 | Retrieves the unique identifier of the gene. |
-| `set_id`       | `fn set_id(&mut self, id: i32) -> &mut Self` | Sets the unique identifier for the gene.     |
+A permutation type of your own that implements only `OperatorCompat` is therefore checked by `Ga` but
+not by these three engines. To have them check it too, override `check_operators` with a call to
+`validators::generic_validator::operator_compat_check` for `Self`:
 
-### ChromosomeT
+```rust,ignore
+fn check_operators(configuration: &GaConfiguration) -> Result<(), GaError> {
+    operator_compat_check::<Self>(configuration)
+}
+```
 
-| Method               | Signature                                                                 | Description                                               |
-|----------------------|---------------------------------------------------------------------------|-----------------------------------------------------------|
-| `new`                | `fn new() -> Self`                                                        | Creates a new chromosome instance.                        |
-| `default`            | `fn default(mut self) -> Self`                                            | Resets chromosome state (fitness, age, DNA).              |
-| `new_gene`           | `fn new_gene() -> Self::Gene`                                             | Creates a new default-initialized gene.                   |
-| `get_dna`            | `fn get_dna(&self) -> &[Self::Gene]`                                      | Returns the chromosome's DNA as a slice.                  |
-| `set_dna`            | `fn set_dna<'a>(&mut self, dna: Cow<'a, [Self::Gene]>) -> &mut Self`      | Sets DNA efficiently using `Cow` for zero/minimal copy.   |
-| `set_gene`           | `fn set_gene(&mut self, gene_index: usize, gene: Self::Gene) -> &mut Self`| Replaces a gene at a specific index.                      |
-| `set_fitness_fn`     | `fn set_fitness_fn<F>(&mut self, fitness_fn: F) -> &mut Self`             | Installs a fitness function.                              |
-| `calculate_fitness`  | `fn calculate_fitness(&mut self)`                                         | Computes and sets fitness using the installed function.   |
-| `get_fitness`        | `fn get_fitness(&self) -> f64`                                            | Retrieves the current fitness value.                      |
-| `set_fitness`        | `fn set_fitness(&mut self, fitness: f64) -> &mut Self`                    | Sets the fitness value.                                   |
-| `set_age`            | `fn set_age(&mut self, age: i32) -> &mut Self`                            | Sets the age of the chromosome.                           |
-| `get_age`            | `fn get_age(&self) -> i32`                                                | Gets the age of the chromosome.                           |
-| `get_fitness_distance`| `fn get_fitness_distance(&self, fitness_target: &f64) -> f64`            | Computes distance to a target fitness.                    |
+The other multi-objective engines do not check operators.
 
-### ConfigurationT
+## A chromosome of your own
 
-| Method                          | Signature                                                        | Description                                              |
-|----------------------------------|------------------------------------------------------------------|----------------------------------------------------------|
-| `new`                           | `fn new() -> Self`                                               | Creates a new configuration instance.                    |
-| `with_adaptive_ga`              | `fn with_adaptive_ga(&mut self, adaptive_ga: bool) -> &mut Self` | Enables adaptive GA features.                            |
-| `with_threads`                  | `fn with_threads(&mut self, number_of_threads: i32) -> &mut Self`| Sets the number of threads for parallel execution.        |
-| `with_logs`                     | `fn with_logs(&mut self, log_level: LogLevel) -> &mut Self`      | Sets the logging level.                                  |
-| `with_survivor_method`          | `fn with_survivor_method(&mut self, method: Survivor) -> &mut Self`| Sets survivor selection method.                        |
-| `with_problem_solving`          | `fn with_problem_solving(&mut self, problem_solving: ProblemSolving) -> &mut Self`| Sets problem-solving mode.          |
-| `with_max_generations`          | `fn with_max_generations(&mut self, max_generations: i32) -> &mut Self`| Sets max number of generations.                     |
-| `with_fitness_target`           | `fn with_fitness_target(&mut self, fitness_target: f64) -> &mut Self`| Sets target fitness value.                          |
-| `with_population_size`          | `fn with_population_size(&mut self, population_size: i32) -> &mut Self`| Sets population size.                              |
-| `with_genes_per_chromosome`     | `fn with_genes_per_chromosome(&mut self, genes_per_chromosome: i32) -> &mut Self`| Sets number of genes per chromosome.         |
-| `with_needs_unique_ids`         | `fn with_needs_unique_ids(&mut self, needs_unique_ids: bool) -> &mut Self`| Requires unique gene IDs.                        |
-| `with_alleles_can_be_repeated`  | `fn with_alleles_can_be_repeated(&mut self, alleles_can_be_repeated: bool) -> &mut Self`| Allows repeated alleles.          |
-| `with_number_of_couples`        | `fn with_number_of_couples(&mut self, number_of_couples: i32) -> &mut Self`| Sets number of mating couples.                   |
-| `with_selection_method`         | `fn with_selection_method(&mut self, selection_method: Selection) -> &mut Self`| Sets selection method.                      |
-| `with_crossover_number_of_points`| `fn with_crossover_number_of_points(&mut self, number_of_points: i32) -> &mut Self`| Sets crossover points.                 |
-| `with_crossover_probability_max`| `fn with_crossover_probability_max(&mut self, probability_max: f64) -> &mut Self`| Sets max crossover probability.         |
-| `with_crossover_probability_min`| `fn with_crossover_probability_min(&mut self, probability_min: f64) -> &mut Self`| Sets min crossover probability.         |
-| `with_crossover_method`         | `fn with_crossover_method(&mut self, method: Crossover) -> &mut Self`| Sets crossover method.                        |
-| `with_sbx_eta`                  | `fn with_sbx_eta(&mut self, eta: f64) -> &mut Self`              | Sets SBX distribution index.                         |
-| `with_blend_alpha`              | `fn with_blend_alpha(&mut self, alpha: f64) -> &mut Self`        | Sets BLX-α crossover alpha parameter.                 |
-| `with_mutation_probability_max` | `fn with_mutation_probability_max(&mut self, probability_max: f64) -> &mut Self`| Sets max mutation probability.         |
-| `with_mutation_probability_min` | `fn with_mutation_probability_min(&mut self, probability_min: f64) -> &mut Self`| Sets min mutation probability.         |
-| `with_mutation_method`          | `fn with_mutation_method(&mut self, method: Mutation) -> &mut Self`| Sets mutation method.                          |
-| `with_mutation_step`            | `fn with_mutation_step(&mut self, step: f64) -> &mut Self`       | Sets step size for Creep mutation.                   |
-| `with_mutation_sigma`           | `fn with_mutation_sigma(&mut self, sigma: f64) -> &mut Self`     | Sets sigma for Gaussian mutation.                    |
-| `with_save_progress`            | `fn with_save_progress(&mut self, save_progress: bool) -> &mut Self`| Enables saving progress.                       |
-| `with_save_progress_interval`   | `fn with_save_progress_interval(&mut self, save_progress_interval: i32) -> &mut Self`| Sets save interval.           |
-| `with_save_progress_path`       | `fn with_save_progress_path(&mut self, save_progress_path: String) -> &mut Self`| Sets save path.                       |
-| `with_elitism`                  | `fn with_elitism(&mut self, elitism_count: usize) -> &mut Self`  | Sets number of elite chromosomes.                    |
-| `with_stopping_criteria`        | `fn with_stopping_criteria(&mut self, criteria: StoppingCriteria) -> &mut Self`| Sets compound stopping criteria.           |
-
-## Usage
-
-### Basic Example
-
-Implementing a custom gene and chromosome:
+First check that a built-in one does not serve: with `Range<T>`, `Binary` or `ListChromosome<T>` you only write the fitness function. This example assigns tasks to machines with a gene that stores both:
 
 ```rust
+use genetic_algorithms::chromosomes::ChromosomeLength;
+use genetic_algorithms::configuration::ProblemSolving;
+use genetic_algorithms::ga::Ga;
+use genetic_algorithms::operations::mutation::ValueMutable;
+use genetic_algorithms::operations::Mutation;
+use genetic_algorithms::rng::make_rng;
+use genetic_algorithms::traits::{
+    ChromosomeT, ConfigurationT, GeneT, LinearChromosome, MutationConfig, OperatorCompat,
+    RealValuedMutation, StoppingConfig,
+};
+use rand::Rng;
 use std::borrow::Cow;
-use my_ga_lib::traits::{GeneT, ChromosomeT, ConfigurationT};
 
-// Custom gene type
-#[derive(Default, Clone)]
-pub struct MyGene {
-    id: i32,
-    value: f64,
+const MACHINES: usize = 3;
+const HOURS: [f64; 6] = [3.0, 3.0, 2.0, 2.0, 1.0, 1.0];
+
+/// A task and the machine that does it.
+#[derive(Debug, Clone, Default)]
+struct Job {
+    task: usize,
+    machine: usize,
 }
 
-impl GeneT for MyGene {
-    fn new() -> Self {
-        MyGene { id: 0, value: 0.0 }
-    }
-    fn default(mut self) -> Self {
-        self.id = 0;
-        self.value = 0.0;
-        self
-    }
-    fn get_id(&self) -> i32 {
-        self.id
+impl GeneT for Job {
+    // Two genes with the same id count as equal, for example in `DeterministicCrowding`.
+    fn id(&self) -> i32 {
+        (self.task * MACHINES + self.machine) as i32
     }
     fn set_id(&mut self, id: i32) -> &mut Self {
-        self.id = id;
+        self.task = id as usize / MACHINES;
+        self.machine = id as usize % MACHINES;
         self
     }
 }
 
-// Custom chromosome type
-#[derive(Default, Clone)]
-pub struct MyChromosome {
-    dna: Vec<MyGene>,
+#[derive(Debug, Clone, Default)]
+struct Schedule {
+    dna: Vec<Job>,
     fitness: f64,
-    age: i32,
-    fitness_fn: Option<Box<dyn Fn(&[MyGene]) -> f64 + Send + Sync>>,
+    age: usize,
 }
 
-impl ChromosomeT for MyChromosome {
-    type Gene = MyGene;
-
-    fn new() -> Self {
-        MyChromosome::default()
-    }
-
-    fn get_dna(&self) -> &[Self::Gene] {
-        &self.dna
-    }
-
-    fn set_dna<'a>(&mut self, dna: Cow<'a, [Self::Gene]>) -> &mut Self {
-        match dna {
-            Cow::Borrowed(slice) => self.dna = slice.to_vec(),
-            Cow::Owned(vec) => self.dna = vec,
-        }
-        self
-    }
-
-    fn set_fitness_fn<F>(&mut self, fitness_fn: F) -> &mut Self
-    where
-        F: Fn(&[Self::Gene]) -> f64 + Send + Sync + 'static,
-    {
-        self.fitness_fn = Some(Box::new(fitness_fn));
-        self
-    }
-
+impl ChromosomeT for Schedule {
+    type Gene = Job;
     fn calculate_fitness(&mut self) {
-        if let Some(ref f) = self.fitness_fn {
-            self.fitness = f(&self.dna);
+        // The hours of the busiest machine.
+        let mut load = [0.0; MACHINES];
+        for job in &self.dna {
+            load[job.machine] += HOURS[job.task];
         }
+        self.fitness = load.into_iter().fold(0.0, f64::max);
     }
+    fn fitness(&self) -> f64 { self.fitness }
+    fn set_fitness(&mut self, fitness: f64) -> &mut Self { self.fitness = fitness; self }
+    fn age(&self) -> usize { self.age }
+    fn set_age(&mut self, age: usize) -> &mut Self { self.age = age; self }
+}
 
-    fn get_fitness(&self) -> f64 {
-        self.fitness
-    }
-
-    fn set_fitness(&mut self, fitness: f64) -> &mut Self {
-        self.fitness = fitness;
+impl LinearChromosome for Schedule {
+    fn dna(&self) -> &[Job] { &self.dna }
+    fn dna_mut(&mut self) -> &mut [Job] { &mut self.dna }
+    fn set_dna<'a>(&mut self, dna: Cow<'a, [Job]>) -> &mut Self {
+        self.dna = dna.into_owned();
         self
     }
-
-    fn set_age(&mut self, age: i32) -> &mut Self {
-        self.age = age;
+    // This type knows its fitness, so it does not store a function.
+    fn set_fitness_fn<F>(&mut self, _: F) -> &mut Self
+    where
+        F: Fn(&[Job]) -> f64 + Send + Sync + 'static,
+    {
         self
-    }
-
-    fn get_age(&self) -> i32 {
-        self.age
     }
 }
+
+impl ValueMutable for Schedule {
+    // `Mutation::Value` moves a task to a random machine.
+    fn value_mutate(&mut self) {
+        let mut rng = make_rng(); // takes part in the seed of the run
+        let task = rng.random_range(0..self.dna.len());
+        self.dna[task].machine = rng.random_range(0..MACHINES);
+    }
+}
+impl RealValuedMutation for Schedule {}
+impl OperatorCompat for Schedule {}
+
+let mut ga = Ga::<Schedule>::new()
+    .with_population_size(40)
+    .with_chromosome_length(ChromosomeLength::Fixed(HOURS.len()))
+    .with_initialization_fn(|n, _| {
+        let mut rng = make_rng();
+        (0..n).map(|task| Job { task, machine: rng.random_range(0..MACHINES) }).collect()
+    })
+    .with_mutation_method(Mutation::Value)
+    .with_problem_solving(ProblemSolving::Minimization)
+    .with_max_generations(60)
+    .build()
+    .unwrap();
+let best = ga.run().unwrap().best_chromosome.clone();
+assert_eq!(best.fitness(), 4.0); // 12 hours in 3 machines
 ```
 
-### Advanced Example
+Points that are easy to miss:
 
-Configuring the genetic algorithm using the builder pattern and manipulating DNA efficiently:
+- `set_dna` receives a `Cow`. Take it with `into_owned()`, which does not copy a vector that is already owned.
+- To take the fitness from `with_fitness_fn`, store the function of `set_fitness_fn` in an `Arc` and call it in `calculate_fitness`.
+- `calculate_fitness` runs in parallel, so the type has to be `Send + Sync`.
+- Draw random numbers from `rng::make_rng()`, so that `with_rng_seed` also covers them.
+- With the `serde` feature, `Ga` also asks for `serde::Serialize` and `serde::Deserialize` on the chromosome and its genes, for the checkpoints.
 
-```rust
-use std::borrow::Cow;
-use my_ga_lib::traits::{GeneT, ChromosomeT, ConfigurationT};
-use my_ga_lib::operators::{Selection, Crossover, Mutation, Survivor};
-use my_ga_lib::stopping::StoppingCriteria;
-use my_ga_lib::logging::LogLevel;
+## Operators of your own
 
-// Assume MyGene and MyChromosome are implemented as above
+`Selection`, `Crossover`, `Mutation`, `Survivor` and `Extension` are closed lists, so the engines cannot take new variants. These are the places for your own logic:
 
-// Example: Efficient DNA manipulation using Cow
-let mut chromosome = MyChromosome::new();
-let dna_vec = vec![MyGene::new(); 10];
-chromosome.set_dna(Cow::Owned(dna_vec)); // Zero-copy if you own the Vec
+| To change | Use |
+|-----------|-----|
+| The mutation | `Mutation::Value` with your `ValueMutable`, as above |
+| Local search | `ChromosomeLocalSearch` and `Ga::with_local_search_operator`; see [Memetic](memetic.md) |
+| The evaluation of the whole population | `BatchFitnessEvaluator` and `Ga::with_batch_evaluator` |
+| Which individuals are worth evaluating | `SurrogateModel` and `Ga::with_surrogate` |
+| Infeasible individuals | `Ga::with_repair_operator`; see [Constraints](constraints.md) |
 
-// Example: Setting a fitness function and calculating fitness
-chromosome.set_fitness_fn(|dna| {
-    dna.iter().map(|gene| gene.value).sum()
-});
-chromosome.calculate_fitness();
-println!("Fitness: {}", chromosome.get_fitness());
-
-// Example: Using the configuration builder
-let mut config = MyConfiguration::new()
-    .with_population_size(100)
-    .with_genes_per_chromosome(10)
-    .with_selection_method(Selection::Tournament)
-    .with_crossover_method(Crossover::Uniform)
-    .with_mutation_method(Mutation::Swap)
-    .with_mutation_probability_max(0.1)
-    .with_mutation_probability_min(0.01)
-    .with_survivor_method(Survivor::AgeBased)
-    .with_max_generations(1000)
-    .with_fitness_target(1.0)
-    .with_threads(4)
-    .with_logs(LogLevel::Info)
-    .with_stopping_criteria(StoppingCriteria::AnyReached)
-    .with_elitism(2);
-
-// Now pass `config` to your genetic algorithm runner.
-```
-
-## API Reference
-
-### `GeneT`
-
-Trait for gene representation.
-
-**Methods:**
-
-| Name     | Signature                                         | Description                                  |
-|----------|---------------------------------------------------|----------------------------------------------|
-| `new`    | `fn new() -> Self`                                | Creates a new gene instance.                 |
-| `default`| `fn default(mut self) -> Self`                    | Resets gene to default state.                |
-| `get_id` | `fn get_id(&self) -> i32`                         | Gets the gene's unique identifier.           |
-| `set_id` | `fn set_id(&mut self, id: i32) -> &mut Self`      | Sets the gene's unique identifier.           |
-
-### `ChromosomeT`
-
-Trait for chromosome representation.
-
-**Associated Types:**
-
-| Name     | Description                                  |
-|----------|----------------------------------------------|
-| `Gene`   | The gene type used by the chromosome.        |
-
-**Methods:**
-
-| Name                  | Signature                                                                 | Description                                               |
-|-----------------------|---------------------------------------------------------------------------|-----------------------------------------------------------|
-| `new`                 | `fn new() -> Self`                                                        | Creates a new chromosome instance.                        |
-| `default`             | `fn default(mut self) -> Self`                                            | Resets chromosome state.                                  |
-| `new_gene`            | `fn new_gene() -> Self::Gene`                                             | Creates a new gene.                                       |
-| `get_dna`             | `fn get_dna(&self) -> &[Self::Gene]`                                      | Returns DNA as slice.                                     |
-| `set_dna`             | `fn set_dna<'a>(&mut self, dna: Cow<'a, [Self::Gene]>) -> &mut Self`      | Sets DNA efficiently using `Cow`.                         |
-| `set_gene`            | `fn set_gene(&mut self, gene_index: usize, gene: Self::Gene) -> &mut Self`| Replaces gene at index.                                   |
-| `set_fitness_fn`      | `fn set_fitness_fn<F>(&mut self, fitness_fn: F) -> &mut Self`             | Installs fitness function.                                |
-| `calculate_fitness`   | `fn calculate_fitness(&mut self)`                                         | Computes and sets fitness.                                |
-| `get_fitness`         | `fn get_fitness(&self) -> f64`                                            | Gets current fitness value.                               |
-| `set_fitness`         | `fn set_fitness(&mut self, fitness: f64) -> &mut Self`                    | Sets fitness value.                                       |
-| `set_age`             | `fn set_age(&mut self, age: i32) -> &mut Self`                            | Sets chromosome age.                                      |
-| `get_age`             | `fn get_age(&self) -> i32`                                                | Gets chromosome age.                                      |
-| `get_fitness_distance`| `fn get_fitness_distance(&self, fitness_target: &f64) -> f64`             | Computes distance to target fitness.                      |
-
-### `TreeChromosome`
-
-Supertrait of [`ChromosomeT`] for tree-structured chromosomes used by the Genetic Programming engine (`GpGa<N>`). Implementors expose the root expression tree and tree-level statistics. This trait does **not** extend `LinearChromosome` — tree chromosomes have no flat DNA slice (`dna()`, `dna_mut()`, `set_dna()` all panic on `GpChromosome<N>`).
-
-**Associated Types:**
-
-| Name | Description |
-|------|-------------|
-| `GpNodeType: GpNode` | The primitive set enum stored in this chromosome's expression tree. |
-
-**Methods:**
-
-| Name | Signature | Description |
-|------|-----------|-------------|
-| `tree` | `fn tree(&self) -> &Node<Self::GpNodeType>` | Returns a reference to the root node of the expression tree. |
-| `tree_mut` | `fn tree_mut(&mut self) -> &mut Node<Self::GpNodeType>` | Returns a mutable reference to the root node. |
-| `depth` | `fn depth(&self) -> usize` | Returns the depth of the expression tree. |
-| `node_count` | `fn node_count(&self) -> usize` | Returns the total number of nodes in the tree. |
-
-The only built-in implementor is [`GpChromosome<N>`](../src/engines/gp/chromosome.rs). See [Genetic Programming](gp.md) for the full guide.
-
-### `GpNode`
-
-User-implemented trait that defines the function and terminal set for Genetic Programming. Implement on your own enum and use as the type parameter `N` in `GpChromosome<N>` and `GpGa<N>`.
-
-**Built-in primitive sets:**
-
-- **`MathNode`** — arithmetic functions and numeric terminals (Add, Sub, Mul, ProtectedDiv, Const(f64), Var(usize)). Suitable for symbolic regression with f64 precision.
-- **`MathNode32`** — arithmetic functions and numeric terminals with f32 precision (Add, Sub, Mul, ProtectedDiv, Const(f32), Var(usize)). Suitable for symbolic regression when f32 performance or memory is preferred.
-- **`BoolNode`** — Boolean logic functions (And, Or, Not, Gt, Lt). Suitable for classification tree learning.
-
-**Required methods:**
-
-| Name | Signature | Description |
-|------|-----------|-------------|
-| `arity` | `fn arity(&self) -> usize` | Number of child arguments this node consumes (0 = terminal). |
-| `evaluate` | `fn evaluate(&self, args: &[f64]) -> f64` | Evaluate this node given pre-evaluated child values. |
-| `sample_random_terminal` | `fn sample_random_terminal(rng: &mut impl Rng) -> Self` | Produce a fresh terminal node (used during init and subtree mutation). |
-| `all_functions` | `fn all_functions() -> Vec<Self>` | Enumerate all non-terminal variants (used by point mutation). |
-
-**Provided methods:**
-
-| Name | Signature | Description |
-|------|-----------|-------------|
-| `is_terminal` | `fn is_terminal(&self) -> bool` | Default impl returns `self.arity() == 0`. |
-
-**MathNode32 variant table:**
-
-| Variant | Arity | Operation |
-|---------|-------|-----------|
-| `Add` | 2 | `args[0] + args[1]` |
-| `Sub` | 2 | `args[0] - args[1]` |
-| `Mul` | 2 | `args[0] * args[1]` |
-| `ProtectedDiv` | 2 | `args[0] / args[1]` (returns 1.0 when `|args[1]| < 1e-6`) |
-| `Const(f32)` | 0 | Ephemeral random constant (ERC) — value sampled from `[-1, 1]` during init |
-| `Var(usize)` | 0 | Variable placeholder — injected by `eval_with_vars` |
-
-**Variable injection with `eval_with_vars`:**
-
-`Node<MathNode32>::eval_with_vars(&[f32]) -> f32` is the native f32 evaluation method for variable injection, analogous to the f64 version for `MathNode`. `Var(i)` nodes return `vars[i]`, falling back to `0.0_f32` when `i` is out of bounds. All other nodes are evaluated using f32 arithmetic internally.
-
-```rust
-use genetic_algorithms::gp::{MathNode32, Node};
-
-// Tree represents "x0 + x1"
-let tree: Node<MathNode32> = Node::Function {
-    value: MathNode32::Add,
-    children: vec![
-        Box::new(Node::Terminal(MathNode32::Var(0))),
-        Box::new(Node::Terminal(MathNode32::Var(1))),
-    ],
-};
-let result = tree.eval_with_vars(&[3.0_f32, 5.0_f32]);
-assert!((result - 8.0_f32).abs() < 1e-4);
-```
-
-**Fitness sanitization:**
-
-f32 evaluation can produce `inf` or `NaN` (e.g., from overflow in multiplication or division by near-zero values). The GP engine expects finite `f64` fitness values for selection and survivor logic. Use `sanitize_f32_fitness` (from the `gp` module) in your fitness function before returning `f64`:
-
-```rust
-use genetic_algorithms::gp::{MathNode32, Node, sanitize_f32_fitness};
-
-let fitness_fn = |tree: &Node<MathNode32>| -> f64 {
-    let mse: f32 = /* compute MSE using tree.eval_with_vars(...) */ 0.0_f32;
-    sanitize_f32_fitness(mse as f64, false) // false = minimization
-};
-```
-
-- **Minimization** (`is_maximization = false`): returns `f64::MAX` for non-finite input
-- **Maximization** (`is_maximization = true`): returns `f64::MIN` for non-finite input
-- Finite values pass through unchanged
-
-**Precision note:** f32 GP uses ~1e-4 relative tolerance (`F32_TOL`) for convergence checks. `ProtectedDiv` threshold is `1e-6` (vs `1e-10` for f64 `MathNode`).
-
-**Serde support:**
-
-`MathNode32` derives `Serialize`/`Deserialize` behind the `serde` feature flag with proper bounds for checkpoint round-trip. See [Serialization (serde feature)](gp.md#serialization-serde-feature) for usage with `serde_stacker`.
-
-### `RealGene`
+## RealGene
 
 Trait for real-valued gene arithmetic used by DE, Scatter Search, CMA-ES, PSO and EDA engines.
 
-**Trait signature:**
+It has three methods: `real_value()` reads the gene as `f64`, `with_real_value(f64)` returns a copy with another value, and `bounds()` returns the limits, if any.
 
-```rust
-pub trait RealGene: GeneT {
-    fn real_value(&self) -> f64;
-    fn with_real_value(&self, value: f64) -> Self;
-    fn bounds(&self) -> Option<(f64, f64)> { None }
-}
-```
-
-**Behaviour table:**
+The built-in implementations differ when the value is not valid:
 
 | impl | `real_value()` | `with_real_value(NaN)` | `with_real_value(5.0)` on (0,1) | `bounds()` |
 |------|----------------|------------------------|----------------------------------|------------|
 | `Range<f64>` | exact widening | **returns NaN** (no clamp) | **returns 5.0** (no clamp) | first entry |
 | `MultiRangeGenotype<f64>` | exact widening | **returns NaN** (no clamp) | **returns 5.0** (no clamp) | `(lo, hi)` |
-| `Range<f32>` | exact widening | **keeps previous value** (D-01) | **clamps to 1.0** (envelope) | first entry |
-| `MultiRangeGenotype<f32>` | exact widening | **keeps previous value** (D-01) | **clamps to hi** | `(lo, hi)` |
+| `Range<f32>` | exact widening | **keeps previous value** | **clamps to 1.0** (envelope) | first entry |
+| `MultiRangeGenotype<f32>` | exact widening | **keeps previous value** | **clamps to hi** | `(lo, hi)` |
 
 **Key differences (f32 vs f64):**
-- **D-01**: f32 `with_real_value` rejects non-finite inputs (NaN/±inf) and keeps the previous value. f64 impls do not clamp and allow NaN to pass through.
-- **D-02**: f32 `with_real_value` clamps finite out-of-range values in f64 before narrowing. f64 impls do not clamp.
-- **D-05 / A2**: `Range<f32>::bounds()` returns the first entry (mirroring f64), but `with_real_value` clamps to the envelope `(min lo, max hi)` across all entries. PSO/EDA use `bounds()` (range 0), while DE/CMA-ES/Scatter rely on the envelope clamp.
+- f32 `with_real_value` rejects non-finite inputs (NaN/±inf) and keeps the previous value. f64 impls do not clamp and allow NaN to pass through.
+- f32 `with_real_value` clamps finite out-of-range values in f64 before narrowing. f64 impls do not clamp.
+- `Range<f32>::bounds()` returns the first entry (mirroring f64), but `with_real_value` clamps to the envelope `(min lo, max hi)` across all entries. PSO/EDA use `bounds()` (range 0), while DE/CMA-ES/Scatter rely on the envelope clamp.
 
-**f32 usage example (CMA-ES on shifted sphere):**
+**Example with `f32` (CMA-ES):**
 
 ```rust
+use genetic_algorithms::chromosomes::Range;
 use genetic_algorithms::cma::{CmaConfiguration, CmaEngine};
-use genetic_algorithms::genotypes::Range as RangeGene;
-use genetic_algorithms::chromosomes::Range as RangeChromosome;
+use genetic_algorithms::genotypes::Range as Gene;
+use genetic_algorithms::initializers::range_random_initialization;
+use genetic_algorithms::traits::{ChromosomeT, LinearChromosome};
+use std::borrow::Cow;
 
-const OPT: f64 = 0.1; // off the f32 grid
+let population = |n: usize| -> Vec<Range<f32>> {
+    let alleles = [Gene::new(0, vec![(-5.0f32, 5.0)], 0.0)];
+    (0..n)
+        .map(|_| {
+            let mut c = Range::new();
+            c.set_dna(Cow::Owned(range_random_initialization(5, Some(&alleles))));
+            c
+        })
+        .collect()
+};
+// Do the arithmetic in f64: only the genes are f32.
+let distance = |dna: &[Gene<f32>]| dna.iter().map(|g| (f64::from(g.value) - 0.1).powi(2)).sum();
 
-fn shifted_sphere(dna: &[RangeGene<f32>]) -> f64 {
-    dna.iter()
-        .map(|g| { let d = g.value as f64 - OPT; d * d })
-        .sum()
-}
-
-let config = CmaConfiguration::default_for_dim(5)
-    .with_max_generations(600)
-    .with_sigma0(0.3);
-
-fn init(n: usize) -> Vec<RangeChromosome<f32>> {
-    use genetic_algorithms::genotypes::Range as RangeGene;
-    use std::borrow::Cow;
-    use genetic_algorithms::rng;
-    rng::set_seed(Some(42));
-    let mut r = rng::make_rng();
-    (0..n).map(|_| {
-        let dna: Vec<RangeGene<f32>> = (0..5)
-            .map(|j| {
-                let v = r.random::<f32>() * 10.0 - 5.0;
-                RangeGene::new(j as i32, vec![(-5.0f32, 5.0f32)], v)
-            }).collect();
-        let mut c = RangeChromosome::<f32>::new();
-        c.set_dna(Cow::Owned(dna));
-        c
-    }).collect()
-}
-
-let mut engine = CmaEngine::new(config, init, shifted_sphere);
-let result = engine.run().unwrap();
-// Every gene of result.best is within F32_TOL (1e-4) of OPT
+let config = CmaConfiguration::default_for_dim(5).with_max_generations(600);
+let result = CmaEngine::new(config, population, distance).run().unwrap();
+assert!(result.best.dna().iter().all(|g| (g.value - 0.1).abs() < 1e-3));
 ```
 
 **Precision floor (measured 5-D, 3 seeds):**
@@ -441,141 +231,15 @@ let result = engine.run().unwrap();
 Fitness floor formula: `dim * (ulp(x*) / 2)^2` where `ulp` is the f32 unit in the last place.
 Tests use `F32_TOL = 1e-4` relative gene error. An f64 shadow state is a deferred follow-up.
 
-**Checkpoint note:** f32 genes serialise shortest-roundtrip and reload bit-exactly. A null gene value fails to load with `GaError::CheckpointError`. Out-of-range numbers such as 1e39 deserialise to f32 infinity — checkpoint files are trusted input (T-85-10). Library-produced f32 populations never contain non-finite genes (D-01).
+**Checkpoint note:** f32 genes serialise shortest-roundtrip and reload bit-exactly. A null gene value fails to load with `GaError::CheckpointError`. Out-of-range numbers such as 1e39 deserialise to f32 infinity — checkpoint files are trusted input. Library-produced f32 populations never contain non-finite genes.
 
 **Limitations:**
 - Non-finite or inverted bounds are not validated; inverted bounds skip the clamp.
 - `Mutation::Value` on bounds `(f32::MIN, f32::MAX)`, and `Value`/`Uniform` on infinite bounds, panic in rand's range sampling, as they do for `f64`.
 
-### `ConfigurationT`
-
-Trait for genetic algorithm configuration.
-
-**Methods:**
-
-| Name                          | Signature                                                        | Description                                              |
-|-------------------------------|------------------------------------------------------------------|----------------------------------------------------------|
-| `new`                         | `fn new() -> Self`                                               | Creates a new configuration.                             |
-| `with_adaptive_ga`            | `fn with_adaptive_ga(&mut self, adaptive_ga: bool) -> &mut Self` | Enables adaptive GA features.                            |
-| `with_threads`                | `fn with_threads(&mut self, number_of_threads: i32) -> &mut Self`| Sets number of threads.                                  |
-| `with_logs`                   | `fn with_logs(&mut self, log_level: LogLevel) -> &mut Self`      | Sets logging level.                                      |
-| `with_survivor_method`        | `fn with_survivor_method(&mut self, method: Survivor) -> &mut Self`| Sets survivor selection method.                        |
-| `with_problem_solving`        | `fn with_problem_solving(&mut self, problem_solving: ProblemSolving) -> &mut Self`| Sets problem-solving mode.          |
-| `with_max_generations`        | `fn with_max_generations(&mut self, max_generations: i32) -> &mut Self`| Sets max generations.                               |
-| `with_fitness_target`         | `fn with_fitness_target(&mut self, fitness_target: f64) -> &mut Self`| Sets target fitness.                                |
-| `with_population_size`        | `fn with_population_size(&mut self, population_size: i32) -> &mut Self`| Sets population size.                              |
-| `with_genes_per_chromosome`   | `fn with_genes_per_chromosome(&mut self, genes_per_chromosome: i32) -> &mut Self`| Sets genes per chromosome.                 |
-| `with_needs_unique_ids`       | `fn with_needs_unique_ids(&mut self, needs_unique_ids: bool) -> &mut Self`| Requires unique gene IDs.                        |
-| `with_alleles_can_be_repeated`| `fn with_alleles_can_be_repeated(&mut self, alleles_can_be_repeated: bool) -> &mut Self`| Allows repeated alleles.          |
-| `with_number_of_couples`      | `fn with_number_of_couples(&mut self, number_of_couples: i32) -> &mut Self`| Sets number of couples.                         |
-| `with_selection_method`       | `fn with_selection_method(&mut self, selection_method: Selection) -> &mut Self`| Sets selection method.                      |
-| `with_crossover_number_of_points`| `fn with_crossover_number_of_points(&mut self, number_of_points: i32) -> &mut Self`| Sets crossover points.                 |
-| `with_crossover_probability_max`| `fn with_crossover_probability_max(&mut self, probability_max: f64) -> &mut Self`| Sets max crossover probability.         |
-| `with_crossover_probability_min`| `fn with_crossover_probability_min(&mut self, probability_min: f64) -> &mut Self`| Sets min crossover probability.         |
-| `with_crossover_method`       | `fn with_crossover_method(&mut self, method: Crossover) -> &mut Self`| Sets crossover method.                        |
-| `with_sbx_eta`                | `fn with_sbx_eta(&mut self, eta: f64) -> &mut Self`              | Sets SBX distribution index.                         |
-| `with_blend_alpha`            | `fn with_blend_alpha(&mut self, alpha: f64) -> &mut Self`        | Sets BLX-α crossover alpha parameter.                 |
-| `with_mutation_probability_max`| `fn with_mutation_probability_max(&mut self, probability_max: f64) -> &mut Self`| Sets max mutation probability.         |
-| `with_mutation_probability_min`| `fn with_mutation_probability_min(&mut self, probability_min: f64) -> &mut Self`| Sets min mutation probability.         |
-| `with_mutation_method`        | `fn with_mutation_method(&mut self, method: Mutation) -> &mut Self`| Sets mutation method.                          |
-| `with_mutation_step`          | `fn with_mutation_step(&mut self, step: f64) -> &mut Self`       | Sets step size for Creep mutation.                   |
-| `with_mutation_sigma`         | `fn with_mutation_sigma(&mut self, sigma: f64) -> &mut Self`     | Sets sigma for Gaussian mutation.                    |
-| `with_save_progress`          | `fn with_save_progress(&mut self, save_progress: bool) -> &mut Self`| Enables saving progress.                       |
-| `with_save_progress_interval` | `fn with_save_progress_interval(&mut self, save_progress_interval: i32) -> &mut Self`| Sets save interval.           |
-| `with_save_progress_path`     | `fn with_save_progress_path(&mut self, save_progress_path: String) -> &mut Self`| Sets save path.                       |
-| `with_elitism`                | `fn with_elitism(&mut self, elitism_count: usize) -> &mut Self`  | Sets number of elite chromosomes.                    |
-| `with_stopping_criteria`      | `fn with_stopping_criteria(&mut self, criteria: StoppingCriteria) -> &mut Self`| Sets compound stopping criteria.           |
-| `with_chromosome_length`      | `fn with_chromosome_length(&mut self, len: ChromosomeLength) -> &mut Self`| Configures `Fixed`/`Variable` length policy. Required for `Mutation::Insertion`/`Deletion`. |
-| `with_length_penalty`         | `fn with_length_penalty(&mut self, penalty: f64) -> &mut Self`   | Enables parsimony pressure during survivor selection. |
-
-## Observer Traits
-
-The observer system provides structured, lifecycle-aware hooks into the GA run loop. Unlike
-the legacy `Reporter` trait, observers are stored as `Arc<dyn GaObserver + Send + Sync>` and
-receive `&self` references, enabling interior mutability and safe sharing across island threads.
-
-### `GaObserver<U>`
-
-Defined in `src/observe/observer/mod.rs`. All methods have default no-op implementations.
-
-| Hook                             | When it fires                                           |
-|----------------------------------|---------------------------------------------------------|
-| `on_run_start`                   | Once before the first generation                        |
-| `on_generation_start`            | Start of each generation, before any operators          |
-| `on_selection_complete`          | After parent selection                                  |
-| `on_crossover_complete`          | After crossover produces offspring                      |
-| `on_mutation_complete`           | After mutation is applied                               |
-| `on_fitness_evaluation_complete` | After fitness evaluation of the new population          |
-| `on_survivor_selection_complete` | After survivor selection prunes the population          |
-| `on_new_best`                    | When the population's best fitness improves             |
-| `on_stagnation`                  | Each time the stagnation counter increments             |
-| `on_extension_triggered`         | When an extension strategy fires due to low diversity   |
-| `on_generation_end`              | End of each generation, after statistics collected      |
-| `on_run_end`                     | Once after the GA loop exits                            |
-
-Attach via `.with_observer(Arc::new(my_observer))` on the `Ga` builder.
-
-### `IslandGaObserver<U>`
-
-Island-model-specific hooks. Implement alongside `GaObserver<U>` to observe island
-runs and migration events.
-
-| Hook                        | When it fires                                  |
-|-----------------------------|------------------------------------------------|
-| `on_island_run_start`       | When an island's run starts                    |
-| `on_island_run_end`         | When an island's run ends                      |
-| `on_island_generation_end`  | At the end of each generation per island       |
-| `on_migration_triggered`    | When migration between islands fires           |
-
-### `Nsga2Observer<U>`
-
-NSGA-II-specific hooks for observing Pareto front assignment and sort timing.
-
-| Hook                           | When it fires                                       |
-|--------------------------------|-----------------------------------------------------|
-| `on_pareto_front_assigned`     | After Pareto fronts are assigned                    |
-| `on_non_dominated_sort_complete` | After non-dominated sorting completes             |
-| `on_crowding_distance_calculated` | After crowding distance calculation completes    |
-
-### `AllObserver<U>`
-
-Supertrait that combines `GaObserver<U>`, `IslandGaObserver<U>`, and `Nsga2Observer<U>`.
-A blanket `impl` automatically applies to any type implementing all three. Used internally
-by `CompositeObserver`.
-
-### Built-in Observer Implementations
-
-| Type                  | Feature flag        | Description                                                              |
-|-----------------------|---------------------|--------------------------------------------------------------------------|
-| `NoopObserver`        | always available    | Zero-sized no-op observer. Useful as a placeholder.                      |
-| `LogObserver`         | always available    | Logs generation statistics using the `log` crate.                        |
-| `CompositeObserver<U>` | always available   | Fan-out dispatch: forwards every hook to a list of inner observers.      |
-| `TracingObserver`     | `observer-tracing`  | Emits structured `tracing` spans and events per hook.                    |
-| `MetricsObserver`     | `observer-metrics`  | Collects numeric metrics into a thread-safe `MetricsStore`.              |
-
-### Comparison: `Reporter` vs `GaObserver`
-
-| Aspect          | `Reporter`                         | `GaObserver`                               |
-|-----------------|------------------------------------|--------------------------------------------|
-| Storage         | `Box<dyn Reporter + Send>`         | `Arc<dyn GaObserver + Send + Sync>`        |
-| Mutability      | `&mut self`                        | `&self` (interior mutability)              |
-| Hooks           | 4 lifecycle hooks                  | 12 hooks (lifecycle + operator + special)  |
-| Thread safety   | `Send` only                        | `Send + Sync`                              |
-| Island support  | No                                 | Yes (via `IslandGaObserver`)               |
-| NSGA-II support | No                                 | Yes (via `Nsga2Observer`)                  |
-
 ## Related
 
-- [chromosomes.md](chromosomes.md)
-- [genotypes.md](genotypes.md)
-- [configuration.md](configuration.md)
-- [operators/selection.md](operators/selection.md)
-- [operators/crossover.md](operators/crossover.md)
-- [operators/mutation.md](operators/mutation.md)
-- [operators/survivor.md](operators/survivor.md)
-- [fitness.md](fitness.md)
-- [population.md](population.md)
-- [src/traits.rs](../src/traits.rs)
-- [src/traits/gene.rs](../src/traits/gene.rs)
-- [src/traits/chromosome.rs](../src/traits/chromosome.rs)
-- [src/traits/configuration.rs](../src/traits/configuration.rs)
+- [Chromosomes](chromosomes.md) and [Genotypes](genotypes.md)
+- [Multi-objective chromosomes](multi_objective.md#a-complete-run)
+- [Observer](observer.md)
+- [Configuration](configuration.md)

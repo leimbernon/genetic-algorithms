@@ -51,9 +51,11 @@ pub fn assign_crowding_distance(objectives: &[&[f64]], crowding: &mut [f64]) {
         // Sort indices by objective m
         let mut sorted_indices: Vec<usize> = (0..n).collect();
         sorted_indices.sort_by(|&a, &b| {
+            // NaN sorts last: treating it as equal to everything is not a total order,
+            // and `sort_by` may panic on one.
             obj_col[a]
                 .partial_cmp(&obj_col[b])
-                .unwrap_or(std::cmp::Ordering::Equal)
+                .unwrap_or_else(|| obj_col[a].is_nan().cmp(&obj_col[b].is_nan()))
         });
 
         // Boundary individuals get infinity

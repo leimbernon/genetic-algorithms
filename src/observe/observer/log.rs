@@ -215,6 +215,9 @@ impl<U: ChromosomeT> IslandGaObserver<U> for LogObserver {
         // Reproduces island/mod.rs: debug!(target: "island_events", "Migration performed at generation {}", gen)
         log::debug!(target: "island_events", "Migration performed at generation {} (count={})", generation, migration_count);
     }
+    fn on_island_run_terminated(&self, cause: TerminationCause, generations_evolved: usize) {
+        log::info!(target: "island_events", "Island model GA terminated: cause={:?}, generations_evolved={}", cause, generations_evolved);
+    }
 }
 
 impl<U: ChromosomeT> Nsga2Observer<U> for LogObserver {
@@ -232,6 +235,9 @@ impl<U: ChromosomeT> Nsga2Observer<U> for LogObserver {
     }
     fn on_crowding_distance_calculated(&self, generation: usize, duration_ms: f64) {
         log::debug!(target: "nsga2_events", "Crowding distance calculated at generation {} ({:.2}ms)", generation, duration_ms);
+    }
+    fn on_nsga2_run_terminated(&self, cause: TerminationCause, generations_evolved: usize) {
+        log::info!(target: "nsga2_events", "NSGA-II terminated: cause={:?}, generations_evolved={}", cause, generations_evolved);
     }
 }
 

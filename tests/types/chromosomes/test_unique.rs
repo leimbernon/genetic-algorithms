@@ -54,7 +54,7 @@ fn unique_chromosome_default() {
 /// Ga::build() with Crossover::SinglePoint + UniqueChromosome<i32> returns ConfigurationError.
 #[test]
 fn single_point_crossover_rejected_at_build() {
-    let result = make_ga(Crossover::SinglePoint, Mutation::Insertion);
+    let result = make_ga(Crossover::SinglePoint, Mutation::PermutationInsert);
     assert!(
         matches!(result, Err(GaError::ConfigurationError(_))),
         "Expected ConfigurationError for SinglePoint crossover with UniqueChromosome"
@@ -64,7 +64,7 @@ fn single_point_crossover_rejected_at_build() {
 /// Ga::build() with Crossover::Pmx + UniqueChromosome<i32> succeeds.
 #[test]
 fn pmx_crossover_accepted_at_build() {
-    let result = make_ga(Crossover::Pmx, Mutation::Insertion);
+    let result = make_ga(Crossover::Pmx, Mutation::PermutationInsert);
     assert!(
         result.is_ok(),
         "Expected Ok for Pmx crossover with UniqueChromosome"
@@ -172,9 +172,34 @@ fn valid_mutations_is_restricted() {
         "UniqueChromosome should have a restricted mutation set"
     );
     let v = valid.unwrap();
-    assert!(v.contains(&Mutation::Insertion));
+    assert!(v.contains(&Mutation::PermutationInsert));
+    assert!(v.contains(&Mutation::Scramble));
+    // It changes the length, so the DNA would stop being a permutation.
+    assert!(!v.contains(&Mutation::Insertion));
     assert!(v.contains(&Mutation::Swap));
     assert!(v.contains(&Mutation::Inversion));
     assert!(!v.contains(&Mutation::Gaussian(GaussianParams { sigma: None })));
     assert!(!v.contains(&Mutation::Value));
+}
+
+/// Every operator that the type accepts keeps the DNA a permutation during a run.
+#[test]
+fn accepted_operators_keep_a_permutation() {
+    use genetic_algorithms::traits::OperatorCompat;
+    let crossovers = UniqueChromosome::<i32>::valid_crossovers().unwrap();
+    let mutations = UniqueChromosome::<i32>::valid_mutations().unwrap();
+    for &crossover in crossovers {
+        for &mutation in mutations {
+            let mut ga = make_ga(crossover, mutation)
+                .expect("accepted")
+                .with_max_generations(10)
+                .with_mutation_probability_max(1.0);
+            let population = ga.run().expect("run");
+            for c in &population.chromosomes {
+                let mut values: Vec<i32> = c.dna().iter().map(|g| g.value).collect();
+                values.sort_unstable();
+                assert_eq!(values, [0, 1, 2, 3, 4], "{crossover:?} {mutation:?}");
+            }
+        }
+    }
 }

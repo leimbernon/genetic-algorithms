@@ -263,57 +263,78 @@
 //! - [docs.rs/genetic_algorithms](https://docs.rs/genetic_algorithms/latest/genetic_algorithms) — Full API reference with module-level documentation
 //! - [crates.io](https://crates.io/crates/genetic_algorithms) — Package registry and version history
 
-// Internal logging macro family — delegates to ::log::* when the `logging` feature is enabled,
-// expands to () when disabled. Avoids 100+ per-call-site #[cfg(feature = "logging")] annotations.
+// Internal logging macro family. With the `logging` feature each macro delegates to `::log::*`.
+// Without it, all four become `log_disabled!`, which type-checks its arguments and counts them
+// as used but never evaluates them: every arm is one `if false` block. This avoids 100+ per-call-site
+// #[cfg(feature = "logging")] annotations and keeps the build without `logging` free of
+// unused-variable warnings. The macros are crate-private and never exported.
 #[cfg(feature = "logging")]
 macro_rules! log_info {
     ($($arg:tt)*) => { ::log::info!($($arg)*) };
-}
-#[cfg(not(feature = "logging"))]
-macro_rules! log_info {
-    ($($arg:tt)*) => {
-        ()
-    };
 }
 
 #[cfg(feature = "logging")]
 macro_rules! log_debug {
     ($($arg:tt)*) => { ::log::debug!($($arg)*) };
 }
-#[cfg(not(feature = "logging"))]
-macro_rules! log_debug {
-    ($($arg:tt)*) => {
-        ()
-    };
-}
 
 #[cfg(feature = "logging")]
 macro_rules! log_trace {
     ($($arg:tt)*) => { ::log::trace!($($arg)*) };
-}
-#[cfg(not(feature = "logging"))]
-macro_rules! log_trace {
-    ($($arg:tt)*) => {
-        ()
-    };
 }
 
 #[cfg(feature = "logging")]
 macro_rules! log_warn {
     ($($arg:tt)*) => { ::log::warn!($($arg)*) };
 }
+
+// Accepts the four call forms of the crate:
+//   log_x!("fmt", args)
+//   log_x!(target: "t", "fmt", args)
+//   log_x!(target = "t", method = "m"; "fmt", args)
+//   log_x!(target: "t", method = "m"; "fmt", args)
+// The first two arms peel off the target and the key-value list by recursion.
 #[cfg(not(feature = "logging"))]
-macro_rules! log_warn {
-    ($($arg:tt)*) => {
-        ()
+macro_rules! log_disabled {
+    (target: $target:expr, $($rest:tt)+) => {
+        if false {
+            let _ = &$target;
+            $crate::log_disabled!($($rest)+);
+        }
+    };
+    ($($key:ident = $value:expr),+ ; $($rest:tt)+) => {
+        if false {
+            $( let _ = &$value; )+
+            $crate::log_disabled!($($rest)+);
+        }
+    };
+    ($($arg:tt)+) => {
+        if false {
+            let _ = ::core::format_args!($($arg)+);
+        }
     };
 }
 
 // Make macros accessible from all submodules via `crate::log_*!`
+#[cfg(feature = "logging")]
 pub(crate) use log_debug;
+#[cfg(feature = "logging")]
 pub(crate) use log_info;
+#[cfg(feature = "logging")]
 pub(crate) use log_trace;
+#[cfg(feature = "logging")]
 pub(crate) use log_warn;
+
+#[cfg(not(feature = "logging"))]
+pub(crate) use log_disabled;
+#[cfg(not(feature = "logging"))]
+pub(crate) use log_disabled as log_debug;
+#[cfg(not(feature = "logging"))]
+pub(crate) use log_disabled as log_info;
+#[cfg(not(feature = "logging"))]
+pub(crate) use log_disabled as log_trace;
+#[cfg(not(feature = "logging"))]
+pub(crate) use log_disabled as log_warn;
 
 extern crate core;
 
@@ -368,6 +389,8 @@ pub mod nsga2;
 pub mod nsga3;
 #[path = "engines/permutate/mod.rs"]
 pub mod permutate;
+#[path = "engines/run_control.rs"]
+pub(crate) mod run_control;
 #[path = "engines/scatter/mod.rs"]
 pub mod scatter;
 
@@ -436,3 +459,117 @@ pub use pso::{PsoConfiguration, PsoEngine, PsoInertia, PsoResult, PsoTopology};
 pub use traits::{
     LinearChromosome, OperatorCompat, RealGene, RealValuedMutation, Strategy, VectorFitness,
 };
+
+/// Compiles and runs the examples of the guides with `cargo test --doc`.
+#[cfg(all(doctest, feature = "logging"))]
+mod guides {
+    #[doc = include_str!("../README.md")]
+    struct Readme;
+    #[doc = include_str!("../docs/TESTING.md")]
+    struct Testing;
+    #[doc = include_str!("../docs/aos.md")]
+    struct Aos;
+    #[doc = include_str!("../docs/api-reference.md")]
+    struct ApiReference;
+    #[cfg(feature = "benchmarks")]
+    #[doc = include_str!("../docs/benchmarks.md")]
+    struct Benchmarks;
+    #[doc = include_str!("../docs/chromosomes.md")]
+    struct Chromosomes;
+    #[doc = include_str!("../docs/cma.md")]
+    struct Cma;
+    #[doc = include_str!("../docs/configuration.md")]
+    struct Configuration;
+    #[doc = include_str!("../docs/constraints.md")]
+    struct Constraints;
+    #[doc = include_str!("../docs/eda.md")]
+    struct Eda;
+    #[doc = include_str!("../docs/engines.md")]
+    struct Engines;
+    #[doc = include_str!("../docs/error.md")]
+    struct Error;
+    #[doc = include_str!("../docs/fitness.md")]
+    struct Fitness;
+    #[doc = include_str!("../docs/genotypes.md")]
+    struct Genotypes;
+    #[doc = include_str!("../docs/getting-started.md")]
+    struct GettingStarted;
+    #[doc = include_str!("../docs/gp.md")]
+    struct Gp;
+    #[doc = include_str!("../docs/hall_of_fame.md")]
+    struct HallOfFame;
+    #[doc = include_str!("../docs/ibea.md")]
+    struct Ibea;
+    #[doc = include_str!("../docs/initializers.md")]
+    struct Initializers;
+    #[doc = include_str!("../docs/memetic.md")]
+    struct Memetic;
+    #[doc = include_str!("../docs/moead.md")]
+    struct Moead;
+    #[doc = include_str!("../docs/multi_objective.md")]
+    struct MultiObjective;
+    #[doc = include_str!("../docs/niching.md")]
+    struct Niching;
+    #[doc = include_str!("../docs/nsga3.md")]
+    struct Nsga3;
+    #[doc = include_str!("../docs/observer.md")]
+    struct Observer;
+    #[doc = include_str!("../docs/operations.md")]
+    struct Operations;
+    #[doc = include_str!("../docs/population.md")]
+    struct Population;
+    #[doc = include_str!("../docs/pso.md")]
+    struct Pso;
+    #[doc = include_str!("../docs/sms_emoa.md")]
+    struct SmsEmoa;
+    #[doc = include_str!("../docs/spea2.md")]
+    struct Spea2;
+    // With `serde`, `Ga` asks for more of the chromosome than the example implements.
+    #[cfg(not(feature = "serde"))]
+    #[doc = include_str!("../docs/traits.md")]
+    struct Traits;
+    #[doc = include_str!("../docs/validators.md")]
+    struct Validators;
+    #[doc = include_str!("../docs/operators/crossover.md")]
+    struct OperatorsCrossover;
+    #[doc = include_str!("../docs/operators/extension.md")]
+    struct OperatorsExtension;
+    #[doc = include_str!("../docs/operators/mutation.md")]
+    struct OperatorsMutation;
+    #[doc = include_str!("../docs/operators/selection.md")]
+    struct OperatorsSelection;
+    #[doc = include_str!("../docs/operators/survivor.md")]
+    struct OperatorsSurvivor;
+}
+
+#[cfg(all(test, not(feature = "logging")))]
+mod disabled_log_macro_tests {
+    use std::cell::Cell;
+
+    /// Without `logging` the macros must accept every call form of the crate and must not
+    /// evaluate any argument, whether it is the target, a method or a format argument.
+    #[test]
+    fn arguments_are_accepted_in_every_form_and_never_evaluated() {
+        let calls = Cell::new(0u32);
+        let arg = || {
+            calls.set(calls.get() + 1);
+            String::from("x")
+        };
+
+        // Message only, with and without format arguments.
+        crate::log_info!("only a message");
+        crate::log_info!("message {}", arg());
+        // `target:` form.
+        crate::log_debug!(target: "t", "no arguments");
+        crate::log_debug!(target: arg(), "message {}", arg());
+        // `target = ..., method = ...;` form.
+        crate::log_trace!(target = arg(), method = arg(); "message {}", arg());
+        // `target:` then `method = ...;` form.
+        crate::log_warn!(target: arg(), method = arg(); "message {}", arg());
+        // Expression position: the whole body of a closure.
+        let in_closure = || crate::log_warn!(target: arg(), "message {}", arg());
+        in_closure();
+
+        assert_eq!(calls.get(), 0, "a disabled log macro evaluated an argument");
+    }
+}

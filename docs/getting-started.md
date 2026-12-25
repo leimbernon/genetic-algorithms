@@ -5,14 +5,14 @@ A step-by-step guide to installing and running your first genetic algorithm with
 
 ## Prerequisites
 
-- **Rust** `>= 1.81.0` — required by the `rust-version` field in `Cargo.toml`.
+- **Rust** `>= 1.95` — required by the `rust-version` field in `Cargo.toml`.
 - **Cargo** — included with the standard Rust toolchain via [rustup](https://rustup.rs/).
 
 Install or update Rust:
 
 ```bash
 rustup update stable
-rustc --version   # should print 1.81.0 or later
+rustc --version   # should print 1.95.0 or later
 ```
 
 No other system dependencies are required. The library is pure Rust with no C FFI; the optional `visualization` feature links against system font libraries via `plotters`, but you do not need it to get started.
@@ -23,7 +23,7 @@ Add the crate to your project's `Cargo.toml`:
 
 ```toml
 [dependencies]
-genetic_algorithms = "3.0.0"
+genetic_algorithms = "3.2.0"
 ```
 
 Then fetch dependencies:
@@ -34,20 +34,20 @@ cargo build
 
 ### Optional feature flags
 
-Enable only what you need — the default build has zero optional dependencies:
+Enable only what you need — the default build includes `logging` (the `log` crate) and `parallel` (`rayon`):
 
 ```toml
 # PNG/SVG fitness and diversity charts
-genetic_algorithms = { version = "3.0.0", features = ["visualization"] }
+genetic_algorithms = { version = "3.2.0", features = ["visualization"] }
 
 # Checkpoint serialization (serde / serde_json)
-genetic_algorithms = { version = "3.0.0", features = ["serde"] }
+genetic_algorithms = { version = "3.2.0", features = ["serde"] }
 
 # Observer integration with the `tracing` crate
-genetic_algorithms = { version = "3.0.0", features = ["observer-tracing"] }
+genetic_algorithms = { version = "3.2.0", features = ["observer-tracing"] }
 
 # Observer integration with the `metrics` crate
-genetic_algorithms = { version = "3.0.0", features = ["observer-metrics"] }
+genetic_algorithms = { version = "3.2.0", features = ["observer-metrics"] }
 ```
 
 ## First Run
@@ -59,19 +59,19 @@ Create a new binary project and add the dependency:
 ```bash
 cargo new my_ga_project
 cd my_ga_project
-# add genetic_algorithms = "3.0.0" to Cargo.toml [dependencies]
+# add genetic_algorithms = "3.2.0" to Cargo.toml [dependencies]
 ```
 
 Replace `src/main.rs` with:
 
 > **Logging:** The library emits `log!()` events but does not install a logger itself. Call
 > `env_logger::init()` (or any other `log` subscriber) as the very first statement of `main()`
-> if you want to see log output. Add `env_logger = "0.11"` to your `[dev-dependencies]`.
+> if you want to see log output. This example uses `env_logger`: run `cargo add env_logger`.
 
 ```rust
 use std::sync::Arc;
 
-use genetic_algorithms::chromosomes::Binary as BinaryChromosome;
+use genetic_algorithms::chromosomes::{Binary as BinaryChromosome, ChromosomeLength};
 use genetic_algorithms::configuration::ProblemSolving;
 use genetic_algorithms::fitness::count_true;
 use genetic_algorithms::ga::Ga;
@@ -79,7 +79,7 @@ use genetic_algorithms::genotypes::Binary;
 use genetic_algorithms::initializers::binary_random_initialization;
 use genetic_algorithms::operations::{Crossover, Mutation, Selection, Survivor};
 use genetic_algorithms::traits::{
-    ChromosomeT, ConfigurationT, CrossoverConfig, MutationConfig, SelectionConfig, StoppingConfig,
+    ConfigurationT, CrossoverConfig, MutationConfig, SelectionConfig, StoppingConfig,
 };
 use genetic_algorithms::LogObserver;
 
@@ -93,8 +93,8 @@ fn main() {
 
     let fitness_fn = |dna: &[Binary]| count_true(dna);
 
-    let mut ga = Ga::new()
-        .with_genes_per_chromosome(N_BITS)
+    let mut ga = Ga::<BinaryChromosome>::new()
+        .with_chromosome_length(ChromosomeLength::Fixed(N_BITS))
         .with_population_size(POP_SIZE)
         .with_initialization_fn(binary_random_initialization)
         .with_fitness_fn(fitness_fn)
@@ -126,7 +126,7 @@ cargo run
 
 Expected output (generation count will vary):
 
-```
+```text
 Best fitness: 100
 ```
 
@@ -153,21 +153,21 @@ WASM builds where every kilobyte counts, or any environment where you control ob
 entirely through a different mechanism — disable it via:
 
 ```toml
-genetic_algorithms = { version = "3.0.0", default-features = false }
+genetic_algorithms = { version = "3.2.0", default-features = false }
 ```
 
-With `logging` off, all internal log emissions expand to `()` at compile time (zero overhead,
-no code generation). `LogObserver` is not exported. You can re-enable it selectively alongside
-other disabled-by-default features:
+With `logging` off, no internal log message is emitted: the arguments of each message are checked
+at compile time but never evaluated, so there is no run-time cost. `LogObserver` is not exported.
+You can re-enable it selectively alongside other disabled-by-default features:
 
 ```toml
-genetic_algorithms = { version = "3.0.0", default-features = false, features = ["serde"] }
+genetic_algorithms = { version = "3.2.0", default-features = false, features = ["serde"] }
 ```
 
 If you want the `serde` feature but also logging, add both explicitly:
 
 ```toml
-genetic_algorithms = { version = "3.0.0", default-features = false, features = ["serde", "logging"] }
+genetic_algorithms = { version = "3.2.0", default-features = false, features = ["serde", "logging"] }
 ```
 
 ## Running the Bundled Examples
@@ -199,7 +199,7 @@ cargo doc --no-deps               # Local API documentation
 ## Common Setup Issues
 
 **Wrong Rust version**
-The minimum supported Rust version (MSRV) is `1.81.0`. If your build fails with syntax errors or missing trait impls, update your toolchain:
+The minimum supported Rust version (MSRV) is `1.95`. If your build fails with syntax errors or missing trait impls, update your toolchain:
 
 ```bash
 rustup update stable
@@ -234,6 +234,6 @@ Rayon parallelism and `Instant`-based timing are automatically disabled on WASM 
 
 - **Configuration reference** — see `docs/configuration.md` for all builder methods, defaults, and stopping criteria.
 - **Architecture overview** — see `docs/ARCHITECTURE.md` for the engine model, operator dispatch, and module map.
-- **All engines** — `docs/engines.md` covers `IslandGa`, `Nsga2`, `De`, `Scatter`, `CellularGa`, and `Alps`.
+- **All engines** — `docs/engines.md` says when to use each one.
 - **Operators** — `docs/operators/` covers selection, crossover, mutation, survivor, and extension operators.
 - **API reference** — `docs/api-reference.md` or [docs.rs/genetic_algorithms](https://docs.rs/genetic_algorithms/latest/genetic_algorithms).

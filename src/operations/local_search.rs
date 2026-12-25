@@ -247,6 +247,11 @@ pub enum LocalSearchApplicationStrategy {
 ///   information acquired during the individual's lifetime is inherited).
 /// - **Baldwinian**: only the fitness is updated; the original genotype is
 ///   retained (acquired improvements affect selection but are not inherited).
+///   With a constraint penalty the stored fitness is the penalised fitness of the
+///   refined genes. The exception is
+///   [`PenaltyStrategy::Adaptive`](crate::constraints::PenaltyStrategy::Adaptive)
+///   without the feasibility rules: there it is the refined raw objective plus
+///   the penalty of the individual's own genes.
 ///
 /// # Examples
 ///

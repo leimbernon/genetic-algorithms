@@ -11,7 +11,7 @@ This guide covers setting up a local development environment, building the proje
    cd rust_genetic_algorithms
    ```
 
-2. Ensure you have Rust >= 1.81.0 installed (check with `rustc --version`). Install via [rustup](https://rustup.rs/) if needed.
+2. Ensure you have Rust >= 1.95 installed (check with `rustc --version`). Install via [rustup](https://rustup.rs/) if needed.
 
 3. Install required Clippy and rustfmt components:
    ```bash
@@ -39,8 +39,9 @@ No additional configuration files or environment variables are required for loca
 | `cargo test --features serde` | Run tests including serde-gated tests |
 | `cargo test --features serde,observer-tracing,observer-metrics` | Run tests with all features |
 | `cargo clippy --all-targets --all-features` | Lint all targets and features |
+| `cargo clippy --all-targets --no-default-features -- -D warnings` | Lint all targets without default features (CI fails on any warning) |
 | `cargo doc --no-deps` | Generate crate documentation (zero rustdoc warnings required) |
-| `cargo bench` | Run all criterion benchmarks |
+| `cargo bench` | Run all benchmarks |
 | `cargo check --target wasm32-unknown-unknown` | Verify WASM compatibility (no extra flags needed — `.cargo/config.toml` handles `getrandom` backend) |
 | `cargo check --target wasm32-unknown-unknown --features serde` | Verify WASM + serde |
 
@@ -53,14 +54,17 @@ No additional configuration files or environment variables are required for loca
 | `observer-tracing` | `tracing` | Emit GA events via the `tracing` crate |
 | `observer-metrics` | `metrics` | Emit GA metrics via the `metrics` crate |
 
-The default feature set is empty — all features are opt-in.
+`logging` (the `log` crate) and `parallel` (`rayon`) are on by default. The features in the table are opt-in.
 
 ## Code Style
 
 **Clippy** enforces linting across all targets and features. Run it with:
 ```bash
 cargo clippy --all-targets --all-features
+cargo clippy --all-targets --no-default-features -- -D warnings
 ```
+
+The second command builds without `logging` and `parallel`, where some code is compiled out and can warn. Both must give zero warnings.
 
 **rustfmt** is available for formatting:
 ```bash
@@ -98,7 +102,7 @@ Follow this pattern for any new genetic operator (crossover, mutation, selection
 
 Branches follow a milestone-scoped hierarchy:
 
-```
+```text
 main
  └── milestone/<milestone-name>     ← created from main
       ├── feat/<issue-number>-<description>
@@ -139,7 +143,7 @@ main
 | Workflow | Trigger | What it runs |
 |----------|---------|--------------|
 | `rust-unit-tests.yml` | PR targeting `main` | `cargo build --verbose`, `cargo test --verbose` |
-| `rust-clippy.yml` | All PRs | `cargo clippy --all-targets --all-features` (SARIF output) |
+| `rust-clippy.yml` | All PRs | `cargo clippy --all-targets --all-features` (SARIF output) and, in its own job, `cargo clippy --all-targets --no-default-features -- -D warnings` |
 | `rust-publish.yml` | GitHub Release published | `cargo publish` to crates.io |
 
 ## Further Reading
@@ -279,7 +283,7 @@ Affected workflows (Phase 67 / Plan 67-04):
 - `rust-clippy.yml`
 - `examples-smoke.yml`
 
-`build-perf-gate.yml` intentionally does **not** use sccache. That workflow measures cold-build wall-clock time to enforce a build-performance regression gate; enabling caching would invalidate the timing baseline (Pitfall 4 in `.planning/phases/67-build-perf-m1-config-only-quick-wins/67-RESEARCH.md`).
+`build-perf-gate.yml` intentionally does **not** use sccache. That workflow measures cold-build wall-clock time to enforce a build-performance regression gate; enabling caching would invalidate the timing baseline (Pitfall 4 in `.planning/phases/67-build-perf-m1-config-only-quick-wins/67-RESEARCH.md`). The test suite time (`test_suite_s`) is report-only in that gate: it prints the baseline, the current value and the difference, and never fails the job because of it, since the time grows with every added test. The other metrics still fail the gate.
 
 **Contributors do not need to install or configure anything locally.** sccache is CI-only — it is activated via the GitHub Actions action and is not required for local development.
 

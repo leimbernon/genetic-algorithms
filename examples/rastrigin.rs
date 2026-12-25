@@ -29,37 +29,22 @@ use genetic_algorithms::ga::TerminationCause;
 use genetic_algorithms::operations::GaussianParams;
 use genetic_algorithms::population::Population;
 use genetic_algorithms::stats::GenerationStats;
+use genetic_algorithms::CompositeObserver;
 #[cfg(feature = "observer-metrics")]
 use genetic_algorithms::MetricsObserver;
-use genetic_algorithms::{rng, CompositeObserver};
 use std::sync::Arc;
 
 fn main() {
     let _ = env_logger::try_init();
     // Parse optional --seed <N> argument for reproducible runs (used by build_perf.sh golden capture).
-    // When --seed is provided, rayon is fixed to 1 thread so the counter-based RNG in
-    // rng::make_rng() is called in a deterministic order. The seed is also passed via
-    // with_rng_seed() so the GA engine re-applies it at run() time (the engine resets the seed
-    // internally, overriding any set_seed() call made before build()).
+    // The seed is passed to the engine with with_rng_seed(); a seeded run gives the same result
+    // at any rayon thread count, so the example runs on the default pool.
     let args: Vec<String> = std::env::args().collect();
     let seed_opt: Option<u64> = args
         .iter()
         .position(|a| a == "--seed")
         .and_then(|pos| args.get(pos + 1))
         .and_then(|v| v.parse::<u64>().ok());
-
-    if let Some(s) = seed_opt {
-        #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
-        {
-            // Fix rayon to single thread for reproducible RNG counter ordering.
-            rayon::ThreadPoolBuilder::new()
-                .num_threads(1)
-                .build_global()
-                .ok(); // ignore error if pool already initialized
-        }
-        // Pre-set seed for initialization function (runs before ga.run()).
-        rng::set_seed(Some(s));
-    }
 
     // --- Problem parameters ---
     const DIMENSIONS: usize = 5;
@@ -101,8 +86,9 @@ fn main() {
         .with_selection_method(Selection::Tournament)
         // Crossover: Uniform blend
         .with_crossover_method(Crossover::Uniform)
-        // Mutation: Gaussian perturbation (appropriate for continuous optimization)
-        .with_mutation_method(Mutation::Gaussian(GaussianParams { sigma: None }))
+        // Mutation: Gaussian perturbation. The local optima are about 1.0 apart, so the steps
+        // have to be larger than the default sigma of 0.1 to leave one.
+        .with_mutation_method(Mutation::Gaussian(GaussianParams { sigma: Some(0.5) }))
         // Survivor selection: Fitness-based
         .with_survivor_method(Survivor::Fitness)
         // Problem: minimize fitness toward 0.0

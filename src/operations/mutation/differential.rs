@@ -6,22 +6,21 @@
 //! distinct from the target individual). The result is clamped to each gene's
 //! declared range.
 //!
-//! This operator is exposed as a free function so that engine integrations
-//! (e.g., the standard `Ga<U>` engine in Plan 03) can call it directly with
-//! full population context. Calling it via `MutationOperator::mutate` or
-//! `factory` returns `GaError::MutationError` as a safety net for differential mutation.
+//! The engines apply it with their own population. Calling it via
+//! `MutationOperator::mutate` or `factory`, which do not have one, returns
+//! `GaError::MutationError`; call the free function instead.
 
-use crate::chromosomes::Range as RangeChromosome;
 use crate::error::GaError;
+use crate::genotypes::Range as RangeGene;
 use crate::operations::mutation::gaussian::GaussianConvertible;
 use crate::operations::narrowing::narrow_keep_finite;
 use crate::traits::LinearChromosome;
 use rand::Rng;
-use std::any::Any;
+use std::any::{Any, TypeId};
 use std::borrow::Cow;
 
 /// DE-style differential mutation: `mutant[i] = x_r1[i] + F * (x_r2[i] - x_r3[i])`,
-/// clamped to each gene's range. Requires `Range<T>` chromosome and a population
+/// clamped to each gene's range. Requires `Range<T>` genes and a population
 /// of at least 4 individuals (target + 3 distinct donors).
 ///
 /// # Arguments
@@ -46,7 +45,7 @@ use std::borrow::Cow;
 /// # Errors
 ///
 /// - `GaError::MutationError` if `chromosomes.len() < 4` (D-03)
-/// - `GaError::MutationError` if `individual` is not a `Range<T>` chromosome (D-02)
+/// - `GaError::MutationError` if the genes of `individual` are not `Range<T>` (D-02)
 pub fn differential_mutation<U>(
     individual: &mut U,
     chromosomes: &[U],
@@ -56,7 +55,28 @@ pub fn differential_mutation<U>(
 where
     U: LinearChromosome + 'static,
 {
-    if chromosomes.len() < 4 {
+    differential_from(
+        individual,
+        chromosomes.len(),
+        &|i| &chromosomes[i],
+        target_idx,
+        f,
+    )
+}
+
+/// [`differential_mutation`] over a population reached through `individual_at`, for engines
+/// that do not hold their chromosomes in one slice.
+pub(crate) fn differential_from<'a, U>(
+    individual: &mut U,
+    pop_len: usize,
+    individual_at: &dyn Fn(usize) -> &'a U,
+    target_idx: usize,
+    f: f64,
+) -> Result<(), GaError>
+where
+    U: LinearChromosome + 'static,
+{
+    if pop_len < 4 {
         return Err(GaError::MutationError(
             "Differential mutation requires at least 4 chromosomes in the population \
              (target + 3 distinct donors)"
@@ -64,11 +84,10 @@ where
         ));
     }
 
-    if target_idx >= chromosomes.len() {
+    if target_idx >= pop_len {
         return Err(GaError::MutationError(format!(
             "Differential mutation: target_idx {} is out of bounds (population size {})",
-            target_idx,
-            chromosomes.len()
+            target_idx, pop_len
         )));
     }
 
@@ -76,8 +95,7 @@ where
 
     macro_rules! try_type {
         ($t:ty) => {
-            if (individual as &dyn Any).is::<RangeChromosome<$t>>() {
-                let pop_len = chromosomes.len();
+            if TypeId::of::<U::Gene>() == TypeId::of::<RangeGene<$t>>() {
                 let mut rng = crate::rng::make_rng();
                 let mut r1 = rng.random_range(0..pop_len);
                 while r1 == target_idx {
@@ -92,50 +110,42 @@ where
                     r3 = rng.random_range(0..pop_len);
                 }
 
-                // Downcast donors to concrete Range<$t>
-                let x1 = (&chromosomes[r1] as &dyn Any)
-                    .downcast_ref::<RangeChromosome<$t>>()
-                    .ok_or_else(|| {
-                        GaError::MutationError(
-                            "Differential donor mismatched type".to_string(),
-                        )
-                    })?;
-                let x2 = (&chromosomes[r2] as &dyn Any)
-                    .downcast_ref::<RangeChromosome<$t>>()
-                    .ok_or_else(|| {
-                        GaError::MutationError(
-                            "Differential donor mismatched type".to_string(),
-                        )
-                    })?;
-                let x3 = (&chromosomes[r3] as &dyn Any)
-                    .downcast_ref::<RangeChromosome<$t>>()
-                    .ok_or_else(|| {
-                        GaError::MutationError(
-                            "Differential donor mismatched type".to_string(),
-                        )
-                    })?;
-                let target = (individual as &mut dyn Any)
-                    .downcast_mut::<RangeChromosome<$t>>()
-                    .unwrap();
-
-                let n = target.dna().len();
-                let mut new_dna = target.dna().to_vec();
-                for i in 0..n {
-                    if new_dna[i].ranges.is_empty() {
+                let value = |gene: &U::Gene| {
+                    (gene as &dyn Any)
+                        .downcast_ref::<RangeGene<$t>>()
+                        .map(|gene| <$t as GaussianConvertible>::to_f64(gene.value))
+                };
+                let mut new_dna = individual.dna().to_vec();
+                // `zip` stops at the shortest DNA: with a variable length, the genes past the
+                // end of a donor stay as they are.
+                let donors = individual_at(r1)
+                    .dna()
+                    .iter()
+                    .zip(individual_at(r2).dna())
+                    .zip(individual_at(r3).dna());
+                for (gene, ((x1, x2), x3)) in new_dna.iter_mut().zip(donors) {
+                    let (Some(gene), Some(a), Some(b), Some(c)) = (
+                        (gene as &mut dyn Any).downcast_mut::<RangeGene<$t>>(),
+                        value(x1),
+                        value(x2),
+                        value(x3),
+                    ) else {
                         continue;
-                    }
-                    let a = <$t as GaussianConvertible>::to_f64(x1.dna()[i].value);
-                    let b = <$t as GaussianConvertible>::to_f64(x2.dna()[i].value);
-                    let c = <$t as GaussianConvertible>::to_f64(x3.dna()[i].value);
-                    let mutant_f = a + f * (b - c);
+                    };
                     // Clamp to gene's first declared range
-                    let (lo, hi) = new_dna[i].ranges[0];
+                    let Some(&(lo, hi)) = gene.ranges.first() else {
+                        continue;
+                    };
                     let lo_f = <$t as GaussianConvertible>::to_f64(lo);
                     let hi_f = <$t as GaussianConvertible>::to_f64(hi);
-                    let clamped = mutant_f.clamp(lo_f, hi_f);
-                    new_dna[i].value = narrow_keep_finite(clamped, new_dna[i].value, <$t as GaussianConvertible>::from_f64);
+                    let clamped = (a + f * (b - c)).clamp(lo_f, hi_f);
+                    gene.value = narrow_keep_finite(
+                        clamped,
+                        gene.value,
+                        <$t as GaussianConvertible>::from_f64,
+                    );
                 }
-                target.set_dna(Cow::Owned(new_dna));
+                individual.set_dna(Cow::Owned(new_dna));
                 crate::log_debug!(target: "mutation_events", "Finished differential mutation");
                 return Ok(());
             }
@@ -148,7 +158,7 @@ where
     try_type!(i64);
 
     Err(GaError::MutationError(
-        "Differential mutation requires a Range<T> chromosome \
+        "Differential mutation requires Range<T> genes, as in a Range<T> chromosome \
          (T = f64, f32, i32, or i64)"
             .to_string(),
     ))

@@ -63,6 +63,7 @@
 //! | `niching` | `Option<NichingConfiguration>` | No | `None` | Fitness sharing / diversity preservation |
 //! | `extension` | `Option<ExtensionConfiguration>` | No | `None` | Diversity re-introduction strategy |
 //! | `rng_seed` | `Option<u64>` | No | `None` | Reproducible RNG seed |
+//! | `chromosome_template` | `Option<U>` | No | `None` | Chromosome that new individuals are cloned from; needed by `MultiUniqueChromosome` |
 //!
 //! ## Complete Example
 //!
@@ -136,6 +137,7 @@ pub(crate) mod adaptive;
 pub(crate) mod aos;
 pub(crate) mod batch;
 pub(crate) mod cache;
+pub(crate) mod constraint_handling;
 pub(crate) mod extension;
 pub(crate) mod generation;
 pub(crate) mod lifecycle;
@@ -145,13 +147,14 @@ pub(crate) mod stats;
 pub(crate) mod stopping;
 
 use crate::aos::AosState;
-use crate::configuration::GaConfiguration;
+use crate::configuration::{GaConfiguration, Goal};
 use crate::constraints::{ConstraintHandling, PenaltyStrategy};
 use crate::error::GaError;
 use crate::hall_of_fame::{HallOfFame, HallOfFameConfig};
 use crate::observer::{ExtensionEvent, GaObserver};
+use crate::rng::{EngineTag, RunStreams, Stage};
 use crate::stats::GenerationStats;
-use crate::traits::{FitnessFn, InitializationFn, MutationOperator};
+use crate::traits::{FitnessFn, InitializationFn};
 use crate::validators::validator_factory as ValidatorFactory;
 use crate::{
     configuration::{LimitConfiguration, LocalSearchConfiguration, ProblemSolving},
@@ -183,9 +186,6 @@ type ConstraintFn<G> = Arc<dyn Fn(&[G]) -> f64 + Send + Sync>;
 
 /// Repair function: applies an in-place repair to a chromosome after mutation.
 type RepairFn<U> = Arc<dyn Fn(&mut U) -> Result<(), GaError> + Send + Sync>;
-
-/// AOS reward accumulator shared across rayon threads (Phase 43).
-type RewardAccumulator = Option<Arc<Mutex<Vec<(usize, f64)>>>>;
 
 /// Marker trait that resolves to `serde::Serialize` when the `serde` feature is
 /// enabled, or to an auto-implemented blanket trait otherwise.
@@ -383,13 +383,19 @@ where
     /// Optional repair operator. Applied after mutation, before fitness evaluation.
     repair_operator: Option<RepairFn<U>>,
 
-    /// Current penalty coefficient (used by adaptive penalty).
+    /// Current penalty coefficient of the Adaptive strategy. `0.0` means "not
+    /// yet initialised" or an initial coefficient of `0.0`; both price at the
+    /// strategy's initial coefficient.
     penalty_coefficient: f64,
 
-    /// Generation counter for adaptive penalty tracking.
-    /// Tracks how many generations the best individual has been feasible (positive)
-    /// or infeasible (negative) within the current window.
+    /// Adaptive penalty window: generations with a feasible best minus
+    /// generations with an infeasible best since the last window boundary.
+    /// Reset to 0 at every boundary and at the start of every run.
     adaptive_penalty_counter: isize,
+
+    /// Re-pricings by the Adaptive penalty in this run: how many there were, and
+    /// the sum of the old and new coefficients. They bound the rounding error.
+    repricings: (f64, f64),
 
     /// Optional Hall of Fame / solution archive. When `None` (default), no
     /// archive is maintained and there is zero overhead.
@@ -401,6 +407,11 @@ where
     /// (fitness is trusted per D-07). When `None` (default), standard random
     /// initialization is used. Zero overhead when None.
     seeds: Option<Vec<U>>,
+
+    /// Optional template that new individuals are cloned from (see
+    /// [`Ga::with_chromosome_template`]). When `None` (default), every new
+    /// individual comes from `U::new()`, as before.
+    chromosome_template: Option<U>,
 
     /// Optional checkpoint file path for resuming a previous GA run.
     /// When `Some(path)`, the checkpoint is loaded at build-time and restores
@@ -434,6 +445,14 @@ where
     pub fn configuration(&self) -> &GaConfiguration {
         &self.configuration
     }
+
+    /// The per-run stream root of this engine, from the configured seed (Phase 93).
+    ///
+    /// Stateless: the streams of every stage are pure functions of the seed, the
+    /// generation and the stage, so a stage can be entered from any method.
+    fn rng_streams(&self) -> RunStreams {
+        RunStreams::new(self.configuration.rng_seed, EngineTag::Ga)
+    }
 }
 
 impl<U> Default for Ga<U>
@@ -464,8 +483,10 @@ where
             repair_operator: None,
             penalty_coefficient: 0.0,
             adaptive_penalty_counter: 0,
+            repricings: (0.0, 0.0),
             hall_of_fame: None,
             seeds: None,
+            chromosome_template: None,
             checkpoint_path: None,
             aos_crossover: None,
             aos_mutation: None,
@@ -1110,6 +1131,9 @@ where
     /// Combined with `with_penalty_strategy()` to define how violations
     /// affect fitness, or with `with_constraint_handling()` for Deb's
     /// feasibility rules.
+    ///
+    /// The functions are called several times per individual in every
+    /// generation, so they should be cheap and deterministic.
     pub fn with_constraint_fns<F>(mut self, fns: Vec<F>) -> Self
     where
         F: Fn(&[U::Gene]) -> f64 + Send + Sync + 'static,
@@ -1137,6 +1161,16 @@ where
     /// Use with `with_constraint_fns()`. When set, the comparison behavior
     /// in selection, survivor, and elite operations is modified according
     /// to the chosen method (e.g., Deb's feasibility rules).
+    ///
+    /// With `ConstraintHandling::FeasibilityRules` the rules are applied to the
+    /// whole population (parents and offspring) in every generation, before
+    /// elitism and survivor selection. Feasible individuals keep their fitness.
+    /// An infeasible individual gets a fitness computed from the worst feasible
+    /// one and its own violation, so the fitness reported for an infeasible
+    /// individual is not its objective value. A feasible individual always
+    /// replaces an infeasible best, and with the rules on only a feasible
+    /// individual can reach the fitness target. When a penalty strategy is also
+    /// set, the rules take precedence.
     ///
     /// Feasibility rules do not influence local search: the fitness function an
     /// operator receives is penalised only by the penalty strategy.
@@ -1191,7 +1225,7 @@ where
     /// The provided chromosomes are placed at the front of the population
     /// (in order), and the remaining slots are filled via the configured
     /// `initialization_fn`. Random fill deduplicates against seed DNA
-    /// (genotypic uniqueness check via gene.id() comparison).
+    /// (it compares the genes with their values).
     ///
     /// Seed fitness is trusted (per D-07) — seeds skip re-evaluation.
     /// Seeds are also eligible for Hall of Fame admission during initialization.
@@ -1203,6 +1237,39 @@ where
     ///   returns `GaError::ConfigurationError` (mutual exclusivity per discretion).
     pub fn with_seeds(mut self, seeds: Vec<U>) -> Self {
         self.seeds = Some(seeds);
+        self
+    }
+
+    /// Gives the engine a chromosome to clone wherever it creates an individual.
+    ///
+    /// Without a template the engine builds each new individual with `U::new()`.
+    /// That is enough for most types, but a type such as
+    /// [`MultiUniqueChromosome`](crate::chromosomes::MultiUniqueChromosome) keeps
+    /// its groups in the chromosome itself, and its constructor knows none. With a
+    /// template, the engine clones it for every new individual: the random start,
+    /// the places that [`with_seeds`](Ga::with_seeds) leaves free, and the refills
+    /// of an extension strategy. The clone never keeps the fitness, age or DNA of
+    /// the template; it keeps only what the type stores beside them, such as the
+    /// groups.
+    ///
+    /// The initialization function must return the whole DNA of one individual.
+    /// For `MultiUniqueChromosome` that is one permutation per group, concatenated
+    /// in the order of the groups.
+    ///
+    /// ```rust,no_run
+    /// use genetic_algorithms::chromosomes::MultiUniqueChromosome;
+    /// use genetic_algorithms::ga::Ga;
+    /// use genetic_algorithms::traits::ConfigurationT;
+    ///
+    /// // Two groups: the values 0..5 and the values 10..14.
+    /// let template = MultiUniqueChromosome::<i32>::new(vec![(0..5).collect(), (10..14).collect()]);
+    /// let _ga = Ga::<MultiUniqueChromosome<i32>>::new().with_chromosome_template(template);
+    /// ```
+    ///
+    /// Without a template nothing changes, including seeded results. Only `Ga`
+    /// takes a template; the other engines do not support chromosomes with groups.
+    pub fn with_chromosome_template(mut self, template: U) -> Self {
+        self.chromosome_template = Some(template);
         self
     }
 
@@ -1221,6 +1288,13 @@ where
     ///
     /// The user must still provide `fitness_fn` and `initialization_fn`
     /// in the builder chain (these are not serializable).
+    ///
+    /// With constraint functions set (`with_constraint_fns`), the loaded
+    /// individuals and the best so far are evaluated once and scored once by the
+    /// constraint settings of this run, because the file does not say how their
+    /// fitness was priced. That costs one fitness evaluation per individual plus
+    /// one for the stored best. Without constraint functions the loaded fitness
+    /// is used as it is.
     ///
     /// # Generation counting (D-05)
     /// Uses absolute mode: the generation loop starts from
@@ -1289,9 +1363,9 @@ where
     ///
     /// Each call receives its own RNG stream, keyed by `rng_seed`, the absolute
     /// generation and the offspring index, so the local search step gives the
-    /// same result for any thread count. A whole run is reproducible only on one
-    /// thread: crossover and mutation draw from an RNG whose order depends on
-    /// thread scheduling.
+    /// same result for any thread count. A seeded `Ga` run as a whole is also
+    /// thread-count independent. Draws made from rayon work that the operator
+    /// starts itself are not covered; use `ctx.rng`.
     ///
     /// A missing fitness function makes the run fail with
     /// [`GaError::ConfigurationError`]. An error returned by the operator stops
@@ -1339,6 +1413,9 @@ where
         U: LinearChromosome + Send + Sync + 'static + Clone + MaybeDeserialize,
         F: Fn(&usize, &Population<U>, &GenerationStats, &TerminationCause) -> ControlFlow<()>,
     {
+        // A second run must not report the cause of the previous one.
+        self.termination_cause = TerminationCause::NotTerminated;
+
         //Before starting the run, we will check the conditions
         ValidatorFactory::validate::<U>(Some(&self.configuration), None, Some(&self.alleles))?;
 
@@ -1358,6 +1435,9 @@ where
 
         // Apply RNG seed if configured (must be done before any random operations)
         crate::rng::set_seed(self.configuration.rng_seed);
+        // Run barrier: start on the legacy path whatever context the caller was in, and
+        // return to it when the run ends. Between stages the thread stays on the legacy path.
+        let _run = crate::rng::suspend();
 
         // Checkpoint resumption: load checkpoint if configured
         // `checkpoint_generation` is only mutated inside the `#[cfg(feature = "serde")]` block.
@@ -1426,6 +1506,7 @@ where
             // D-02 / Pitfall 4: batch-evaluate initial population when batch mode is active
             if let Some(eval) = self.batch_evaluator.as_ref().map(Arc::clone) {
                 let cache = self.fitness_cache.as_ref().map(Arc::clone);
+                let _g = self.rng_streams().stage(0, Stage::InitBatch);
                 batch::batch_evaluate(eval, cache, &mut self.population.chromosomes)?;
             }
         } else if self.population.size() == 0 && self.initialization_fn.is_none() {
@@ -1469,15 +1550,10 @@ where
         let initial_population_size = self.population.size();
         let mut age = 0usize;
 
-        //Calculation of the fitness and the best chromosome
-        self.population.fitness_calculation(
-            self.configuration.number_of_threads,
-            self.configuration.limit_configuration.problem_solving,
-        );
-
-        // Apply constraint processing to initial population if configured
-        if self.constraint_fns.is_some() {
-            self.process_constraints_population(0)?;
+        //Calculation of the fitness and the best chromosome, and constraint scoring
+        {
+            let _g = self.rng_streams().stage(0, Stage::InitScore);
+            self.score_initial_population(checkpoint_generation.is_some())?;
         }
 
         // Starting counting the generations for the callback
@@ -1488,11 +1564,7 @@ where
             self.stats.clear();
         }
 
-        // Determine if this is a maximization problem
-        let is_maximization = matches!(
-            self.configuration.limit_configuration.problem_solving,
-            ProblemSolving::Maximization
-        );
+        let goal = self.configuration.limit_configuration.goal();
 
         // Compound stopping criteria tracking
         #[cfg(not(target_arch = "wasm32"))]
@@ -1529,9 +1601,16 @@ where
         // when every parent pair passes the crossover probability roll.
         let mut offspring_buf: Vec<U> =
             Vec::with_capacity(self.configuration.limit_configuration.population_size * 2);
+        // Fitness before niching shares it, kept aside in constrained runs so that the
+        // shared values never enter the penalty arithmetic or the best-so-far update.
+        let mut unshared: Vec<f64> = Vec::new();
 
         for i in start_gen..total_gens {
             age += 1;
+            // The offspring are born at age 0, so everyone here has to be older than that.
+            for c in self.population.chromosomes.iter_mut() {
+                c.set_age(c.age() + 1);
+            }
             // D-07: snapshot cache counters before this generation so we can compute deltas.
             let (prev_cache_hits, prev_cache_misses) = cache::cache_snapshot(&self.fitness_cache)?;
 
@@ -1558,12 +1637,16 @@ where
                 | crate::operations::Crossover::Pcx { num_parents } => num_parents,
                 _ => 2,
             };
-            let parents = selection::factory(
-                &self.population.chromosomes,
-                self.configuration.selection_configuration,
-                self.configuration.number_of_threads,
-                num_parents,
-            )?;
+            let parents = {
+                let _g = self.rng_streams().stage(i, Stage::Selection);
+                selection::factory_for(
+                    &self.population.chromosomes,
+                    self.configuration.selection_configuration,
+                    self.configuration.number_of_threads,
+                    num_parents,
+                    goal,
+                )?
+            };
             if let Some(t) = t_sel {
                 self.notify(|obs| obs.on_selection_complete(i, t.elapsed(), parents.len()));
             }
@@ -1593,64 +1676,67 @@ where
             } else {
                 self.fitness_fn.clone()
             };
-            generation::parent_crossover(
-                &parents,
-                &self.population.chromosomes,
-                &self.configuration,
-                generation::ParentCrossoverParams {
-                    age,
-                    f_max: self.population.f_max,
-                    f_avg: self.population.f_avg,
-                    dynamic_mutation_prob: dynamic_prob,
-                    generation: i,
-                    best_fitness: best_fitness_so_far,
-                    is_maximization,
-                    fitness_fn: crossover_fitness_fn,
-                    crossover_portfolio: self.configuration.crossover_portfolio.as_ref(),
-                    mutation_portfolio: self.configuration.mutation_portfolio.as_ref(),
-                    aos_crossover_state: self.aos_crossover.as_ref(),
-                    aos_mutation_state: self.aos_mutation.as_ref(),
-                },
-                &mut offspring_buf,
-            )?;
+            {
+                let _g = self.rng_streams().stage(i, Stage::Offspring);
+                generation::parent_crossover(
+                    &parents,
+                    &self.population.chromosomes,
+                    &self.configuration,
+                    generation::ParentCrossoverParams {
+                        dynamic_mutation_prob: dynamic_prob,
+                        generation: i,
+                        best_fitness: best_fitness_so_far,
+                        goal,
+                        fitness_fn: crossover_fitness_fn,
+                        crossover_portfolio: self.configuration.crossover_portfolio.as_ref(),
+                        mutation_portfolio: self.configuration.mutation_portfolio.as_ref(),
+                        aos_crossover_state: self.aos_crossover.as_ref(),
+                        aos_mutation_state: self.aos_mutation.as_ref(),
+                    },
+                    &mut offspring_buf,
+                )?;
+            }
             // D-08: surrogate prescreening — runs BEFORE cache/batch/repair/constraints (Pitfall 1).
             // Retains only the top max(1, floor(n * fraction)) offspring by predicted score.
             // Rejected offspring are dropped permanently (D-04) and never evaluated further.
             // Sequential sort only — unconditionally WASM-safe (no parallelism, no cfg gate).
-            let true_fitness_calls: Option<u64> = if let Some((ref surrogate, fraction)) =
-                self.surrogate
-            {
-                if offspring_buf.is_empty() {
-                    Some(0)
+            let true_fitness_calls: Option<u64> = {
+                let _g = self.rng_streams().stage(i, Stage::Surrogate);
+                if let Some((ref surrogate, fraction)) = self.surrogate {
+                    if offspring_buf.is_empty() {
+                        Some(0)
+                    } else {
+                        let mut scores: Vec<(usize, f64)> = offspring_buf
+                            .iter()
+                            .enumerate()
+                            .map(|(idx, c)| {
+                                let raw = surrogate.predict(c);
+                                let score = if raw.is_nan() { f64::NEG_INFINITY } else { raw };
+                                (idx, score)
+                            })
+                            .collect();
+                        // Sort descending: best-predicted offspring first.
+                        scores.sort_unstable_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+                        // Retain at least 1; floor formula from D-03/SC-1d.
+                        let keep =
+                            ((offspring_buf.len() as f64 * fraction).floor() as usize).max(1);
+                        scores.truncate(keep);
+                        // Restore original index order so downstream code sees a stable slice.
+                        scores.sort_unstable_by_key(|&(idx, _)| idx);
+                        offspring_buf = scores
+                            .into_iter()
+                            .map(|(idx, _)| offspring_buf[idx].clone())
+                            .collect();
+                        Some(offspring_buf.len() as u64)
+                    }
                 } else {
-                    let mut scores: Vec<(usize, f64)> = offspring_buf
-                        .iter()
-                        .enumerate()
-                        .map(|(idx, c)| {
-                            let raw = surrogate.predict(c);
-                            let score = if raw.is_nan() { f64::NEG_INFINITY } else { raw };
-                            (idx, score)
-                        })
-                        .collect();
-                    // Sort descending: best-predicted offspring first.
-                    scores.sort_unstable_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
-                    // Retain at least 1; floor formula from D-03/SC-1d.
-                    let keep = ((offspring_buf.len() as f64 * fraction).floor() as usize).max(1);
-                    scores.truncate(keep);
-                    // Restore original index order so downstream code sees a stable slice.
-                    scores.sort_unstable_by_key(|&(idx, _)| idx);
-                    offspring_buf = scores
-                        .into_iter()
-                        .map(|(idx, _)| offspring_buf[idx].clone())
-                        .collect();
-                    Some(offspring_buf.len() as u64)
+                    None
                 }
-            } else {
-                None
             };
             // D-02: batch-evaluate offspring before merge (replaces calculate_fitness per child)
             if let Some(eval) = self.batch_evaluator.as_ref().map(Arc::clone) {
                 let cache = self.fitness_cache.as_ref().map(Arc::clone);
+                let _g = self.rng_streams().stage(i, Stage::Batch);
                 batch::batch_evaluate(eval, cache, &mut offspring_buf)?;
             }
             if let Some(t) = t_cx {
@@ -1666,6 +1752,7 @@ where
 
             // Apply repair operator to offspring if configured
             if let Some(ref repair_op) = self.repair_operator {
+                let _g = self.rng_streams().stage(i, Stage::Repair);
                 for c in offspring_buf.iter_mut() {
                     repair_op(c)?;
                     c.calculate_fitness();
@@ -1673,21 +1760,7 @@ where
             }
 
             // Apply constraint penalty to offspring if configured
-            if let Some(ref constraint_fns) = self.constraint_fns {
-                for c in offspring_buf.iter_mut() {
-                    let dna = c.dna();
-                    let total_viol: f64 = constraint_fns.iter().map(|f| f(dna)).sum();
-                    let penalized = crate::constraints::penalize(
-                        c.fitness(),
-                        total_viol,
-                        &self.penalty_strategy,
-                        age,
-                        self.penalty_coefficient,
-                        self.configuration.limit_configuration.problem_solving,
-                    );
-                    c.set_fitness(penalized);
-                }
-            }
+            self.penalise(&mut offspring_buf, age);
 
             //3a- Apply local search refinement to selected offspring before merge (Phase 45)
             // Only call local_search_step when LS is configured; otherwise skip entirely
@@ -1699,10 +1772,13 @@ where
             };
 
             //3- Insert the children in the population
-            self.population.add_chromosomes(&mut offspring_buf);
+            // Selection has used the shared values by now; the rules need the real ones.
+            constraint_handling::restore_unshared(&mut self.population.chromosomes, &mut unshared);
+            self.merge_offspring(&mut offspring_buf);
 
             //3b- Hall of Fame update: evaluate all population chromosomes for archive entry
             if let Some(ref mut hof) = self.hall_of_fame {
+                hof.goal = goal;
                 for c in self.population.chromosomes.iter() {
                     hof.try_insert(c, i as u64);
                 }
@@ -1716,7 +1792,7 @@ where
                 let idx = generation::extract_elite(
                     &self.population.chromosomes,
                     self.configuration.elitism_count,
-                    self.configuration.limit_configuration.problem_solving,
+                    goal,
                 );
                 idx.iter()
                     .map(|&i| self.population.chromosomes[i].clone())
@@ -1761,12 +1837,9 @@ where
 
             // Reinsert elite individuals, replacing the worst survivors if needed
             if !elite.is_empty() {
-                generation::reinsert_elite(
-                    &mut self.population.chromosomes,
-                    elite,
-                    self.configuration.limit_configuration.problem_solving,
-                );
+                generation::reinsert_elite(&mut self.population.chromosomes, elite, goal);
             }
+            self.adapt_penalty(age);
             if self.configuration.adaptive_ga {
                 self.population.recalculate_aga();
             }
@@ -1782,6 +1855,9 @@ where
             // Apply niching / fitness sharing if configured
             if let Some(ref niching_config) = self.configuration.niching_configuration {
                 if niching_config.enabled {
+                    if self.constraint_fns.is_some() {
+                        unshared.clone_from(&fitness_values);
+                    }
                     // Extract DNA slices for distance computation
                     let dna_slices: Vec<&[U::Gene]> = self
                         .population
@@ -1791,26 +1867,13 @@ where
                         .collect();
 
                     // Compute fitness sharing on-the-fly (no O(n^2) matrix allocation)
-                    crate::niching::sharing::apply_fitness_sharing_with_dna(
+                    crate::niching::sharing::share_with_dna(
                         &mut fitness_values,
                         &dna_slices,
-                        |dna_a: &[U::Gene], dna_b: &[U::Gene]| {
-                            let max_len = dna_a.len().max(dna_b.len());
-                            if max_len == 0 {
-                                return 0.0;
-                            }
-                            let mut diff = 0usize;
-                            for idx in 0..max_len {
-                                let id_a = dna_a.get(idx).map(|g| g.id()).unwrap_or(-1);
-                                let id_b = dna_b.get(idx).map(|g| g.id()).unwrap_or(-1);
-                                if id_a != id_b {
-                                    diff += 1;
-                                }
-                            }
-                            diff as f64
-                        },
+                        crate::niching::genotype::dna_distance,
                         niching_config.sigma_share,
                         niching_config.alpha,
+                        |fitness, niche_count| goal.share(fitness, niche_count),
                     );
 
                     // Write adjusted fitness back
@@ -1822,56 +1885,26 @@ where
                     {
                         chromosome.set_fitness(shared_fitness);
                     }
-                }
-            }
-
-            //5- Sets the best chromosome (scan fitness_values, no second chromosome traversal)
-            {
-                let ps = self.configuration.limit_configuration.problem_solving;
-                if !fitness_values.is_empty() {
-                    let best_idx =
+                    // Sharing can put an infeasible individual ahead of a feasible one.
+                    if self.constraint_fns.is_some() {
+                        self.apply_feasibility_rules();
+                        fitness_values.clear();
                         fitness_values
-                            .iter()
-                            .enumerate()
-                            .fold(0usize, |best, (i, &f)| {
-                                let best_f = fitness_values[best];
-                                let is_better = match ps {
-                                    ProblemSolving::Maximization | ProblemSolving::FixedFitness => {
-                                        f > best_f
-                                    }
-                                    ProblemSolving::Minimization => f < best_f,
-                                };
-                                if is_better {
-                                    i
-                                } else {
-                                    best
-                                }
-                            });
-
-                    if !self.population.best_chromosome_is_set {
-                        self.population.best_chromosome =
-                            self.population.chromosomes[best_idx].clone();
-                        self.population.best_chromosome_is_set = true;
-                    } else {
-                        let candidate = fitness_values[best_idx];
-                        let current = self.population.best_chromosome.fitness();
-                        let better = match ps {
-                            ProblemSolving::Maximization | ProblemSolving::FixedFitness => {
-                                candidate > current
-                            }
-                            ProblemSolving::Minimization => candidate < current,
-                        };
-                        if better {
-                            self.population.best_chromosome =
-                                self.population.chromosomes[best_idx].clone();
-                        }
+                            .extend(self.population.chromosomes.iter().map(|c| c.fitness()));
                     }
                 }
             }
 
+            //5- Sets the best chromosome (scan fitness_values, no second chromosome traversal)
+            // Constrained niching runs judge the best on the un-shared fitness.
+            let best_replaced = self.update_best(if unshared.is_empty() {
+                &fitness_values
+            } else {
+                &unshared
+            });
+
             // Collect per-generation statistics
-            let mut gen_stats =
-                stats::collect_generation_stats(i, &fitness_values, is_maximization);
+            let mut gen_stats = stats::collect_generation_stats(i, &fitness_values, goal);
 
             // Attach local search statistics — only when LS is configured.
             // When LS is disabled, local_search stays None (zero overhead path).
@@ -1903,13 +1936,21 @@ where
             // Apply extension strategy if configured and diversity is low
             if let Some(ref ext_config) = self.configuration.extension_configuration {
                 if extension::should_trigger_extension(ext_config, gen_stats.diversity) {
-                    extension_ops::factory(
-                        ext_config.method,
+                    // The strategy reorders the population: undo the sharing first.
+                    constraint_handling::restore_unshared(
                         &mut self.population.chromosomes,
-                        initial_population_size,
-                        self.configuration.limit_configuration.problem_solving,
-                        ext_config,
-                    )?;
+                        &mut unshared,
+                    );
+                    {
+                        let _g = self.rng_streams().stage(i, Stage::Extension);
+                        extension_ops::apply_for(
+                            ext_config.method,
+                            &mut self.population.chromosomes,
+                            initial_population_size,
+                            goal,
+                            ext_config,
+                        );
+                    }
                     self.notify(|obs| {
                         obs.on_extension_triggered(ExtensionEvent {
                             generation: i,
@@ -1918,6 +1959,12 @@ where
                             threshold: ext_config.diversity_threshold,
                         })
                     });
+
+                    // The regrowth, its lengths, initialisation and scoring, share one stage;
+                    // no observer is notified between them.
+                    let _g = self.rng_streams().stage(i, Stage::Regrowth);
+                    // Individuals from here on are regrown and still unscored.
+                    let kept = self.population.chromosomes.len();
 
                     // Regrow population if extension reduced it
                     if self.population.chromosomes.len() < initial_population_size {
@@ -1932,6 +1979,8 @@ where
                                 Some(self.alleles.as_slice())
                             };
                             let ff = self.fitness_fn.as_ref().map(Arc::clone);
+                            // Regrown individuals start as blank clones of the template, when there is one.
+                            let template = self.chromosome_template.as_ref();
 
                             // For variable-length chromosomes, sample regrowth lengths from
                             // [min_observed, max_observed] of the surviving population.
@@ -1958,10 +2007,12 @@ where
                                 crate::chromosomes::ChromosomeLength::Fixed(n) => (n, n),
                             };
 
+                            let (items, _fork) = crate::rng::fork();
                             #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
                             let new_chromosomes: Vec<U> = (0..deficit)
                                 .into_par_iter()
-                                .map(|_| {
+                                .map(|k| {
+                                    let _item = items.enter(k);
                                     let len = if min_obs == max_obs {
                                         min_obs
                                     } else {
@@ -1969,7 +2020,8 @@ where
                                         rng.random_range(min_obs..=max_obs)
                                     };
                                     let genes = init_fn(len, alleles_ref);
-                                    let mut new_chromosome = U::new();
+                                    let mut new_chromosome =
+                                        crate::traits::common::blank_chromosome(template);
                                     new_chromosome.set_dna(std::borrow::Cow::Owned(genes));
                                     if let Some(ref ff) = ff {
                                         let ff_clone = Arc::clone(ff);
@@ -1982,7 +2034,8 @@ where
                                 .collect();
                             #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
                             let new_chromosomes: Vec<U> = (0..deficit)
-                                .map(|_| {
+                                .map(|k| {
+                                    let _item = items.enter(k);
                                     let len = if min_obs == max_obs {
                                         min_obs
                                     } else {
@@ -1990,7 +2043,8 @@ where
                                         rng.random_range(min_obs..=max_obs)
                                     };
                                     let genes = init_fn(len, alleles_ref);
-                                    let mut new_chromosome = U::new();
+                                    let mut new_chromosome =
+                                        crate::traits::common::blank_chromosome(template);
                                     new_chromosome.set_dna(std::borrow::Cow::Owned(genes));
                                     if let Some(ref ff) = ff {
                                         let ff_clone = Arc::clone(ff);
@@ -2006,12 +2060,8 @@ where
                     }
 
                     // Recalculate fitness for chromosomes marked with NaN
-                    // (e.g., after MassDegeneration)
-                    for c in self.population.chromosomes.iter_mut() {
-                        if c.fitness().is_nan() {
-                            c.calculate_fitness();
-                        }
-                    }
+                    // (e.g., after MassDegeneration) and score the new individuals once
+                    self.rescore_after_extension(kept, age);
                 }
             }
 
@@ -2085,6 +2135,7 @@ where
             if stopping::limit_reached(
                 self.configuration.limit_configuration,
                 &self.population.chromosomes,
+                |c| self.rule_violation(c) == 0.0,
             ) {
                 self.termination_cause = TerminationCause::FitnessTargetReached;
                 if let Some(func) = &callback {
@@ -2101,11 +2152,17 @@ where
             //7- Compound stopping criteria
             // Stagnation check
             let current_best = self.population.best_chromosome.fitness();
-            let improved = match self.configuration.limit_configuration.problem_solving {
-                ProblemSolving::Maximization => current_best > best_fitness_so_far,
-                ProblemSolving::Minimization => current_best < best_fitness_so_far,
-                _ => (current_best - best_fitness_so_far).abs() > f64::EPSILON,
+            // Rules or an Adaptive coefficient can re-price the stored best, so its
+            // number is not comparable across generations: use the replaced-best result.
+            let repriced = self.best_is_repriced();
+            let improved = if repriced {
+                best_replaced
+            } else {
+                goal.is_better(current_best, best_fitness_so_far)
             };
+            if repriced {
+                best_fitness_so_far = current_best;
+            }
             if improved {
                 best_fitness_so_far = current_best;
                 stagnation_count = 0;
@@ -2174,9 +2231,11 @@ where
         // If we want to perform a callback and the generation limit was just reached
         if let Some(func) = &callback {
             if self.termination_cause == TerminationCause::GenerationLimitReached {
-                let final_stats = self.stats.last().cloned().unwrap_or_else(|| {
-                    GenerationStats::from_fitness_values(0, &[], is_maximization)
-                });
+                let final_stats = self
+                    .stats
+                    .last()
+                    .cloned()
+                    .unwrap_or_else(|| GenerationStats::for_goal(0, &[], goal));
                 let _ = func(
                     &self.configuration.limit_configuration.max_generations,
                     &self.population,
@@ -2204,173 +2263,6 @@ where
     /// unique solutions encountered across all generations during the run.
     pub fn hall_of_fame(&self) -> Option<&HallOfFame<U>> {
         self.hall_of_fame.as_ref()
-    }
-
-    // ---------------------------------------------------------------------------
-    // Constraint handling helpers
-    // ---------------------------------------------------------------------------
-
-    /// Applies constraint violation penalty to the entire population.
-    ///
-    /// Called after initial fitness calculation and after offspring are added to
-    /// the population each generation. Modifies fitness values in-place according
-    /// to the configured penalty strategy or feasibility rules.
-    fn process_constraints_population(&mut self, generation: usize) -> Result<(), GaError> {
-        let constraint_fns = match self.constraint_fns {
-            Some(ref fns) => fns,
-            None => return Ok(()),
-        };
-
-        // Compute constraint violations for all chromosomes
-        let violations: Vec<f64> = self
-            .population
-            .chromosomes
-            .iter()
-            .map(|c| {
-                let dna = c.dna();
-                constraint_fns.iter().map(|f| f(dna)).sum()
-            })
-            .collect();
-
-        // Apply feasibility rules or penalty strategy
-        match self.constraint_handling {
-            Some(ConstraintHandling::FeasibilityRules) => {
-                self.apply_feasibility_rules(&violations);
-            }
-            None => {
-                self.apply_penalty_to_chromosomes(&violations, generation);
-            }
-        }
-
-        Ok(())
-    }
-
-    /// Applies feasibility rules to modify fitness values so that feasible
-    /// individuals always compare better than infeasible ones, and infeasible
-    /// individuals are ordered by total violation.
-    fn apply_feasibility_rules(&mut self, violations: &[f64]) {
-        let (feasible_count, worst_feasible) = {
-            let mut wf = f64::NEG_INFINITY;
-            let mut bf = f64::INFINITY;
-            let mut count = 0usize;
-            for (c, &v) in self.population.chromosomes.iter().zip(violations.iter()) {
-                if v <= 0.0 {
-                    count += 1;
-                    let f = c.fitness();
-                    if f > wf {
-                        wf = f;
-                    }
-                    if f < bf {
-                        bf = f;
-                    }
-                }
-            }
-            (count, wf)
-        };
-
-        let is_maximization = matches!(
-            self.configuration.limit_configuration.problem_solving,
-            ProblemSolving::Maximization
-        );
-
-        for (c, &v) in self
-            .population
-            .chromosomes
-            .iter_mut()
-            .zip(violations.iter())
-        {
-            if v > 0.0 {
-                // Infeasible — encode violation so that:
-                // - All feasible beat all infeasible
-                // - Within infeasible, lower violation is better
-                if feasible_count > 0 {
-                    if is_maximization {
-                        // For maximization: feasible values are higher, so infeasible
-                        // get fitness = worst_feasible - violation (lower = worse)
-                        c.set_fitness(worst_feasible - v);
-                    } else {
-                        // For minimization: feasible values are lower, so infeasible
-                        // get fitness = worst_feasible + violation (higher = worse)
-                        c.set_fitness(worst_feasible + v);
-                    }
-                } else {
-                    // No feasible solutions — sort by violation only
-                    if is_maximization {
-                        c.set_fitness(-v);
-                    } else {
-                        c.set_fitness(v);
-                    }
-                }
-            }
-        }
-    }
-
-    /// Applies the configured penalty strategy to all chromosomes.
-    fn apply_penalty_to_chromosomes(&mut self, violations: &[f64], generation: usize) {
-        // The coefficient used for this call is the one in force before the window update.
-        let mut coeff = self.penalty_coefficient;
-        if let PenaltyStrategy::Adaptive {
-            initial_coefficient,
-            window_size,
-        } = self.penalty_strategy
-        {
-            // Bootstrap: on first call self.penalty_coefficient is 0.0 (never assigned).
-            // Assign initial_coefficient so that multiplicative window updates are
-            // non-trivial and the adaptive mechanism actually functions.
-            if self.penalty_coefficient == 0.0 {
-                self.penalty_coefficient = initial_coefficient;
-            }
-            coeff = self.penalty_coefficient;
-            // Track feasibility of best individual for adaptive adjustment
-            if generation > 0 && generation % window_size == 0 {
-                let best_violation = violations
-                    .iter()
-                    .zip(self.population.chromosomes.iter())
-                    .find(|(_, c)| {
-                        c.fitness()
-                            == self
-                                .population
-                                .chromosomes
-                                .iter()
-                                .map(|x| x.fitness())
-                                .fold(f64::NEG_INFINITY, |a, b| a.max(b))
-                    })
-                    .map(|(v, _)| *v)
-                    .unwrap_or(0.0);
-                self.adaptive_penalty_counter = if best_violation <= 0.0 {
-                    self.adaptive_penalty_counter + 1
-                } else {
-                    self.adaptive_penalty_counter - 1
-                };
-                if self.adaptive_penalty_counter > 0 {
-                    // Best has been feasible — increase penalty pressure
-                    let new_coeff = self.penalty_coefficient * 1.1;
-                    self.penalty_coefficient = new_coeff;
-                } else if self.adaptive_penalty_counter < 0 {
-                    // Best has been infeasible — decrease penalty pressure
-                    let new_coeff = (self.penalty_coefficient / 1.1).max(0.001);
-                    self.penalty_coefficient = new_coeff;
-                }
-            }
-        }
-
-        let problem_solving = self.configuration.limit_configuration.problem_solving;
-        for (c, &v) in self
-            .population
-            .chromosomes
-            .iter_mut()
-            .zip(violations.iter())
-        {
-            let penalized = crate::constraints::penalize(
-                c.fitness(),
-                v,
-                &self.penalty_strategy,
-                generation,
-                coeff,
-                problem_solving,
-            );
-            c.set_fitness(penalized);
-        }
     }
 }
 
@@ -2445,10 +2337,11 @@ where
     /// # }
     /// ```
     pub fn select_parents_lexicase(&mut self) -> Result<Vec<Vec<usize>>, GaError> {
-        crate::operations::selection::factory_lexicase(
+        crate::operations::selection::factory_lexicase_for(
             &mut self.population.chromosomes,
             self.configuration.selection_configuration,
             self.configuration.number_of_threads,
+            self.configuration.limit_configuration.goal(),
         )
     }
 
@@ -2485,11 +2378,17 @@ where
         U: LinearChromosome + Send + Sync + 'static + Clone + MaybeDeserialize,
         F: Fn(&usize, &Population<U>, &GenerationStats, &TerminationCause) -> ControlFlow<()>,
     {
+        // A second run must not report the cause of the previous one.
+        self.termination_cause = TerminationCause::NotTerminated;
+
         //Before starting the run, we will check the conditions
         ValidatorFactory::validate::<U>(Some(&self.configuration), None, Some(&self.alleles))?;
 
         // Apply RNG seed if configured (must be done before any random operations)
         crate::rng::set_seed(self.configuration.rng_seed);
+        // Run barrier, as in the standard loop (D-03): the thread starts on the legacy path
+        // whatever context the caller was in, and returns to it when the run ends.
+        let _run = crate::rng::suspend();
 
         // Checkpoint resumption: load checkpoint if configured
         // `checkpoint_generation` is only mutated inside the `#[cfg(feature = "serde")]` block.
@@ -2558,6 +2457,7 @@ where
             // D-02 / Pitfall 4: batch-evaluate initial population when batch mode is active
             if let Some(eval) = self.batch_evaluator.as_ref().map(Arc::clone) {
                 let cache = self.fitness_cache.as_ref().map(Arc::clone);
+                let _g = self.rng_streams().stage(0, Stage::InitBatch);
                 batch::batch_evaluate(eval, cache, &mut self.population.chromosomes)?;
             }
         } else if self.population.size() == 0 && self.initialization_fn.is_none() {
@@ -2601,15 +2501,10 @@ where
         let initial_population_size = self.population.size();
         let mut age = 0usize;
 
-        //Calculation of the fitness and the best chromosome
-        self.population.fitness_calculation(
-            self.configuration.number_of_threads,
-            self.configuration.limit_configuration.problem_solving,
-        );
-
-        // Apply constraint processing to initial population if configured
-        if self.constraint_fns.is_some() {
-            self.process_constraints_population(0)?;
+        //Calculation of the fitness and the best chromosome, and constraint scoring
+        {
+            let _g = self.rng_streams().stage(0, Stage::InitScore);
+            self.score_initial_population(checkpoint_generation.is_some())?;
         }
 
         // Starting counting the generations for the callback
@@ -2620,11 +2515,7 @@ where
             self.stats.clear();
         }
 
-        // Determine if this is a maximization problem
-        let is_maximization = matches!(
-            self.configuration.limit_configuration.problem_solving,
-            ProblemSolving::Maximization
-        );
+        let goal = self.configuration.limit_configuration.goal();
 
         // Compound stopping criteria tracking
         #[cfg(not(target_arch = "wasm32"))]
@@ -2661,9 +2552,16 @@ where
         // when every parent pair passes the crossover probability roll.
         let mut offspring_buf: Vec<U> =
             Vec::with_capacity(self.configuration.limit_configuration.population_size * 2);
+        // Fitness before niching shares it, kept aside in constrained runs so that the
+        // shared values never enter the penalty arithmetic or the best-so-far update.
+        let mut unshared: Vec<f64> = Vec::new();
 
         for i in start_gen..total_gens {
             age += 1;
+            // The offspring are born at age 0, so everyone here has to be older than that.
+            for c in self.population.chromosomes.iter_mut() {
+                c.set_age(c.age() + 1);
+            }
             // D-07: snapshot cache counters before this generation so we can compute deltas.
             let (prev_cache_hits, prev_cache_misses) = cache::cache_snapshot(&self.fitness_cache)?;
 
@@ -2686,11 +2584,32 @@ where
             // regardless of crossover configuration so multi-parent UNDX/SPX/PCX group sizes
             // cannot silently desync from factory_lexicase output. factory_lexicase does not
             // accept a num_parents argument — the 2-parent constraint is enforced internally.
-            let parents = crate::operations::selection::factory_lexicase(
-                &mut self.population.chromosomes,
-                self.configuration.selection_configuration,
-                self.configuration.number_of_threads,
-            )?;
+            // The previous generation's niching shared the fitness; undo that first.
+            let parents = {
+                let _g = self.rng_streams().stage(i, Stage::Selection);
+                constraint_handling::restore_unshared(
+                    &mut self.population.chromosomes,
+                    &mut unshared,
+                );
+                let parents = crate::operations::selection::factory_lexicase_for(
+                    &mut self.population.chromosomes,
+                    self.configuration.selection_configuration,
+                    self.configuration.number_of_threads,
+                    goal,
+                )?;
+                // The selection reset these parents to the raw mean of their case scores: price them again.
+                if self.constraint_fns.is_some() {
+                    let mut chromosomes = std::mem::take(&mut self.population.chromosomes);
+                    for c in chromosomes
+                        .iter_mut()
+                        .filter(|c| !c.fitness_values().is_empty())
+                    {
+                        self.penalise(std::slice::from_mut(c), age);
+                    }
+                    self.population.chromosomes = chromosomes;
+                }
+                parents
+            };
             if let Some(t) = t_sel {
                 self.notify(|obs| obs.on_selection_complete(i, t.elapsed(), parents.len()));
             }
@@ -2720,64 +2639,67 @@ where
             } else {
                 self.fitness_fn.clone()
             };
-            generation::parent_crossover(
-                &parents,
-                &self.population.chromosomes,
-                &self.configuration,
-                generation::ParentCrossoverParams {
-                    age,
-                    f_max: self.population.f_max,
-                    f_avg: self.population.f_avg,
-                    dynamic_mutation_prob: dynamic_prob,
-                    generation: i,
-                    best_fitness: best_fitness_so_far,
-                    is_maximization,
-                    fitness_fn: crossover_fitness_fn,
-                    crossover_portfolio: self.configuration.crossover_portfolio.as_ref(),
-                    mutation_portfolio: self.configuration.mutation_portfolio.as_ref(),
-                    aos_crossover_state: self.aos_crossover.as_ref(),
-                    aos_mutation_state: self.aos_mutation.as_ref(),
-                },
-                &mut offspring_buf,
-            )?;
+            {
+                let _g = self.rng_streams().stage(i, Stage::Offspring);
+                generation::parent_crossover(
+                    &parents,
+                    &self.population.chromosomes,
+                    &self.configuration,
+                    generation::ParentCrossoverParams {
+                        dynamic_mutation_prob: dynamic_prob,
+                        generation: i,
+                        best_fitness: best_fitness_so_far,
+                        goal,
+                        fitness_fn: crossover_fitness_fn,
+                        crossover_portfolio: self.configuration.crossover_portfolio.as_ref(),
+                        mutation_portfolio: self.configuration.mutation_portfolio.as_ref(),
+                        aos_crossover_state: self.aos_crossover.as_ref(),
+                        aos_mutation_state: self.aos_mutation.as_ref(),
+                    },
+                    &mut offspring_buf,
+                )?;
+            }
             // D-08: surrogate prescreening — runs BEFORE cache/batch/repair/constraints (Pitfall 1).
             // Retains only the top max(1, floor(n * fraction)) offspring by predicted score.
             // Rejected offspring are dropped permanently (D-04) and never evaluated further.
             // Sequential sort only — unconditionally WASM-safe (no parallelism, no cfg gate).
-            let true_fitness_calls: Option<u64> = if let Some((ref surrogate, fraction)) =
-                self.surrogate
-            {
-                if offspring_buf.is_empty() {
-                    Some(0)
+            let true_fitness_calls: Option<u64> = {
+                let _g = self.rng_streams().stage(i, Stage::Surrogate);
+                if let Some((ref surrogate, fraction)) = self.surrogate {
+                    if offspring_buf.is_empty() {
+                        Some(0)
+                    } else {
+                        let mut scores: Vec<(usize, f64)> = offspring_buf
+                            .iter()
+                            .enumerate()
+                            .map(|(idx, c)| {
+                                let raw = surrogate.predict(c);
+                                let score = if raw.is_nan() { f64::NEG_INFINITY } else { raw };
+                                (idx, score)
+                            })
+                            .collect();
+                        // Sort descending: best-predicted offspring first.
+                        scores.sort_unstable_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+                        // Retain at least 1; floor formula from D-03/SC-1d.
+                        let keep =
+                            ((offspring_buf.len() as f64 * fraction).floor() as usize).max(1);
+                        scores.truncate(keep);
+                        // Restore original index order so downstream code sees a stable slice.
+                        scores.sort_unstable_by_key(|&(idx, _)| idx);
+                        offspring_buf = scores
+                            .into_iter()
+                            .map(|(idx, _)| offspring_buf[idx].clone())
+                            .collect();
+                        Some(offspring_buf.len() as u64)
+                    }
                 } else {
-                    let mut scores: Vec<(usize, f64)> = offspring_buf
-                        .iter()
-                        .enumerate()
-                        .map(|(idx, c)| {
-                            let raw = surrogate.predict(c);
-                            let score = if raw.is_nan() { f64::NEG_INFINITY } else { raw };
-                            (idx, score)
-                        })
-                        .collect();
-                    // Sort descending: best-predicted offspring first.
-                    scores.sort_unstable_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
-                    // Retain at least 1; floor formula from D-03/SC-1d.
-                    let keep = ((offspring_buf.len() as f64 * fraction).floor() as usize).max(1);
-                    scores.truncate(keep);
-                    // Restore original index order so downstream code sees a stable slice.
-                    scores.sort_unstable_by_key(|&(idx, _)| idx);
-                    offspring_buf = scores
-                        .into_iter()
-                        .map(|(idx, _)| offspring_buf[idx].clone())
-                        .collect();
-                    Some(offspring_buf.len() as u64)
+                    None
                 }
-            } else {
-                None
             };
             // D-02: batch-evaluate offspring before merge (replaces calculate_fitness per child)
             if let Some(eval) = self.batch_evaluator.as_ref().map(Arc::clone) {
                 let cache = self.fitness_cache.as_ref().map(Arc::clone);
+                let _g = self.rng_streams().stage(i, Stage::Batch);
                 batch::batch_evaluate(eval, cache, &mut offspring_buf)?;
             }
             if let Some(t) = t_cx {
@@ -2793,6 +2715,7 @@ where
 
             // Apply repair operator to offspring if configured
             if let Some(ref repair_op) = self.repair_operator {
+                let _g = self.rng_streams().stage(i, Stage::Repair);
                 for c in offspring_buf.iter_mut() {
                     repair_op(c)?;
                     c.calculate_fitness();
@@ -2800,21 +2723,7 @@ where
             }
 
             // Apply constraint penalty to offspring if configured
-            if let Some(ref constraint_fns) = self.constraint_fns {
-                for c in offspring_buf.iter_mut() {
-                    let dna = c.dna();
-                    let total_viol: f64 = constraint_fns.iter().map(|f| f(dna)).sum();
-                    let penalized = crate::constraints::penalize(
-                        c.fitness(),
-                        total_viol,
-                        &self.penalty_strategy,
-                        age,
-                        self.penalty_coefficient,
-                        self.configuration.limit_configuration.problem_solving,
-                    );
-                    c.set_fitness(penalized);
-                }
-            }
+            self.penalise(&mut offspring_buf, age);
 
             //3a- Apply local search refinement to selected offspring before merge (Phase 45)
             // Only call local_search_step when LS is configured; otherwise skip entirely
@@ -2826,10 +2735,11 @@ where
             };
 
             //3- Insert the children in the population
-            self.population.add_chromosomes(&mut offspring_buf);
+            self.merge_offspring(&mut offspring_buf);
 
             //3b- Hall of Fame update: evaluate all population chromosomes for archive entry
             if let Some(ref mut hof) = self.hall_of_fame {
+                hof.goal = goal;
                 for c in self.population.chromosomes.iter() {
                     hof.try_insert(c, i as u64);
                 }
@@ -2843,7 +2753,7 @@ where
                 let idx = generation::extract_elite(
                     &self.population.chromosomes,
                     self.configuration.elitism_count,
-                    self.configuration.limit_configuration.problem_solving,
+                    goal,
                 );
                 idx.iter()
                     .map(|&i| self.population.chromosomes[i].clone())
@@ -2888,12 +2798,9 @@ where
 
             // Reinsert elite individuals, replacing the worst survivors if needed
             if !elite.is_empty() {
-                generation::reinsert_elite(
-                    &mut self.population.chromosomes,
-                    elite,
-                    self.configuration.limit_configuration.problem_solving,
-                );
+                generation::reinsert_elite(&mut self.population.chromosomes, elite, goal);
             }
+            self.adapt_penalty(age);
             if self.configuration.adaptive_ga {
                 self.population.recalculate_aga();
             }
@@ -2909,6 +2816,9 @@ where
             // Apply niching / fitness sharing if configured
             if let Some(ref niching_config) = self.configuration.niching_configuration {
                 if niching_config.enabled {
+                    if self.constraint_fns.is_some() {
+                        unshared.clone_from(&fitness_values);
+                    }
                     // Extract DNA slices for distance computation
                     let dna_slices: Vec<&[U::Gene]> = self
                         .population
@@ -2918,26 +2828,13 @@ where
                         .collect();
 
                     // Compute fitness sharing on-the-fly (no O(n^2) matrix allocation)
-                    crate::niching::sharing::apply_fitness_sharing_with_dna(
+                    crate::niching::sharing::share_with_dna(
                         &mut fitness_values,
                         &dna_slices,
-                        |dna_a: &[U::Gene], dna_b: &[U::Gene]| {
-                            let max_len = dna_a.len().max(dna_b.len());
-                            if max_len == 0 {
-                                return 0.0;
-                            }
-                            let mut diff = 0usize;
-                            for idx in 0..max_len {
-                                let id_a = dna_a.get(idx).map(|g| g.id()).unwrap_or(-1);
-                                let id_b = dna_b.get(idx).map(|g| g.id()).unwrap_or(-1);
-                                if id_a != id_b {
-                                    diff += 1;
-                                }
-                            }
-                            diff as f64
-                        },
+                        crate::niching::genotype::dna_distance,
                         niching_config.sigma_share,
                         niching_config.alpha,
+                        |fitness, niche_count| goal.share(fitness, niche_count),
                     );
 
                     // Write adjusted fitness back
@@ -2949,56 +2846,26 @@ where
                     {
                         chromosome.set_fitness(shared_fitness);
                     }
-                }
-            }
-
-            //5- Sets the best chromosome (scan fitness_values, no second chromosome traversal)
-            {
-                let ps = self.configuration.limit_configuration.problem_solving;
-                if !fitness_values.is_empty() {
-                    let best_idx =
+                    // Sharing can put an infeasible individual ahead of a feasible one.
+                    if self.constraint_fns.is_some() {
+                        self.apply_feasibility_rules();
+                        fitness_values.clear();
                         fitness_values
-                            .iter()
-                            .enumerate()
-                            .fold(0usize, |best, (i, &f)| {
-                                let best_f = fitness_values[best];
-                                let is_better = match ps {
-                                    ProblemSolving::Maximization | ProblemSolving::FixedFitness => {
-                                        f > best_f
-                                    }
-                                    ProblemSolving::Minimization => f < best_f,
-                                };
-                                if is_better {
-                                    i
-                                } else {
-                                    best
-                                }
-                            });
-
-                    if !self.population.best_chromosome_is_set {
-                        self.population.best_chromosome =
-                            self.population.chromosomes[best_idx].clone();
-                        self.population.best_chromosome_is_set = true;
-                    } else {
-                        let candidate = fitness_values[best_idx];
-                        let current = self.population.best_chromosome.fitness();
-                        let better = match ps {
-                            ProblemSolving::Maximization | ProblemSolving::FixedFitness => {
-                                candidate > current
-                            }
-                            ProblemSolving::Minimization => candidate < current,
-                        };
-                        if better {
-                            self.population.best_chromosome =
-                                self.population.chromosomes[best_idx].clone();
-                        }
+                            .extend(self.population.chromosomes.iter().map(|c| c.fitness()));
                     }
                 }
             }
 
+            //5- Sets the best chromosome (scan fitness_values, no second chromosome traversal)
+            // Constrained niching runs judge the best on the un-shared fitness.
+            let best_replaced = self.update_best(if unshared.is_empty() {
+                &fitness_values
+            } else {
+                &unshared
+            });
+
             // Collect per-generation statistics
-            let mut gen_stats =
-                stats::collect_generation_stats(i, &fitness_values, is_maximization);
+            let mut gen_stats = stats::collect_generation_stats(i, &fitness_values, goal);
 
             // Attach local search statistics — only when LS is configured.
             // When LS is disabled, local_search stays None (zero overhead path).
@@ -3030,13 +2897,21 @@ where
             // Apply extension strategy if configured and diversity is low
             if let Some(ref ext_config) = self.configuration.extension_configuration {
                 if extension::should_trigger_extension(ext_config, gen_stats.diversity) {
-                    extension_ops::factory(
-                        ext_config.method,
+                    // The strategy reorders the population: undo the sharing first.
+                    constraint_handling::restore_unshared(
                         &mut self.population.chromosomes,
-                        initial_population_size,
-                        self.configuration.limit_configuration.problem_solving,
-                        ext_config,
-                    )?;
+                        &mut unshared,
+                    );
+                    {
+                        let _g = self.rng_streams().stage(i, Stage::Extension);
+                        extension_ops::apply_for(
+                            ext_config.method,
+                            &mut self.population.chromosomes,
+                            initial_population_size,
+                            goal,
+                            ext_config,
+                        );
+                    }
                     self.notify(|obs| {
                         obs.on_extension_triggered(ExtensionEvent {
                             generation: i,
@@ -3045,6 +2920,12 @@ where
                             threshold: ext_config.diversity_threshold,
                         })
                     });
+
+                    // The regrowth, its lengths, initialisation and scoring, share one stage;
+                    // no observer is notified between them.
+                    let _g = self.rng_streams().stage(i, Stage::Regrowth);
+                    // Individuals from here on are regrown and still unscored.
+                    let kept = self.population.chromosomes.len();
 
                     // Regrow population if extension reduced it
                     if self.population.chromosomes.len() < initial_population_size {
@@ -3059,6 +2940,8 @@ where
                                 Some(self.alleles.as_slice())
                             };
                             let ff = self.fitness_fn.as_ref().map(Arc::clone);
+                            // Regrown individuals start as blank clones of the template, when there is one.
+                            let template = self.chromosome_template.as_ref();
 
                             // For variable-length chromosomes, sample regrowth lengths from
                             // [min_observed, max_observed] of the surviving population.
@@ -3085,10 +2968,12 @@ where
                                 crate::chromosomes::ChromosomeLength::Fixed(n) => (n, n),
                             };
 
+                            let (items, _fork) = crate::rng::fork();
                             #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
                             let new_chromosomes: Vec<U> = (0..deficit)
                                 .into_par_iter()
-                                .map(|_| {
+                                .map(|k| {
+                                    let _item = items.enter(k);
                                     let len = if min_obs == max_obs {
                                         min_obs
                                     } else {
@@ -3096,7 +2981,8 @@ where
                                         rng.random_range(min_obs..=max_obs)
                                     };
                                     let genes = init_fn(len, alleles_ref);
-                                    let mut new_chromosome = U::new();
+                                    let mut new_chromosome =
+                                        crate::traits::common::blank_chromosome(template);
                                     new_chromosome.set_dna(std::borrow::Cow::Owned(genes));
                                     if let Some(ref ff) = ff {
                                         let ff_clone = Arc::clone(ff);
@@ -3109,7 +2995,8 @@ where
                                 .collect();
                             #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
                             let new_chromosomes: Vec<U> = (0..deficit)
-                                .map(|_| {
+                                .map(|k| {
+                                    let _item = items.enter(k);
                                     let len = if min_obs == max_obs {
                                         min_obs
                                     } else {
@@ -3117,7 +3004,8 @@ where
                                         rng.random_range(min_obs..=max_obs)
                                     };
                                     let genes = init_fn(len, alleles_ref);
-                                    let mut new_chromosome = U::new();
+                                    let mut new_chromosome =
+                                        crate::traits::common::blank_chromosome(template);
                                     new_chromosome.set_dna(std::borrow::Cow::Owned(genes));
                                     if let Some(ref ff) = ff {
                                         let ff_clone = Arc::clone(ff);
@@ -3133,12 +3021,8 @@ where
                     }
 
                     // Recalculate fitness for chromosomes marked with NaN
-                    // (e.g., after MassDegeneration)
-                    for c in self.population.chromosomes.iter_mut() {
-                        if c.fitness().is_nan() {
-                            c.calculate_fitness();
-                        }
-                    }
+                    // (e.g., after MassDegeneration) and score the new individuals once
+                    self.rescore_after_extension(kept, age);
                 }
             }
 
@@ -3212,6 +3096,7 @@ where
             if stopping::limit_reached(
                 self.configuration.limit_configuration,
                 &self.population.chromosomes,
+                |c| self.rule_violation(c) == 0.0,
             ) {
                 self.termination_cause = TerminationCause::FitnessTargetReached;
                 if let Some(func) = &callback {
@@ -3228,11 +3113,17 @@ where
             //7- Compound stopping criteria
             // Stagnation check
             let current_best = self.population.best_chromosome.fitness();
-            let improved = match self.configuration.limit_configuration.problem_solving {
-                ProblemSolving::Maximization => current_best > best_fitness_so_far,
-                ProblemSolving::Minimization => current_best < best_fitness_so_far,
-                _ => (current_best - best_fitness_so_far).abs() > f64::EPSILON,
+            // Rules or an Adaptive coefficient can re-price the stored best, so its
+            // number is not comparable across generations: use the replaced-best result.
+            let repriced = self.best_is_repriced();
+            let improved = if repriced {
+                best_replaced
+            } else {
+                goal.is_better(current_best, best_fitness_so_far)
             };
+            if repriced {
+                best_fitness_so_far = current_best;
+            }
             if improved {
                 best_fitness_so_far = current_best;
                 stagnation_count = 0;
@@ -3301,9 +3192,11 @@ where
         // If we want to perform a callback and the generation limit was just reached
         if let Some(func) = &callback {
             if self.termination_cause == TerminationCause::GenerationLimitReached {
-                let final_stats = self.stats.last().cloned().unwrap_or_else(|| {
-                    GenerationStats::from_fitness_values(0, &[], is_maximization)
-                });
+                let final_stats = self
+                    .stats
+                    .last()
+                    .cloned()
+                    .unwrap_or_else(|| GenerationStats::for_goal(0, &[], goal));
                 let _ = func(
                     &self.configuration.limit_configuration.max_generations,
                     &self.population,

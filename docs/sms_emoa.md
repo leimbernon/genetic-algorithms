@@ -19,11 +19,11 @@ The hypervolume indicator simultaneously captures **convergence** (closer to the
 
 ## When to Use
 
-- **Problem type:** Multi-objective (2+ objectives, best at 2-3)
-- **Number of objectives:** 2-3 (best), up to 4+
+- **Problem type:** Multi-objective
+- **Number of objectives:** 2 or more. The cost of a generation grows quickly with each further objective, see the key weakness
 - **Variable type:** Continuous (real-valued), binary
 - **Key strength:** Hypervolume-based selection naturally balances convergence and diversity without requiring additional diversity preservation mechanisms.
-- **Key weakness:** Hypervolume computation is expensive (O(N*2^M) for M objectives). Practical for 2-3 objectives; becomes prohibitive at 4+ objectives. Requires a reference point that strictly dominates all solutions.
+- **Key weakness:** One offspring per generation, so a run needs many generations. The result depends on the reference point. The exact hypervolume costs O(n^(d-1) log n) for n points and d objectives, so the time grows quickly with the number of objectives and with the population. For more than 4 or 5 objectives use [NSGA-III](nsga3.md) or [MOEA/D](moead.md).
 
 ## Quick Reference
 
@@ -31,11 +31,11 @@ The hypervolume indicator simultaneously captures **convergence** (closer to the
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `num_objectives` | `usize` | `2` | Number of objectives (>= 2). |
+| `num_objectives` | `usize` | `2` | Number of objectives (2 or more). |
 | `population_size` | `usize` | `100` | Population size (>= 2). |
-| `max_generations` | `usize` | `250` | Maximum generations. |
+| `max_generations` | `usize` | `250` | Maximum generations, which is the number of offspring. |
 | `init_fn` | `Fn` | — | Chromosome initialization function. |
-| `objective_fns` | `Vec<ObjectiveFn>` | — | One closure per objective. |
+| `U` | `VectorFitness` | — | A chromosome that computes the objectives. |
 
 ### Optional Parameters
 
@@ -43,63 +43,29 @@ The hypervolume indicator simultaneously captures **convergence** (closer to the
 |-----------|------|---------|-------------|
 | `objective_directions` | `Vec<ObjectiveDirection>` | All `Minimize` | Per-objective Min/Max. |
 | `hypervolume_reference_point` | `Option<Vec<f64>>` | `None` (auto-computed) | Reference point for HV calculation. |
-| `ga_config` | `GaConfiguration` | `Default` | GA operators, limits, RNG seed. |
-| `observer` | `SmsEmoaObserver<U>` | `None` | Lifecycle observer. |
+| `ga_config` | `GaConfiguration` | `Default` | Crossover, mutation, chromosome length and seed. |
+| `with_observer` | `Arc<dyn SmsEmoaObserver<U>>` | none | Lifecycle observer. |
 
-## Complete Example
+## Example
 
-```rust,ignore
-use genetic_algorithms::chromosomes::Range as RangeChromosome;
-use genetic_algorithms::configuration::GaConfiguration;
-use genetic_algorithms::genotypes::Range as RangeGenotype;
-use genetic_algorithms::initializers::range_random_initialization;
-use genetic_algorithms::operations::{Crossover, Mutation};
-use genetic_algorithms::sms_emoa::SmsEmoaGa;
+```rust
 use genetic_algorithms::sms_emoa::configuration::SmsEmoaConfiguration;
-
-type MyChromosome = RangeChromosome<f64>;
 
 let sms_config = SmsEmoaConfiguration::new()
     .with_num_objectives(2)
     .with_population_size(100)
-    .with_max_generations(250);
-
-let ga_config = GaConfiguration::default()
-    .with_crossover_method(Crossover::Sbx)
-    .with_mutation_method(Mutation::Polynomial);
-
-let alleles = vec![RangeGenotype::new(0, vec![(0.0, 1.0)], 0.0_f64)];
-let alleles_clone = alleles.clone();
-
-let mut sms_emoa = SmsEmoaGa::<MyChromosome>::new(sms_config, ga_config)
-    .with_initialization_fn(move |n, _, _| {
-        range_random_initialization(n, Some(&alleles_clone), Some(false))
-    })
-    .with_objective_fns(vec![
-        // ZDT1 f1
-        Box::new(|dna: &[RangeGenotype<f64>]| -> f64 {
-            dna[0].value
-        }),
-        // ZDT1 f2
-        Box::new(|dna: &[RangeGenotype<f64>]| -> f64 {
-            let n = dna.len();
-            let g = 1.0 + 9.0 * dna[1..].iter().map(|g| g.value).sum::<f64>() / (n - 1) as f64;
-            g * (1.0 - (dna[0].value / g).sqrt())
-        }),
-    ])
-    .build()
-    .expect("Valid SMS-EMOA configuration");
-
-let pareto_front = sms_emoa.run().expect("SMS-EMOA run failed");
-println!("Front size: {}", pareto_front.len());
+    .with_max_generations(10_000) // one offspring each
+    .with_hypervolume_reference_point(vec![1.1, 11.0]);
 ```
+
+Pass it to `SmsEmoaGa::new(sms_config, ga_config)`, then call `with_initialization_fn`, `build` and `run`. The objectives come from the chromosome: [A complete run](multi_objective.md#a-complete-run) shows the whole program, and [sms_emoa_zdt1.rs](../examples/sms_emoa_zdt1.rs) one with this engine.
 
 ## Configuration Tips
 
-- If `hypervolume_reference_point` is not set, it is auto-computed from the initial population as `max(objective) + 1.0` per dimension. For better control, set it explicitly to a point that strictly dominates all expected solutions.
-- SMS-EMOA produces one offspring per generation, so `max_generations` is the number of fitness evaluations. A typical setting is 10-20x the population_size.
-- Hypervolume computation allocates O(2^M) space; for M > 4 the `indicators` module is more efficient than the naive per-individual contribution calculation.
-- The reference point should be set so that all Pareto-optimal solutions are strictly dominated by it (each coordinate greater than the maximum expected value in that objective).
+- If `hypervolume_reference_point` is not set, it is auto-computed from the initial population as the worst value of each objective plus a margin of 1.0. For better control, set it to a point that is worse than all the solutions you want to keep.
+- SMS-EMOA produces one offspring per generation, so `max_generations` is the number of fitness evaluations after the initial population. The default of 250 is low: use at least 50 times the population size.
+- Every generation computes the hypervolume of the worst front once, and once more without each of its points, so the time grows quickly with the number of objectives and with the population (see [hypervolume](multi_objective.md#hypervolume)). For more than 4 or 5 objectives use [NSGA-III](nsga3.md) or [MOEA/D](moead.md).
+- A solution that is worse than the reference point in any objective contributes nothing and is the first to be removed. Write the reference point in the units of the objectives, also with `Maximize`.
 
 ## When to Choose This vs IBEA
 
@@ -108,7 +74,7 @@ println!("Front size: {}", pareto_front.len());
 | Selection | Hypervolume contribution | I_eps+ indicator fitness |
 | Indicator | Hypervolume (S-metric) | Additive epsilon (dominance shift) |
 | Reference point | Required (auto or explicit) | Not needed |
-| Objectives | 2-3 (HV cost) | 2+ (pairwise O(N^2)) |
+| Objectives | 2+ (cost grows quickly with each one) | 2+ (pairwise O(N^2)) |
 | Environmental selection | One removal per generation (steady-state) | Iterative removal + recalculation |
 | Diversity | Implicit via hypervolume | Implicit via indicator |
 

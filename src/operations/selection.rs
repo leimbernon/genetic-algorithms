@@ -5,6 +5,9 @@
 //! universal sampling, random, rank, Boltzmann, truncation). The correct
 //! implementation is selected at runtime based on the [`Selection`] variant
 //! in the configuration.
+//!
+//! Called directly, every operator prefers the **higher** fitness. Inside a run, the engines
+//! apply the operators in the direction of their `ProblemSolving`.
 
 use crate::configuration::SelectionConfiguration;
 use crate::error::GaError;
@@ -20,11 +23,14 @@ pub use self::rank::rank_selection;
 pub use self::tournament::tournament;
 pub use self::truncation::truncation_selection;
 
+pub(crate) use self::goal::{factory_for, factory_lexicase_for};
+
 use super::Selection;
 
 pub mod boltzmann;
 pub mod clearing;
 pub mod fitness_proportionate;
+mod goal;
 pub mod lexicase;
 pub mod random;
 pub mod rank;
@@ -100,6 +106,8 @@ impl SelectionOperator for Selection {
 }
 
 /// Dispatches parent selection according to the configured method.
+///
+/// It has no `ProblemSolving` and prefers the higher fitness.
 ///
 /// # Arguments
 ///
@@ -187,6 +195,8 @@ where
 
 /// Dispatches parent selection for [`Selection::Lexicase`] and [`Selection::EpsilonLexicase`].
 ///
+/// It has no `ProblemSolving` and prefers the higher score in every case.
+///
 /// Unlike [`factory`], this function requires chromosomes to implement [`VectorFitness`].
 /// It also syncs each chromosome's scalar fitness to the mean of its fitness values after selection
 /// (D-04: lexicase mean-fitness sync).
@@ -270,13 +280,18 @@ where
     };
 
     // D-04: sync scalar fitness to mean of fitness values
+    sync_to_case_mean(chromosomes);
+
+    Ok(groups)
+}
+
+/// Sets each scalar fitness to the mean of its case scores.
+fn sync_to_case_mean<U: VectorFitness>(chromosomes: &mut [U]) {
     for c in chromosomes.iter_mut() {
-        let scores = c.fitness_values().to_vec();
+        let scores = c.fitness_values();
         if !scores.is_empty() {
             let mean = scores.iter().sum::<f64>() / scores.len() as f64;
             c.set_fitness(mean);
         }
     }
-
-    Ok(groups)
 }

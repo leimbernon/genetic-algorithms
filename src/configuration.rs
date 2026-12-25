@@ -65,9 +65,91 @@ pub enum ProblemSolving {
     Minimization,
     /// Maximize fitness — higher values are better.
     Maximization,
-    /// Target a specific fitness value (set via [`LimitConfiguration::fitness_target`]).
+    /// Target a specific fitness value (set via [`LimitConfiguration::fitness_target`]) —
+    /// the closest value is better.
     FixedFitness,
 }
+
+/// Decides which fitness is better. Every engine site that knows the target uses it.
+///
+/// `FixedFitness` prefers the value closest to `target`. Without a target there is no distance
+/// to measure, and it prefers the lower value, like `Minimization`.
+#[derive(Copy, Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub(crate) struct Goal {
+    pub(crate) problem_solving: ProblemSolving,
+    pub(crate) target: Option<f64>,
+}
+
+impl From<ProblemSolving> for Goal {
+    fn from(problem_solving: ProblemSolving) -> Self {
+        Goal {
+            problem_solving,
+            target: None,
+        }
+    }
+}
+
+impl Goal {
+    /// `fitness` turned into a number to minimise.
+    pub(crate) fn cost(self, fitness: f64) -> f64 {
+        match (self.problem_solving, self.target) {
+            (ProblemSolving::Maximization, _) => -fitness,
+            (ProblemSolving::FixedFitness, Some(target)) => (fitness - target).abs(),
+            _ => fitness,
+        }
+    }
+
+    /// `fitness` turned into a number to maximise.
+    pub(crate) fn score(self, fitness: f64) -> f64 {
+        -self.cost(fitness)
+    }
+
+    /// Fitness sharing: makes `fitness` worse the more crowded its niche is (`niche_count` >= 1).
+    pub(crate) fn share(self, fitness: f64, niche_count: f64) -> f64 {
+        match (self.problem_solving, self.target) {
+            (ProblemSolving::FixedFitness, Some(target)) => {
+                target + (fitness - target) * niche_count
+            }
+            (ProblemSolving::Maximization, _) if fitness >= 0.0 => fitness / niche_count,
+            (ProblemSolving::Maximization, _) => fitness * niche_count,
+            _ if fitness >= 0.0 => fitness * niche_count,
+            _ => fitness / niche_count,
+        }
+    }
+
+    /// Orders the better fitness first. NaN compares equal to everything.
+    pub(crate) fn rank(self, a: f64, b: f64) -> std::cmp::Ordering {
+        self.cost(a)
+            .partial_cmp(&self.cost(b))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    }
+
+    /// `true` when `a` is strictly better than `b`; `false` if either is NaN.
+    pub(crate) fn is_better(self, a: f64, b: f64) -> bool {
+        self.cost(a) < self.cost(b)
+    }
+
+    /// Moves `fitness` by `amount` in the direction that makes it worse.
+    pub(crate) fn worsen(self, fitness: f64, amount: f64) -> f64 {
+        match (self.problem_solving, self.target) {
+            (ProblemSolving::Maximization, _) => fitness - amount,
+            (ProblemSolving::FixedFitness, Some(target)) if fitness < target => fitness - amount,
+            _ => fitness + amount,
+        }
+    }
+}
+
+impl LimitConfiguration {
+    /// The goal of a run. The survivor operators read a missing target as 0.0 too.
+    pub(crate) fn goal(&self) -> Goal {
+        Goal {
+            problem_solving: self.problem_solving,
+            target: Some(self.fitness_target.unwrap_or(0.0)),
+        }
+    }
+}
+
 impl fmt::Display for ProblemSolving {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
@@ -410,8 +492,9 @@ pub struct GaConfiguration {
     /// Optional RNG seed for reproducible runs.
     ///
     /// When set, all random number generators in operators are seeded
-    /// deterministically from this value. Two runs with the same seed
-    /// (and the same thread count) will produce identical results.
+    /// deterministically from this value. A seeded `Ga`, `IslandGa`, `Nsga2Ga` or
+    /// `IslandNsga2Ga` run gives the same result at any rayon thread count.
+    /// `IslandGa` takes its seed from the configuration of island 0.
     pub(crate) rng_seed: Option<u64>,
     /// Optional crossover operator portfolio for AOS.
     /// When `Some(Vec<Crossover>)`, AOS selects among these operators dynamically.

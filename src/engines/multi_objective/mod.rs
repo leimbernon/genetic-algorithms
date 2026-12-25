@@ -40,6 +40,7 @@
 //! | [`ObjectiveFn<G>`] | Closure signature `fn(&[G]) -> f64` for one objective. |
 //! | [`ParetoIndividual<U>`](pareto::ParetoIndividual) | Chromosome + objective vector + rank + crowd + violation. |
 //! | [`ParetoFront<U>`](pareto::ParetoFront) | Ordered collection of non-dominated individuals. |
+//! | [`RunOutcome<F>`] | Front plus generations evolved and termination cause, returned by the NSGA-II `run_with_callback`. |
 //!
 //! NSGA-II re-exports these symbols via `pub use crate::multi_objective::*`
 //! for full backward compatibility — existing user code that uses paths like
@@ -48,6 +49,9 @@
 pub mod indicators;
 pub mod non_dominated_sort;
 pub mod pareto;
+mod run_outcome;
+
+pub use run_outcome::RunOutcome;
 
 /// Direction of optimization for a single objective.
 ///
@@ -60,6 +64,15 @@ pub enum ObjectiveDirection {
     Minimize,
     /// Maximize this objective (higher is better).
     Maximize,
+}
+
+/// The objectives as costs, where lower is better whatever the direction.
+pub(crate) fn costs(objectives: &[f64], directions: &[ObjectiveDirection]) -> Vec<f64> {
+    let cost = |(&value, direction): (&f64, &ObjectiveDirection)| match direction {
+        ObjectiveDirection::Minimize => value,
+        ObjectiveDirection::Maximize => -value,
+    };
+    objectives.iter().zip(directions).map(cost).collect()
 }
 
 /// Type alias for a single objective function shared across multi-objective engines.

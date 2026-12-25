@@ -7,11 +7,10 @@ testing is integrated into CI for the `genetic_algorithms` crate.
 ## Test Framework and Setup
 
 The project uses Rust's built-in test harness (`cargo test`) with no external test framework.
-Benchmarks use [Criterion](https://github.com/bheisler/criterion.rs) (`criterion = "0.8.2"`,
-declared as a dev-dependency).
+Benchmarks use [divan](https://crates.io/crates/divan), a dev-dependency.
 
 No special setup is required before running tests beyond installing the Rust toolchain at the
-minimum supported version (`rust-version = "1.81.0"`) and running `cargo build`.
+minimum supported version (`rust-version = "1.95"`) and running `cargo build`.
 
 Some test files depend on optional feature flags:
 
@@ -67,7 +66,7 @@ Two integration suites at the top level of `tests/` cover the v3.0.0 features en
 | [`tests/gp.rs`](../tests/gp.rs) | Genetic Programming engine — custom `GpNode` impls, ramped half-and-half initialization, subtree/point/hoist mutation, subtree crossover with bloat retry, `GpGa` end-to-end runs, `MathNode` / `BoolNode` built-ins, serde checkpointing of tree chromosomes |
 | [`tests/test_variable_length.rs`](../tests/test_variable_length.rs) | Variable-length chromosomes — `ChromosomeLength::{Fixed, Variable}` enforcement, `Mutation::Insertion` / `Mutation::Deletion` operators, `Crossover::VariableLength(Trim/Pad)` alignment, parsimony pressure via `with_length_penalty`, variable-length-aware extension regrowth |
 
-**Run benchmarks (Criterion):**
+**Run benchmarks:**
 
 ```bash
 cargo bench
@@ -87,7 +86,7 @@ blocks inside implementation files.
 
 **Directory layout:**
 
-```
+```text
 tests/
   structures.rs                        # Shared Gene / Chromosome fixtures (re-used across suites)
   test_engines.rs                      # Module file wiring engine sub-tests
@@ -152,7 +151,7 @@ tests/
 rather than redeclaring them. The module is exposed as `mod structures;` in the top-level module
 files (`test_engines.rs`, `test_operations.rs`).
 
-```rust
+```rust,ignore
 // Inside tests/engines/test_ga.rs
 use crate::structures::{Chromosome, Gene};
 ```
@@ -163,7 +162,7 @@ use crate::structures::{Chromosome, Gene};
 ```rust
 #[cfg(feature = "serde")]
 #[test]
-fn test_checkpoint_roundtrip() { … }
+fn test_checkpoint_roundtrip() {}
 ```
 
 For files where every test requires a feature, apply the gate at the file level with
@@ -190,11 +189,13 @@ Tests are executed in two separate GitHub Actions workflows on every pull reques
 - Note: runs with default features only; serde, observer, and visualization feature flags are
   not tested in CI automatically.
 
-**`rust-clippy.yml` — Lint Check** (`clippy_check` job)
+**`rust-clippy.yml` — Lint Check** (`clippy_check` and `clippy_no_default` jobs)
 - Trigger: pull request (all branches)
 - Runner: `ubuntu-latest`
-- Steps: `cargo clippy --all-targets --all-features --message-format=json`, results uploaded
-  as a SARIF report to the GitHub Security tab via `github/codeql-action/upload-sarif`.
+- `clippy_check`: `cargo clippy --all-targets --all-features --message-format=json`, results
+  uploaded as a SARIF report to the GitHub Security tab via `github/codeql-action/upload-sarif`.
+- `clippy_no_default`: `cargo clippy --all-targets --no-default-features -- -D warnings`. Any
+  warning fails the job, which is its own check on the pull request. It uploads no SARIF report.
 
 PRs must pass both workflows before merging. Additionally, the project convention (see
 `CLAUDE.md`) requires that the following commands all succeed locally before submitting a PR:

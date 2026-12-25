@@ -34,52 +34,6 @@ fn self_adaptive_sigma_min_enforced() {
     }
 }
 
-// Stochastic acceptance probe — the assertion is probabilistic, not deterministic.
-// `crate::rng::make_rng()` reads a process-global seed, so setting `rng::set_seed`
-// inside the test would leak into other tests running concurrently. Run manually
-// with `cargo test -- --ignored self_adaptive_sigma_spread_evolves` when validating
-// the self-adaptive Gaussian sigma random walk.
-#[test]
-#[ignore]
-fn self_adaptive_sigma_spread_evolves() {
-    // All sigmas start equal. After many mutations the independent per-dimension local
-    // noise (tau term) causes dimensions to diverge: some collapse toward sigma_min,
-    // others grow large. The log-normal random walk has a constant median but growing
-    // variance, so spread (max/min ratio >> 1) is virtually guaranteed after 200 steps
-    // with tau = 0.5 (the ES default for n=8 is 1/sqrt(2n) ≈ 0.25, so 0.5 is aggressive).
-    let mut c = build_f64_chromosome(8);
-    c.set_strategy_params(vec![0.5; 8]);
-
-    let tau = 0.5;
-    let tau_prime = 0.5;
-    let sigma_min = 1e-5;
-
-    for _ in 0..200 {
-        let _ = self_adaptive_gaussian_mutation(&mut c, tau, tau_prime, sigma_min, None);
-    }
-
-    let sigmas = c.strategy_params();
-    let final_max = sigmas.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-    let final_min = sigmas.iter().cloned().fold(f64::INFINITY, f64::min);
-
-    // With 8 independent dimensions and 200 steps of log-normal evolution, the
-    // spread between the highest and lowest sigma is virtually certain to exceed 10x.
-    assert!(
-        final_max > final_min * 10.0,
-        "Sigma spread should have occurred across dimensions. Max={}, Min={}, All={:?}",
-        final_max,
-        final_min,
-        sigmas
-    );
-    // sigma_min must always be enforced
-    assert!(
-        final_min >= sigma_min,
-        "No sigma should drop below sigma_min={}. Got {}",
-        sigma_min,
-        final_min
-    );
-}
-
 #[test]
 fn self_adaptive_gaussian_returns_error_for_non_self_adaptive() {
     let mut binary_chrom = BinaryChromosome::new();

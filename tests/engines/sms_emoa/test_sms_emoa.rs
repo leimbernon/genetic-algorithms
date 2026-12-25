@@ -8,16 +8,18 @@ use genetic_algorithms::sms_emoa::SmsEmoaGa;
 use genetic_algorithms::traits::{ChromosomeT, ConfigurationT, LinearChromosome, VectorFitness};
 use std::borrow::Cow;
 
-// Custom 2-objective chromosome using RangeGenotype<f64> genes.
-// f1 = dna[0].value, f2 = 1.0 - dna[0].value (simple conflicting objectives)
+// Custom M-objective chromosome using RangeGenotype<f64> genes.
+// The first M-1 objectives are the first M-1 gene values; the last one is
+// (M-1) minus their sum, so the objectives conflict. For M = 2 this is
+// f1 = dna[0].value, f2 = 1.0 - dna[0].value.
 #[derive(Debug, Clone, Default)]
-struct TwoObjRangeChromosome {
+struct ObjRangeChromosome<const M: usize> {
     dna: Vec<RangeGenotype<f64>>,
     fitness: f64,
     fitness_values: Vec<f64>,
 }
 
-impl ChromosomeT for TwoObjRangeChromosome {
+impl<const M: usize> ChromosomeT for ObjRangeChromosome<M> {
     type Gene = RangeGenotype<f64>;
     fn fitness(&self) -> f64 {
         self.fitness
@@ -33,14 +35,17 @@ impl ChromosomeT for TwoObjRangeChromosome {
         0
     }
     fn calculate_fitness(&mut self) {
-        let f1 = self.dna.first().map(|g| g.value).unwrap_or(0.0);
-        let f2 = 1.0 - f1;
-        self.fitness_values = vec![f1, f2];
-        self.fitness = f1;
+        let mut values: Vec<f64> = (0..M - 1)
+            .map(|i| self.dna.get(i).map(|g| g.value).unwrap_or(0.0))
+            .collect();
+        let last = (M - 1) as f64 - values.iter().sum::<f64>();
+        values.push(last);
+        self.fitness = values[0];
+        self.fitness_values = values;
     }
 }
 
-impl LinearChromosome for TwoObjRangeChromosome {
+impl<const M: usize> LinearChromosome for ObjRangeChromosome<M> {
     fn dna(&self) -> &[Self::Gene] {
         &self.dna
     }
@@ -59,7 +64,7 @@ impl LinearChromosome for TwoObjRangeChromosome {
     }
 }
 
-impl VectorFitness for TwoObjRangeChromosome {
+impl<const M: usize> VectorFitness for ObjRangeChromosome<M> {
     fn fitness_values(&self) -> &[f64] {
         &self.fitness_values
     }
@@ -68,9 +73,15 @@ impl VectorFitness for TwoObjRangeChromosome {
     }
 }
 
-impl genetic_algorithms::operations::mutation::ValueMutable for TwoObjRangeChromosome {}
-impl genetic_algorithms::traits::OperatorCompat for TwoObjRangeChromosome {}
-impl genetic_algorithms::traits::RealValuedMutation for TwoObjRangeChromosome {}
+impl<const M: usize> genetic_algorithms::operations::mutation::ValueMutable
+    for ObjRangeChromosome<M>
+{
+}
+impl<const M: usize> genetic_algorithms::traits::OperatorCompat for ObjRangeChromosome<M> {}
+impl<const M: usize> genetic_algorithms::traits::RealValuedMutation for ObjRangeChromosome<M> {}
+
+type TwoObjRangeChromosome = ObjRangeChromosome<2>;
+type ThreeObjRangeChromosome = ObjRangeChromosome<3>;
 
 // --- Validation tests ---
 
@@ -182,6 +193,37 @@ fn test_sms_emoa_run_produces_pareto_front() {
     let front = sms.run().expect("SMS-EMOA run failed");
     assert!(!front.is_empty(), "Pareto front must not be empty");
     assert!(front.individuals.iter().any(|ind| ind.rank == 0));
+}
+
+#[test]
+fn test_sms_emoa_run_three_objectives() {
+    let config = SmsEmoaConfiguration::new()
+        .with_num_objectives(3)
+        .with_population_size(8)
+        .with_max_generations(5);
+    let ga_config = GaConfiguration::default()
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(3));
+
+    let alleles = vec![RangeGenotype::new(0, vec![(0.0_f64, 1.0_f64)], 0.0_f64)];
+    let alleles_clone = alleles.clone();
+
+    let mut sms = SmsEmoaGa::<ThreeObjRangeChromosome>::new(config, ga_config)
+        .with_alleles(alleles)
+        .with_initialization_fn(move |n, _| {
+            genetic_algorithms::initializers::range_random_initialization(n, Some(&alleles_clone))
+        })
+        .build()
+        .expect("Failed to build SmsEmoaGa");
+
+    let front = sms.run().expect("SMS-EMOA run with 3 objectives failed");
+    assert!(!front.is_empty(), "Pareto front must not be empty");
+    assert!(
+        front
+            .individuals
+            .iter()
+            .all(|ind| ind.chromosome.fitness_values().len() == 3),
+        "every individual must have 3 objectives"
+    );
 }
 
 #[test]

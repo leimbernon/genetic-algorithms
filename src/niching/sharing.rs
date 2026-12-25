@@ -182,12 +182,32 @@ pub fn apply_fitness_sharing_with_dna<G, F>(
 ) where
     F: Fn(&[G], &[G]) -> f64,
 {
+    share_with_dna(
+        fitness_values,
+        dna_slices,
+        distance_fn,
+        sigma_share,
+        alpha,
+        |fitness, niche_count| fitness / niche_count,
+    );
+}
+
+/// Replaces each fitness by `share(fitness, niche_count)`.
+pub(crate) fn share_with_dna<G, F>(
+    fitness_values: &mut [f64],
+    dna_slices: &[&[G]],
+    distance_fn: F,
+    sigma_share: f64,
+    alpha: f64,
+    share: impl Fn(f64, f64) -> f64,
+) where
+    F: Fn(&[G], &[G]) -> f64,
+{
     let n = fitness_values.len();
     if n == 0 {
         return;
     }
 
-    let raw_fitnesses: Vec<f64> = fitness_values.to_vec();
     let mut niche_counts = vec![0.0f64; n];
 
     for i in 0..n {
@@ -203,7 +223,7 @@ pub fn apply_fitness_sharing_with_dna<G, F>(
 
     for i in 0..n {
         if niche_counts[i] > 0.0 {
-            fitness_values[i] = raw_fitnesses[i] / niche_counts[i];
+            fitness_values[i] = share(fitness_values[i], niche_counts[i]);
         }
     }
 

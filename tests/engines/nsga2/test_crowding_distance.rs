@@ -44,3 +44,29 @@ fn test_crowding_distance_same_values() {
     assert!(crowding[2].is_infinite());
     // Middle one stays at 0 since range is 0
 }
+
+/// NaN objectives sort last. As "equal to everything" they broke the total order that
+/// `sort_by` asks for, which may panic, and scrambled the finite neighbours.
+#[test]
+fn test_crowding_distance_nan_does_not_disturb_finite_order() {
+    let n = 200usize;
+    let column: Vec<f64> = (0..n)
+        .map(|i| {
+            if i % 3 == 0 {
+                f64::NAN
+            } else {
+                ((i * 7919) % n) as f64
+            }
+        })
+        .collect();
+    let objectives: Vec<Vec<f64>> = column.iter().map(|&v| vec![v]).collect();
+    let refs: Vec<&[f64]> = objectives.iter().map(|v| v.as_slice()).collect();
+    let mut crowding = vec![0.0; n];
+    assign_crowding_distance(&refs, &mut crowding);
+
+    let smallest = (0..n)
+        .filter(|&i| !column[i].is_nan())
+        .min_by(|&a, &b| column[a].total_cmp(&column[b]))
+        .unwrap();
+    assert!(crowding[smallest].is_infinite());
+}

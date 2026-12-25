@@ -9,12 +9,48 @@ pub mod mass_degeneration;
 pub mod mass_extinction;
 pub mod mass_genesis;
 
-use crate::configuration::ProblemSolving;
+use crate::configuration::{Goal, ProblemSolving};
 use crate::error::GaError;
 use crate::extension::configuration::ExtensionConfiguration;
 use crate::traits::{ExtensionOperator, LinearChromosome};
 
 use super::Extension;
+
+/// Applies `method`, ranking the individuals by `goal`.
+pub(crate) fn apply_for<U: LinearChromosome>(
+    method: Extension,
+    chromosomes: &mut Vec<U>,
+    population_size: usize,
+    goal: Goal,
+    config: &ExtensionConfiguration,
+) {
+    match method {
+        Extension::Noop => {}
+        Extension::MassExtinction => {
+            mass_extinction::mass_extinction_for(
+                chromosomes,
+                population_size,
+                goal,
+                config.survival_rate,
+                config.elite_count,
+            );
+        }
+        Extension::MassGenesis => {
+            mass_genesis::mass_genesis_for(chromosomes, goal);
+        }
+        Extension::MassDegeneration => {
+            mass_degeneration::mass_degeneration_for(
+                chromosomes,
+                goal,
+                config.mutation_rounds,
+                config.elite_count,
+            );
+        }
+        Extension::MassDeduplication => {
+            mass_deduplication::mass_deduplication_for(chromosomes, goal);
+        }
+    }
+}
 
 impl ExtensionOperator for Extension {
     fn apply_extension<U: LinearChromosome>(
@@ -24,32 +60,13 @@ impl ExtensionOperator for Extension {
         problem_solving: ProblemSolving,
         config: &ExtensionConfiguration,
     ) -> Result<(), GaError> {
-        match self {
-            Extension::Noop => {}
-            Extension::MassExtinction => {
-                mass_extinction::mass_extinction(
-                    chromosomes,
-                    population_size,
-                    problem_solving,
-                    config.survival_rate,
-                    config.elite_count,
-                );
-            }
-            Extension::MassGenesis => {
-                mass_genesis::mass_genesis(chromosomes, problem_solving);
-            }
-            Extension::MassDegeneration => {
-                mass_degeneration::mass_degeneration(
-                    chromosomes,
-                    problem_solving,
-                    config.mutation_rounds,
-                    config.elite_count,
-                );
-            }
-            Extension::MassDeduplication => {
-                mass_deduplication::mass_deduplication(chromosomes, problem_solving);
-            }
-        }
+        apply_for(
+            *self,
+            chromosomes,
+            population_size,
+            problem_solving.into(),
+            config,
+        );
         Ok(())
     }
 }

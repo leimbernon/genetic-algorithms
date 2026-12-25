@@ -1,7 +1,7 @@
 //! Quality indicators for multi-objective optimization.
 //!
 //! This module provides pure functions for evaluating multi-objective solution
-//! sets: [`hypervolume`] (2D Lebesgue measure), [`generational_distance`],
+//! sets: [`hypervolume`] (exact Lebesgue measure for 2 or more objectives), [`generational_distance`],
 //! [`inverted_generational_distance`], and [`spread`] (Deb et al. 2002).
 //!
 //! All functions return `Result<f64, GaError>`. Input validation fails fast:

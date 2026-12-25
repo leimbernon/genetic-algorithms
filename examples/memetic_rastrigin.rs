@@ -62,7 +62,7 @@ fn run_ga(name: &str, use_local_search: bool) -> f64 {
         .with_fitness_fn(rastrigin_fitness)
         .with_selection_method(Selection::Tournament)
         .with_crossover_method(Crossover::Uniform)
-        .with_mutation_method(Mutation::Gaussian(GaussianParams { sigma: None }))
+        .with_mutation_method(Mutation::Gaussian(GaussianParams { sigma: Some(0.5) }))
         .with_problem_solving(ProblemSolving::Minimization)
         .with_survivor_method(Survivor::Fitness)
         .with_max_generations(MAX_GENERATIONS)

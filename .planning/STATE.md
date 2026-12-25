@@ -1,138 +1,111 @@
 ---
 gsd_state_version: "1.0"
-milestone: v3.1.0
-milestone_name: f32 Support & Pluggable Local Search
-current_phase: 85
-current_phase_name: f32 for Real-Valued Operators & Engines
-status: verifying
-stopped_at: Phase 89 complete, ready to verify Phase 85
-last_updated: "2026-12-14T13:57:26.612Z"
-last_activity: 2026-12-14
-last_activity_desc: Phase 89 complete, transitioned to Phase 85
-state_head: 4ebace81fd98abdb74657dec161e6a50f69112fb
+milestone: v3.2.0
+milestone_name: Run Control, Reproducibility & Constraint Fixes
+current_phase: 99
+current_phase_name: Multi-Objective Fitness as Closures
+status: planning
+stopped_at: Phase 98 complete, ready to plan Phase 99
+last_updated: "2026-12-25T16:14:50.217Z"
+last_activity: 2026-12-25
+last_activity_desc: Phase 98 complete, transitioned to Phase 99
+state_head: b9f8d99f53fd768026b635844225dba3c9c0511a
 progress:
-  total_phases: 5
-  completed_phases: 4
-  total_plans: 26
-  completed_plans: 26
-  percent: 80
+  total_phases: 16
+  completed_phases: 10
+  total_plans: 33
+  completed_plans: 33
+  percent: 63
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-10)
+See: .planning/PROJECT.md (updated 2026-12-25)
 
 **Core value:** Users can solve complex optimization problems with composable, performant genetic algorithms — without fighting the library
-**Current focus:** Phase 89 — Permutation Local Search & TSP Memetic Example
+**Current focus:** Phase 99 — Multi-Objective Fitness as Closures
 
 ## Current Position
 
-Milestone: v3.1.0 — f32 Support & Pluggable Local Search (Phases 85-89)
-Phase: 85 — f32 for Real-Valued Operators & Engines
-Plan: 5
-Status: Phase complete — ready for verification
-Last activity: 2026-12-14 — Phase 89 complete, transitioned to Phase 85
+Phase: 99 — Multi-Objective Fitness as Closures
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-25 — Phase 98 complete, transitioned to Phase 99
 
-Progress: [████████░░] 80%
-
-Tracks: f32 (85 → 86) and local search (87 → 88 → 89) are independent and may run in parallel; the local-search chain is strict.
+Progress: [██████░░░░] 63%
 
 ## Accumulated Context
 
-### Decisions
+### Decisions (v3.2.0 — locked at roadmap creation)
 
-- v3.0.0: GaError::InternalError(String) is the canonical variant for violated internal invariants (poisoned mutexes); mutex callers use map_err propagation, never unwrap/expect
-- v2.3.0: `#[path]` re-exports in lib.rs are the canonical non-breaking restructure pattern — no semver bump needed
-- v2.3.0: `mod.rs` directory form required when restructured modules have nested submodules
-- v2.3.0: New engines land in `src/engines/` with their own subdirectory; `src/lib.rs` adds the re-export
-- v2.3.0: `DeGene` trait extension pattern for engines requiring type-specific arithmetic (f64)
-- v2.4.0: Observer wiring uses same `Option<Arc<dyn GaObserver<U>>>` pattern as `ga.rs` — zero overhead when None, no per-engine sub-traits
-- v2.4.0: Observer import path is `use crate::observer::GaObserver` (not `crate::observe::observer::GaObserver`) — lib.rs re-exports via `#[path]` alias
-- v2.4.0: normalize_st uses ASF-based intercepts with degenerate-nadir fallback + epsilon clamp for DTLZ2 and sparse-population safety
-- v2.4.0: SMS-EMOA uses steady-state (mu+1) with hypervolume contribution removal; IBEA uses pairwise I_eps+ indicator with exponential scaling
-- v3.0.0: Architecture audit goes first — its decisions shape how new types (Strategy trait, advanced genotypes, variable-length chromosomes) are designed
-- v3.0.0: `ChromosomeT` splits into `ChromosomeT` (minimal core) and `LinearChromosome: ChromosomeT` (flat-slice contract) — `TreeChromosome: ChromosomeT` is a parallel branch, never a subtrait of `LinearChromosome`
-- v3.0.0: `MultiCaseFitness: ChromosomeT` locked in Phase 50 before Phase 53 — reused by `GpChromosome` for GP program synthesis
-- v3.0.0: No new external crates required except conditional `serde_stacker` (gated behind existing `serde` feature flag) — verify wasm32 compatibility before committing
-- v3.0.0: `GpGa<U: TreeChromosome>` is a separate engine from `Ga<U: LinearChromosome>` — GP loop differences (ramped init, bloat control, depth limits) do not belong in the standard GA hot path
-- v3.0.0: `Box<N>` recursive enum for tree nodes (rejected arena crates) — subtree clone is O(subtree), not O(arena); arena index-remapping across arenas is too complex
-- [Phase ?]: .planning/phases/71-per-operator-mutation-params/71-01-SUMMARY.md
-- [Phase ?]: v3.0.0: Mutation and all *Params structs derive Copy (D-01); MutationConfiguration derives Copy (D-02) — zero-runtime-cost prerequisite for Plan 02 clone elimination
-- [Phase ?]: v3.0.0: offspring_buf allocated once before generation loop (Vec::with_capacity(population_size * 2)) and reused each generation via parent_crossover out: &mut Vec<U> (D-07/D-08/D-09)
-- [Phase ?]: v3.0.0: Uncrossed pairs produce no offspring — return Ok(Vec::new()) when crossover probability roll fails (D-04/D-05); offspring = crossed_pairs * 2 per generation
-- [Phase ?]: v3.0.0: 1-child multi-parent crossover fallback uses parent_2 not parent_1 (D-06)
-- [Phase ?]: v3.0.0: extract_elite returns Vec<usize> indices (D-10) — allocation-free extract phase; caller clones from pre-survivor-selection snapshot
-- [Phase ?]: v3.0.0: Discretionary local-search clone retained — >=10 elimination target met exactly (10 of 19); parallel-path clone architecturally required for rayon
-- [Phase ?]: with_fitness_fn trigger pattern for calculate_fitness during init
-- [Phase 85]: Plan 85-01: multi-entry Range<f32>::with_real_value clamps to the envelope (min lo, max hi); bounds() stays first-entry (D-05). Flagged costly assumption A2.
-- [Phase 85]: Plan 85-01: f64 to_bits fingerprints (tests/test_f64_fingerprint.rs, commit 531e656) are enforced only on macos-aarch64; goldens guard other platforms.
-- [Phase 87]: 87-04: local_search_step and refine_offspring require U::Gene: Debug (hash_dna for the untouched-individual exemption)
-- [Phase 87]: 87-05: FixedFitness penalties stay additive; only Maximization subtracts. Local search wraps the raw function with constraints::penalize only when constraint fns and a strategy exist
-- [Phase 89]: 89-01: pair-index decode is an O(n) row walk (no allocation); single-stage and Mixed neighbourhoods share one VND stage loop; BestImprovement applies the best already-evaluated move even when a pass is cut short
-- [Phase 89]: 89-02: SimulatedAnnealing T0 auto-calibrated from sampled uphill losses (chi0 0.4), cooling alpha = ratio^(1/max_iterations), best-so-far returned, max_iterations counts proposals only
-- [Phase 89]: 89-03: penalties_active true only when constraint fns AND a non-None PenaltyStrategy are configured; delta evaluations counted per candidate regardless of outcome with saturating adds; LocalSearchStats.improved counts strict improvements only
-- [Phase 89]: 89-04: MoveDelta hook counts only Some answers; D-03 final re-evaluation restores start when not strictly better; MoveEvaluation drops used_delta
-- [Phase 89]: 89-05: custom operator wins over enum in local_search_check; only requires_permutation() operators are type-checked
-- [Phase 89]: 89-06: SA default target_acceptance 0.4 -> 0.3 from TSP sweep; HC defaults (1000/500) and final_temperature_ratio 0.01 kept
-- [Phase 89]: 89-07: example closing sentence is computed from the run so it cannot overclaim a memetic win; run hint is RUST_LOG=debug because LogObserver logs local-search stats at debug
+- v3.2.0: Additive-only minor release — `run()` signatures unchanged; run outcome via `generations_evolved()` / `termination_cause()` accessors; reuse existing `TerminationCause` variants, add none (RUN-06)
+- v3.2.0: Per-run RNG is owned by the engine, shared by `Ga` / `IslandGa` / `Nsga2Ga`, built on `rng::make_rng_stream(seed, generation, index)`; `rng::set_seed` / `make_rng` stay as a compatibility shim; unseeded behaviour unchanged (RNG-01, RNG-03, RNG-04, RNG-06)
+- v3.2.0: `Nsga2Ga` / island NSGA-II wall-clock limit is a new `Option` config field + builder, default `None`; checked once per generation, gated off on wasm32 (RUN-01..03)
+- v3.2.0: Scope fence — #301 (run control for NSGA-III / MOEA/D / SPEA2 / SMS-EMOA / IBEA) and per-run RNG for DE, Scatter, Cellular, ALPS, CMA-ES, PSO, EDA and the other MO engines stay out
+- v3.2.0: Phase order 90 (MSRV) → 91 (constraints) ∥ 92 (run control) → 93 (Ga RNG, after 91) → 94 (Island/NSGA-II RNG, after 92 and 93). 91 and 92 share no files; 93 and 92 share no files; 91 and 93 share the Ga run loops; 92 and 94 share the island / NSGA-II run loops
+- v3.2.0: RNG-05 (cross-run isolation) and RNG-06 (shim + documented numeric change) are owned by Phase 93; Phase 94 re-checks isolation on the other engines and extends the CHANGELOG/MIGRATION entry
+- v3.2.0: #300 spans Phases 92-94 — close the GitHub issue only after Phase 94 is verified
 
-### Decisions (v3.1.0 — locked at roadmap creation)
+### Decisions (v3.1.0)
 
-- v3.1.0: Zero new dependencies; stay on rand 0.9, metrics 0.24, MSRV 1.81. Additive-only minor release (new traits, builder methods, `Copy`-payload enum variants, `#[serde(default)]` fields, default no-op observer hooks)
+- v3.1.0: Zero new dependencies; stayed on rand 0.9, metrics 0.24, MSRV 1.81 (MSRV rises to 1.95 in v3.2.0). Additive-only minor release
 - v3.1.0: Local search sees **penalised** fitness — engine re-applies constraint penalties to the operator's result; operator receives the uncached raw fitness fn (LS-07)
-- v3.1.0: Legacy `HillClimbing` is **fixed** to honour `ProblemSolving::Maximization` and `LocalSearchConfiguration.hill_climbing`; CHANGELOG "fixed"; seeded results of existing memetic users change (RNG source moves to `ctx.rng`) (LS-09)
-- v3.1.0: **Strict error propagation on ALL local-search paths** (custom + legacy enum): first error by index stops the run with `GaError`, individual restored first, fitness-fn `.expect()` becomes `ConfigurationError`; CHANGELOG "changed" (LS-08). Supersedes research recommendation to silent-skip the legacy path
+- v3.1.0: Legacy `HillClimbing` is **fixed** to honour `ProblemSolving::Maximization` and `LocalSearchConfiguration.hill_climbing` (LS-09)
+- v3.1.0: **Strict error propagation on ALL local-search paths**: first error by index stops the run with `GaError`, individual restored first (LS-08)
 - v3.1.0: **Delta-evaluation hook ships in v3.1.0** — optional, falls back to full evaluation on `None`, structs not enum variants (PLS-04)
 - v3.1.0: `LocalSearchContext` carries `problem_solving`, is `#[non_exhaustive]` with `new(..)`, has `is_better`/`expired` helpers (LS-02)
 - v3.1.0: `best_delta` positive = improvement for Min and Max; initialised `0.0`; always finite; measured before Baldwinian restore (LSS-02)
 - v3.1.0: Configured-but-skipped generations report `Some(zeroed)` `LocalSearchStats`; `None` only when LS is off (LSS-01)
-- v3.1.0: GP f32 via additive `MathNode32`; `GpNode` trait unchanged; fitness stays f64; generic GP value type deferred to v4 (GPF-01)
+- v3.1.0: GP f32 via additive `MathNode32`; `GpNode` trait unchanged; fitness stays f64 (GPF-01)
 - v3.1.0: Local-search operator `Arc<dyn ChromosomeLocalSearch<U>>` lives on the `Ga` struct, never in `GaConfiguration`; adapters for the legacy enum are concrete, never a blanket impl
 - v3.1.0: Per-call RNG is a pure keyed derivation `rng::make_rng_stream(seed, generation, index)` that never touches the global `COUNTER`
 - v3.1.0: f32 engine internals (CMA-ES/PSO/EDA/DE state) stay f64; clamp in f64 then narrow to f32; f32 impls are added beside f64 code so golden-test RNG order is untouched
-- v3.1.0: Extract-then-extend — the duplicated memetic block moves verbatim into `src/engines/ga/memetic.rs` as a behaviour-preserving step before any new behaviour (first plan of Phase 87)
+- v3.1.0: Extract-then-extend — the duplicated memetic block moved verbatim into `src/engines/ga/memetic.rs` as a behaviour-preserving step before any new behaviour
+- v3.1.0 Phase 85: f64 `to_bits` fingerprints (`tests/test_f64_fingerprint.rs`) are enforced only on macos-aarch64; goldens guard other platforms. Phase 93 must re-pin them deliberately
+- v3.1.0 Phase 87: `local_search_step` and `refine_offspring` require `U::Gene: Debug` (hash_dna for the untouched-individual exemption)
+- v3.1.0 Phase 87: `FixedFitness` penalties stay additive; only Maximization subtracts; local search wraps the raw function with `constraints::penalize` only when constraint fns and a strategy exist
+- v3.1.0 Phase 89: `penalties_active` true only when constraint fns AND a non-None `PenaltyStrategy` are configured; SA default `target_acceptance` is 0.3; `MoveDelta` hook counts only `Some` answers
 
-### Decisions (phase 59)
+### Decisions (v3.0.0 and earlier)
 
-- v3.0.0: IPOP-CMA-ES example uses DIMENSIONS=10, stagnation_threshold=50, max_restarts=3 — bounds example to at most 800 generations while demonstrating restart benefit on multimodal Rastrigin landscape
+- v3.0.0: `GaError::InternalError(String)` is the canonical variant for violated internal invariants (poisoned mutexes); mutex callers use `map_err` propagation, never `unwrap`/`expect`
+- v3.0.0: Architecture audit went first — `ChromosomeT` splits into minimal core and `LinearChromosome: ChromosomeT`; `TreeChromosome: ChromosomeT` is a parallel branch
+- v3.0.0: `GpGa<U: TreeChromosome>` is a separate engine from `Ga<U: LinearChromosome>`; `Box<N>` recursive enum for tree nodes
+- v3.0.0: `DeGene` hard-renamed to `RealGene` (`src/traits/real_gene.rs`); `CmaEngine` uses Jacobi eigendecomposition, WASM-compatible
+- v3.0.0: Mutation and all `*Params` structs derive `Copy`; `offspring_buf` allocated once before the generation loop and reused; uncrossed pairs produce no offspring
+- v3.0.0: `extract_elite` returns `Vec<usize>` indices; module deduplication via `pub use` re-export; parallel NDS threshold n >= 100
+- v3.0.0: `BatchFitnessEvaluator<U>` in `src/fitness/batch.rs`; batch+cache partition releases the Mutex before `evaluate_batch`
+- v2.4.0: Observer wiring uses `Option<Arc<dyn GaObserver<U>>>` — zero overhead when None; import path `use crate::observer::GaObserver`
+- v2.3.0: `#[path]` re-exports in lib.rs are the canonical non-breaking restructure pattern; `mod.rs` directory form required when restructured modules have nested submodules; new engines land in `src/engines/<name>/`
 
 ### Roadmap Evolution
 
 - 2026-05-19: Roadmap created — Phases 47-53 defined for v3.0.0
-- 2026-05-31: Phases 54 (N-ary selection) and 55 (VectorFitness) completed
-- 2026-06-01: Phase 56 (CMA-ES) complete; phases 57-65 added to ROADMAP with goals and success criteria; `DeGene` renamed to `RealGene`
-- 2026-12-10: v3.1.0 roadmap created — Phases 85-89 (f32 operators/engines, GP f32, LS foundation, LS stats/observer, permutation LS + TSP); 31/31 requirements mapped; v3.0.0 collapsed to an archive reference
+- 2026-06-01: Phase 56 (CMA-ES) complete; phases 57-65 added; `DeGene` renamed to `RealGene`
+- 2026-12-10: v3.1.0 roadmap created — Phases 85-89; 31/31 requirements mapped
+- 2026-12-15: v3.1.0 shipped
+- 2026-12-20: v3.2.0 roadmap created — Phases 90-94 (MSRV, constraints, run control, Ga RNG, Island/NSGA-II RNG); 20/20 requirements mapped (REQUIREMENTS.md total corrected from 19 to 20)
+- 2026-12-24: Phases 95-98 added to v3.2.0 for the issues opened after the pre-release audit: 95 (#303, #304), 96 (#305), 97 (#307), 98 (#306); 34/34 requirements mapped. PR #302 waits for them
+- 2026-12-24: Phases 95-98 replaced by 95-104 for issues #308-#312, in the order the user set: 95 (#308), 96 (#304), 97 (#305), 98 (#306), 99 (#309), 100 (#310), 101 (#311), 102 (#307), 103 (#312), 104 (#303 and docs audit); 48/48 requirements mapped. The context of the former Phase 95 is split between 96 (with D-01, `test_suite_s` report-only) and 104. PR #302 waits for all of them
+- Phase 96.1 inserted after Phase 96: Fix the Flaky Baldwinian Penalty Test (#313); fixed in 3c66655; 49/49 requirements mapped (URGENT)
 
-### Decisions (phase 56)
+### Pending Todos
 
-- v3.0.0: `DeGene` hard-renamed to `RealGene` in phase 56 — relocated to `src/traits/real_gene.rs`; `CmaEngine` and future real-valued engines use `U::Gene: RealGene` bound
-- v3.0.0: `CmaEngine` uses Jacobi eigendecomposition (no lapack) + Box-Muller sampling; WASM-compatible (no par_iter, no Instant)
-
-### Decisions (phase 60)
-
-- v3.0.0: `BatchFitnessEvaluator<U>` placed in `src/fitness/batch.rs`, re-exported via `src/lib.rs`
-- v3.0.0: CMA mutual-exclusivity for batch vs scalar is last-writer-wins (batch silently overrides scalar) — Ga uses stricter ConfigurationError because its `fitness_fn` is Optional
-- v3.0.0: `batch_evaluate_pop` structurally replicated on CmaEngine (not shared utility) — bounded footprint; extraction deferred to refactor phase
-- v3.0.0: batch+cache partition (D-06) releases Mutex before `evaluate_batch` call to avoid blocking during expensive GPU/remote evaluations (Pitfall 2 / T-60-05)
-
-### Decisions (phase 76)
-
-- v3.0.0: Module deduplication via `pub use` re-export: delete duplicate file, add `pub use` in mod.rs — eliminates code duplication so parallel improvements in shared module apply to all engines
-- v3.0.0: Parallel NDS threshold of n >= 100 chosen to balance parallelization overhead against speedup for typical multi-objective workloads
-- v3.0.0: `domination_count` derived by inverting `dominated_set` rather than from per-thread results — the parallel split means per-thread results only capture dominators j > i
-- v3.0.0: Cross-thread merge deduplication via `sort_unstable + dedup` prevents front extraction underflow from duplicate entries
+None yet.
 
 ### Blockers/Concerns
 
-- No blockers. Research flags to honour during planning:
-  - Phase 85 (MEDIUM): CMA-ES/PSO/Scatter re-read state from f32-quantised genes — convergence tolerances need empirical tuning
-  - Phase 86: short design spike to confirm f32 constants/terminals only (not f32-native evaluation)
-  - Phase 87: highest-risk refactor (memetic extraction) and the behaviour changes to legacy local search (HillClimbing fix, strict errors) — needs CHANGELOG entries
-  - Phase 88: `GenerationStats` struct-literal change (4 in-repo sites) — run `cargo semver-checks`
-- `.planning/config.json` is absent: `phase_id_convention` defaults to `sequential`; granularity assumed standard-to-fine (5 phases requested by orchestrator)
-- Cargo.toml version bump to 3.1.0 must be the first commit on `milestone/v3.1.0` before any phase work merges
+- No blockers. Risks to honour during planning:
+  - Phase 90: lint fixes for the new toolchain can touch many `src/` files — merge before other phases branch
+  - Phase 91: `process_constraints_population` is called only with generation 0 today; parents already hold adjusted fitness, so per-generation processing must not double-apply penalties. `apply_feasibility_rules` computes `worst_feasible` direction-blind; Adaptive window picks "best" with a max-fitness fold regardless of `ProblemSolving`
+  - Phase 92: no `on_run_end` call site found in `src/engines/island/` or `src/engines/nsga2/` — confirm run-end notification before wiring RUN-07
+  - [Phase 93] Done and UAT-verified 2026-12-24. Open info item: CHANGELOG had to mention that legacy `rng::set_seed` values >= 2^63 now seed instead of falling back to entropy — checked in the milestone docs audit
+  - [Audit 2026-12-24] Full pre-PR audit of code, docs and tests done; its fixes are in CHANGELOG `[3.2.0]`. Fixed in Phase 98 (#306): `MultiUniqueChromosome` works in no engine; `CmaObserver` / `PsoObserver` / `EdaObserver` are never called; roulette selection gives no couples when the total fitness is not positive; `SmsEmoaGa` works with 2 objectives only; `learning_rate` and `c` of `AosStrategy` have no effect; `MultiCaseFitness` and `GroupAware` are used by no engine; the last two traits are deprecated
+  - [Phase 93] Two pre-existing flaky tests under `--all-features` (see 93 deferred-items.md)
+  - [Phase 96] Flaky test `adaptive_prices_the_refined_objective_on_the_own_violation` (1-2 % of runs, older than Phase 96) fails the unit test job of PR #302 now and then; the test was at fault, not the engine; fixed and merged in Phase 96.1 (#313)
+- `.planning/config.json` is absent: `phase_id_convention` defaults to `sequential`; granularity assumed standard (5 phases)
 
 ## Deferred Items
 
@@ -142,62 +115,100 @@ Items acknowledged and deferred at milestone close on 2026-06-24:
 |----------|------|--------|
 | verification | Phase 67 VERIFICATION.md: human_needed | deferred |
 
+Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty only run on generation 0 (#297 → Phase 91).
+
 ## Session Continuity
 
-Last session: 2026-12-14T13:48:07.032Z
-Stopped at: Phase 89 complete, ready to verify Phase 85
+Last session: 2026-12-25T14:44:15.009Z
+Stopped at: Phase 98 complete, ready to plan Phase 99
 Resume file: None
 
-### Phase 86 Context Session (2026-12-10)
-
-Phase: 86 (GP with f32 Terminals) — CONTEXT gathered
-Decisions captured:
-
-- D-01: MathNode32 mirrors MathNode exactly (Add, Sub, Mul, ProtectedDiv, Const(f32), Var(usize))
-- D-02: Non-finite fitness sanitized to worst finite per ProblemSolving (min→f64::MAX, max→f64::MIN)
-- D-03: f32 eval_with_vars uses same name as f64 version (no clash on different concrete type)
-- D-04: Example is direct port of f64 gp_symbolic_regression.rs
-- D-05: MathNode32 derives Serde behind feature flag, mirroring MathNode pattern
-
-Deferred: transcendental functions, generic GP value type (v4), f32-native evaluation trait (v4)
-Next: /gsd-plan-phase 86
+Next: `/gsd-verify-work 98`, then `/gsd-discuss-phase 99`
 
 ## Performance Metrics
 
-| Phase | Plan | Duration | Notes |
-|-------|------|----------|-------|
-| Phase 70-replace-operator-downcasting P01 | 2min | 2 tasks | 3 files |
-| Phase 71 P01 | 50min | - tasks | - files |
-| Phase 75 P01 | 5min | 2 tasks | 2 files |
-| Phase 75 P02 | 7min | 3 tasks | 2 files |
-| Phase 75 P03 | 30min | 4 tasks | 14 files |
-| Phase 76 P01 | 1min | 1 task | 2 files |
-| Phase 76 P02 | 8min | 2 tasks | 3 files |
-| Phase 78 P01 | 5min | 3 tasks | 6 files |
-| Phase 80 P01 | 5min | 2 tasks | 2 files |
-| Phase Phase 80 PP02 | 2min | 1 task tasks | 1 file files |
-| Phase 80 P03 | 5min | 2 tasks | 2 files |
-**Per-Plan Metrics:**
-
 | Plan | Duration | Tasks | Files |
 |------|----------|-------|-------|
-| Phase 85 P01 | 20 min | 2 tasks | 6 files |
-| Phase 87 P01 | 25 min | 2 tasks | 3 files |
-| Phase 87 P02 | 15min | 3 tasks | 9 files |
-| Phase 87 P03 | 40min | 3 tasks | 9 files |
-| Phase 87 P04 | 55min | 3 tasks | 7 files |
-| Phase 87 P05 | 40min | 2 tasks | 6 files |
-| Phase 88 P02 | 45min | 3 tasks | 4 files |
-| Phase 88 P03 | 30min | 3 tasks | 8 files |
-| Phase 89 P01 | 45min | 3 tasks | 6 files |
-| Phase 89 P02 | 25min | 2 tasks | 4 files |
-| Phase 89 P03 | 25min | 3 tasks | 9 files |
-| Phase 89 P04 | 30min | 2 tasks | 5 files |
-| Phase 89 P05 | 25min | 2 tasks | 8 files |
-| Phase 89 P06 | 35min | 3 tasks | 5 files |
-| Phase 89 P07 | 40min | 3 tasks | 10 files |
+| Phase 90 P01 | 25min | 2 tasks | 2 files |
+| Phase 90 P02 | 40min | 2 tasks | 9 files |
+| Phase 90 P03 | 10min | 2 tasks | 7 files |
+| Phase 91 P01 | 18min | 3 tasks | 5 files |
+| Phase 91 P02 | 12min | 3 tasks | 5 files |
+| Phase 91 P03 | 25min | 2 tasks | 6 files |
+| Phase 92 P01 | 7min | 3 tasks | 9 files |
+| Phase 92 P02 | 8min | 3 tasks | 11 files |
+| Phase 92 P03 | 17min | 3 tasks | 11 files |
+| Phase 93 P01 | 40 min | 2 tasks | 8 files |
+| Phase 93 P02 | 55 min | 2 tasks | 4 files |
+| Phase 93 P03 | 50 min | 3 tasks | 8 files |
+| Phase 93 P04 | 35 min | 2 tasks | 2 files |
+| Phase 93 P05 | 25min | 2 tasks | 12 files |
+| Phase 93 P06 | 25 min | 2 tasks | 7 files |
+| Phase 94 P02 | 2min | 2 tasks | 3 files |
+| Phase 94 P01 | 4 min | 2 tasks | 5 files |
+| Phase 94 P03 | 7 min | 3 tasks | 11 files |
+| Phase 94 P04 | 16min | 3 tasks | 9 files |
+| Phase 95 P01 | 12 min | 3 tasks | 12 files |
+| Phase 95 P02 | 20 min | 3 tasks | 12 files |
+| Phase 96 P01 | 6 min | 2 tasks | 5 files |
+| Phase 96 P02 | 13 min | 2 tasks | 6 files |
+| Phase 97 P01 | 5 min | 3 tasks | 4 files |
+| Phase 97 P02 | 10 min | 2 tasks | 4 files |
+| Phase 98 P03 | 55 min | 3 tasks | 9 files |
+| Phase 98 P01 | 35 min | 3 tasks | 9 files |
+| Phase 98 P04 | 25 min | 2 tasks | 5 files |
+| Phase 98 P05 | 20 min | 2 tasks | 9 files |
+| Phase 98 P06 | 15min | 2 tasks | 3 files |
+| Phase 98 P02 | 25min | 2 tasks | 9 files |
+| Phase 98 P08 | 20min | 2 tasks | 5 files |
+| Phase 98 P07 | 75 min | 3 tasks | 6 files |
 
-## Operator Next Steps
+## Decisions
 
-- Run `/gsd-plan-phase 85` (f32 track) and/or `/gsd-plan-phase 87` (local-search track) — the two tracks are independent
-- First commit on `milestone/v3.1.0` must bump `Cargo.toml` to `3.1.0`
+- [Phase 90]: Stay on edition 2021; MSRV CI job pinned via dtolnay/rust-toolchain@1.95 with toolchain guard and resolver fallback
+- [Phase 90]: serde_stacker moved to dev-dependencies; serde feature no longer pulls it in (D-08)
+- [Phase 90]: manual_is_multiple_of fixed in 4 src spots, enabled by rust-version 1.95
+- [Phase 91]: Loaded or reused populations with constraint functions are re-evaluated and priced once at generation 1; infeasible rule fitness is capped one ulp beyond the worst feasible; constrained niching keeps un-shared fitness aside
+- [Phase 91]: [91-02] Adaptive coefficient: 1.1 step, floor 0.001, ceiling 1e12, unanimous window; re-pricing by (new - old) * violation, no fitness call; lexicase parents priced again after selection for every penalty strategy
+- [Phase 91]: 91-03: guide, CHANGELOG and MIGRATION describe what a user sees, with no internal helper names; docs/ARCHITECTURE.md history line keeps 11 and notes the two later submodules
+- [Phase 92]: IslandGa checks callback, fitness target, time limit, then migration per generation (Ga's order); Break at a coinciding stop reports CallbackRequested and no final callback call is made
+- [Phase 92]: on_island_run_terminated(cause, generations_evolved) is the IslandGaObserver run-end hook; run_control.rs (RunClock, CallbackCadence) is crate-private and shared with the NSGA-II engines
+- [Phase 92]: RunOutcome<F> returned by the NSGA-II run_with_callback; generic over the two distinct ParetoFront types, private fields plus accessors (92-02)
+- [Phase 92]: NSGA-II run order per generation: callback, time limit, then migration; no final callback call on other stops; hook on_nsga2_run_terminated (92-02)
+- [Phase 93]: Stream context is crate-private; a fork taken on the legacy path is transparent, so IslandGa/GpGa and direct callers keep 3.1 draws and Phase 92 pins stay put
+- [Phase 93]: Stage values 1-5 (Init, InitBatch, InitScore, Selection, Offspring) are an output contract pinned from the 93-05 re-pin on
+- [Phase 93]: 93-02: Regrowth is its own RNG stage (12), separate from Extension, because on_extension_triggered sits between the extension operator and the regrowth loop; survivor step stays outside every stage
+- [Phase 93]: Survivor sorts are stable (par_sort_by / sort_by) so the parallel and sequential builds order ties alike; cross_build_pin holds the OneMax fingerprints (D-07)
+- [Phase 93]: AOS picks each couple's operators in a sequential pre-pass in couple order under its own fork; rewards are returned per couple and recorded in couple order (D-08)
+- [Phase 93]: EdgeRecombination sorts unvisited neighbours so ties go to the smallest gene id (D-10)
+- [Phase 93]: 93-04: isolation tests passed on first run, no src change; make_rng_stream pinned at 0820f71 values; unseeded ga_run bench within 1.4 % of 0820f71
+- [Phase 93]: 93-05: PIN_ISLAND_GA did not move under the stable survivor sorts, so only the Ga f64 fingerprint (engine_ga), rastrigin golden and 8 local search fingerprints were re-pinned
+- [Phase 93]: 93-06: docs state the thread-count guarantee for Ga only; other engines keep the same-seed-and-thread-count caveat until Phase 94
+- [Phase 93]: 93-06: test_operations has two flaky tests (local_search contract_runs_under_every_strategy, lexicase diversity) at 0820f71 too; deferred, see deferred-items.md
+- [Phase 94]: 94-02: the lexicase diversity test is its own test binary on a one-thread pool; the local search contract test uses with_rng_seed(42); seeds, assertions and thresholds unchanged
+- [Phase 94]: 94-01: IslandGa roots its streams in the rng_seed of island 0 only; migration has its own stage keyed by generation and source island
+- [Phase 94]: 94-01: PIN_ISLAND_GA did not move, it is the fingerprint of the all-ones OneMax optimum; 94-04 has no new IslandGa value to pin
+- [Phase 94]: Nsga2Ga and IslandNsga2Ga reuse Stage::Init and Stage::Offspring; EngineTag values 0x8000_0000_0000_4e32 and 0x8000_0000_0049_4e32
+- [Phase 94]: IslandNsga2Ga applies the seed before it builds its islands
+- [Phase 94]: PIN_NSGA2 and PIN_ISLAND_GA do not move (saturated optima); only PIN_ISLAND_NSGA2 has a new value, 0xd3f7ec18a0f85725, for 94-04
+- [Phase 94]: Only PIN_ISLAND_NSGA2 was re-pinned; PIN_ISLAND_GA and PIN_NSGA2 keep their values because their pin problems end at the optimum and do not detect changed draws
+- [Phase 94]: Two flaky unseeded local search tests found by the phase gate are seeded with with_rng_seed(42); a minimization run that reaches 0 stops early
+- [Phase 95]: 95-01: LinearChromosome::check_operators (default Ok) is the engine hook; UniqueChromosome and MultiUniqueChromosome override it via operator_compat_check, no OperatorCompat bound on the engines (D-03)
+- [Phase 95]: 95-01: IslandGa checks every ga_configs entry after the migration_count loop and appends the config index; the NSGA-II engines return the check last in validate() (D-05, D-06, D-07)
+- [Phase 95]: 95-02: MIGRATION section titled after the three engines, since a section titled 'UniqueChromosome accepts other operators' already exists
+- [Phase 96]: log_disabled! macro (three arms, if false) replaces the four disabled log macros; arguments are used, never evaluated
+- [Phase 96]: test_suite_s is report-only in build-perf-gate; other metrics and 2% tolerance unchanged
+- [Phase 96]: 96-02: CHANGELOG records Phase 96; MIGRATION.md untouched since nothing changes for upgrading users
+- [Phase 97]: 97-01: migration pins use a binary fixture (4 islands, FullyConnected), captured before the D-08 refactor; PIN_ISLAND_NSGA2_NOISY added so the refactor is guarded by a pin that reaches island/nsga2.rs
+- [Phase 97]: 97-01: zdt1 golden compares the count line and 10 sampled front points to 4 decimals (10 of 100 points); limit stated in the file comment
+- [Phase 97]: WR-01 is closed by documentation: rayon gives the engine no way to set the context of a job it did not create; the workaround is a separate rayon pool for the other make_rng() work
+- [Phase 98]: CmaEngine, PsoEngine, EdaEngine and EdaRealEngine take their specific observer in a second slot (with_cma_observer, with_pso_observer, with_eda_observer); AllObserver unchanged (98-03, D-18)
+- [Phase 98]: CMA condition number is (d_max/d_min)^2 from the last decomposition; eigendecomposition hook not called on wasm32 (98-03, D-19)
+- [Phase 98]: PSO hook order per generation: personal bests in the sweep, velocity once, global best before on_new_best (98-03)
+- [Phase 98]: 98-01: template builder on Ga is named with_chromosome_template (user selection); missing template reported by MultiGroupPmx with a text naming the builder
+- [Phase 98]: 98-04: roulette and SUS keep the fitness as weight when none is negative and the total is positive and finite; otherwise the distance to the worst individual (D-14, D-15)
+- [Phase 98]: 98-05: hypervolume is exact for 2+ objectives with no limit; cost O(n^(d-1) log n) documented, not capped (D-16)
+- [Phase 98]: Rejuvenate clones the parent only when it has groups; other types keep U::new() plus the DNA so their results do not change
+- [Phase 98]: Mutation::Insertion removed from MultiUniqueChromosome valid_mutations; only Ga runs the type, with a template
+- [Phase 98]: 98-07: cargo semver-checks not installed; public API diff against v3.1.0 (only additions) is the binding check
+- [Phase 98]: 98-07: MultiCaseFitness and GroupAware deprecated since 3.2.0, lint allowed on the two re-exports only

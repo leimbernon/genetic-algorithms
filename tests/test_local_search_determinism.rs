@@ -3,11 +3,12 @@
 //! # Scope (Phase 87, D-10)
 //!
 //! The local search step is reproducible for any thread count: each call receives
-//! its own RNG stream, keyed by seed, generation and offspring index. A whole `Ga`
-//! run is reproducible only on ONE thread. Crossover and mutation draw from a
-//! global RNG whose draw order depends on thread scheduling, and this phase does
-//! not change that. The thread-count independence of the step itself is tested in
-//! `src/engines/ga/memetic.rs` (`step_identical_on_1_and_4_threads`).
+//! its own RNG stream, keyed by seed, generation and offspring index. Since Phase 93
+//! a whole seeded `Ga` run is reproducible at any thread count too (its streams are
+//! keyed by seed, generation, stage and item; see `tests/test_rng_determinism.rs`).
+//! This test checks the local search step as before. The thread-count independence
+//! of the step itself is tested in `src/engines/ga/memetic.rs`
+//! (`step_identical_on_1_and_4_threads`).
 //!
 //! # Why a dedicated test binary
 //!

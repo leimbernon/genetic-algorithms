@@ -1,6 +1,7 @@
 //! Extracted from src/engines/ga.rs in phase 69-04 — init_population, initialize_random, initialize_with_seeds.
 
 use super::*;
+use crate::niching::genotype::differing_genes;
 
 impl<U> Ga<U>
 where
@@ -36,18 +37,25 @@ where
         // Validate configuration
         ValidatorFactory::validate::<U>(Some(&self.configuration), None, Some(&self.alleles))?;
 
-        // Delegate to seed-aware or standard init
-        if self.seeds.is_some() {
-            self.initialize_with_seeds()?;
-        } else {
-            self.initialize_random()?;
-        }
+        // Every draw of the initial population and its repair comes from the stream of
+        // generation 0, stage Init. The method is public, so a caller who runs it outside
+        // `run()` gets the same seeded streams.
+        {
+            let _g = self.rng_streams().stage(0, Stage::Init);
 
-        // Apply repair operator to initial population if configured
-        if let Some(ref repair_op) = self.repair_operator {
-            for c in self.population.chromosomes.iter_mut() {
-                repair_op(c)?;
-                c.calculate_fitness();
+            // Delegate to seed-aware or standard init
+            if self.seeds.is_some() {
+                self.initialize_with_seeds()?;
+            } else {
+                self.initialize_random()?;
+            }
+
+            // Apply repair operator to initial population if configured
+            if let Some(ref repair_op) = self.repair_operator {
+                for c in self.population.chromosomes.iter_mut() {
+                    repair_op(c)?;
+                    c.calculate_fitness();
+                }
             }
         }
 
@@ -69,7 +77,7 @@ where
 
         let chromosomes = match chromosome_length {
             crate::chromosomes::ChromosomeLength::Fixed(length) => {
-                crate::traits::initialize_chromosomes_par::<U>(
+                crate::traits::common::initialize_chromosomes_par_with_template::<U>(
                     population_size,
                     length,
                     if self.alleles.is_empty() {
@@ -80,6 +88,7 @@ where
                     init_fn,
                     fitness_fn,
                     0,
+                    self.chromosome_template.as_ref(),
                 )
             }
             crate::chromosomes::ChromosomeLength::Variable { min, max } => {
@@ -94,17 +103,24 @@ where
                 };
                 // In batch mode fitness_fn is None; ff_opt carries the optional reference
                 let ff = fitness_fn.cloned();
+                // Every individual starts as a blank clone of the template, when there is one.
+                let template = self.chromosome_template.as_ref();
+
+                // One stream per individual, keyed by its index (the length draw, `init_fn` and
+                // the fitness all draw from it). Outside a seeded run the fork is a no-op.
+                let (items, _fork) = crate::rng::fork();
 
                 #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
                 let result: Vec<U> = (0..population_size)
                     .into_par_iter()
-                    .map(|_| {
+                    .map(|index| {
+                        let _item = items.enter(index);
                         let len = {
                             let mut rng = crate::rng::make_rng();
                             rng.random_range(min..=max)
                         };
                         let genes = init_fn(len, alleles_ref);
-                        let mut c = U::new();
+                        let mut c = crate::traits::common::blank_chromosome(template);
                         c.set_dna(std::borrow::Cow::Owned(genes));
                         if let Some(ref ff_arc) = ff {
                             let ff_clone = std::sync::Arc::clone(ff_arc);
@@ -117,13 +133,14 @@ where
                     .collect();
                 #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
                 let result: Vec<U> = (0..population_size)
-                    .map(|_| {
+                    .map(|index| {
+                        let _item = items.enter(index);
                         let len = {
                             let mut rng = crate::rng::make_rng();
                             rng.random_range(min..=max)
                         };
                         let genes = init_fn(len, alleles_ref);
-                        let mut c = U::new();
+                        let mut c = crate::traits::common::blank_chromosome(template);
                         c.set_dna(std::borrow::Cow::Owned(genes));
                         if let Some(ref ff_arc) = ff {
                             let ff_clone = std::sync::Arc::clone(ff_arc);
@@ -208,16 +225,14 @@ where
                     Some(&self.alleles)
                 },
             );
-            let mut new_chromosome = U::new();
+            let mut new_chromosome =
+                crate::traits::common::blank_chromosome(self.chromosome_template.as_ref());
             new_chromosome.set_dna(std::borrow::Cow::Owned(genes));
 
             // Check genotypic uniqueness against seed DNAs.
-            // id-based dedup is only meaningful when all allele IDs are distinct.
-            // For Range<T> chromosomes all alleles share id=0, so id-based dedup
-            // incorrectly treats every generated chromosome as a duplicate of every
-            // seed, exhausting max_attempts and returning an InitializationError.
-            // When allele IDs are non-unique, skip dedup entirely — the random
-            // initializer produces statistically unique chromosomes in practice.
+            // A custom gene type is compared by id, which means nothing when the alleles share
+            // ids. Then the check is skipped: the random initializer produces statistically
+            // unique chromosomes in practice.
             let new_dna = new_chromosome.dna();
 
             let ids_are_unique = {
@@ -226,37 +241,10 @@ where
             };
 
             if ids_are_unique {
-                let is_duplicate = seed_dnas.iter().any(|seed_dna| {
-                    let max_len = new_dna.len().max(seed_dna.len());
-                    if max_len == 0 {
-                        return true;
-                    }
-                    (0..max_len).all(|i| {
-                        let id_a = new_dna.get(i).map(|g| g.id()).unwrap_or(-1);
-                        let id_b = seed_dna.get(i).map(|g| g.id()).unwrap_or(-1);
-                        id_a == id_b
-                    })
-                });
-
-                if is_duplicate {
-                    continue; // Discard and retry
-                }
-
-                // Also dedup against already-generated fill chromosomes
-                let is_fill_duplicate = fill_chromosomes.iter().any(|existing| {
-                    let existing_dna = existing.dna();
-                    let max_len = new_dna.len().max(existing_dna.len());
-                    if max_len == 0 {
-                        return true;
-                    }
-                    (0..max_len).all(|i| {
-                        let id_a = new_dna.get(i).map(|g| g.id()).unwrap_or(-1);
-                        let id_b = existing_dna.get(i).map(|g| g.id()).unwrap_or(-1);
-                        id_a == id_b
-                    })
-                });
-
-                if is_fill_duplicate {
+                let is_new = |existing: &[U::Gene]| differing_genes(new_dna, existing) > 0;
+                if !seed_dnas.iter().all(|dna| is_new(dna))
+                    || !fill_chromosomes.iter().all(|c| is_new(c.dna()))
+                {
                     continue; // Discard and retry
                 }
             }
@@ -294,6 +282,7 @@ where
 
         // Step 4: Admit seeds to Hall of Fame if configured (per D-08)
         if let Some(ref mut hof) = self.hall_of_fame {
+            hof.goal = self.configuration.limit_configuration.goal();
             for c in self.population.chromosomes.iter() {
                 hof.try_insert(c, 0); // Generation 0: initialization
             }

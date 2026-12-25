@@ -10,7 +10,8 @@
 - ✅ **v2.3.0 — Alternative Metaheuristics & Population Models** — Phases 25-29 (shipped 2026-04-27)
 - ✅ **v2.4.0 — Observer Integration & New Operators + Advanced Multi-Objective** — Phases 30-46 (shipped 2026-05-18)
 - ✅ **v3.0.0 — Advanced Representations, Alternative Strategies & Architecture Simplification** — Phases 47-84 (shipped 2026-06-23)
-- 🚧 **v3.1.0 — f32 Support & Pluggable Local Search** — Phases 85-89 (in progress)
+- ✅ **v3.1.0 — f32 Support & Pluggable Local Search** — Phases 85-89 (shipped 2026-12-15)
+- 🚧 **v3.2.0 — Run Control, Reproducibility & Constraint Fixes** — Phases 90-104 (in progress)
 
 ## Phases
 
@@ -162,253 +163,589 @@ Full archive: `.planning/milestones/v3.0.0-ROADMAP.md`
 
 </details>
 
-### 🚧 v3.1.0 — f32 Support & Pluggable Local Search (Phases 85-89) — IN PROGRESS
+<details>
+<summary>✅ v3.1.0 — f32 Support & Pluggable Local Search (Phases 85-89) — SHIPPED 2026-12-15</summary>
 
-**Milestone Goal:** Make the library usable with f32 genes (including Genetic Programming) and make the memetic GA practical through user-defined and built-in permutation local search that is observable through `GenerationStats` and `GaObserver`. Additive-only minor release — no breaking changes.
+- [x] **Phase 85: f32 for Real-Valued Operators & Engines (#293)**
+- [x] **Phase 86: GP with f32 Terminals (#293)**
+- [x] **Phase 87: Pluggable Local Search Foundation (#294)**
+- [x] **Phase 88: Local Search Statistics & Observer (#295)**
+- [x] **Phase 89: Permutation Local Search & TSP Memetic Example (#296, #153)**
 
-**Phase numbering:** sequential (`phase_id_convention` default — `.planning/config.json` is absent), continuing from v3.0.0 which ended at Phase 84.
+Full archive: `.planning/milestones/v3.1.0-ROADMAP.md`
 
-- [ ] **Phase 85: f32 for Real-Valued Operators & Engines** — `RealGene` for `Range<f32>` / `MultiRange<f32>`; operator × gene-type coverage; bounds-safe f32; f32 convergence + checkpoint round-trip; f64 golden tests unchanged (#293)
-- [ ] **Phase 86: GP with f32 Terminals** — Additive `MathNode32`; native `&[f32]` evaluation; non-finite fitness sanitisation; runnable f32 symbolic-regression example (#293)
-- [ ] **Phase 87: Pluggable Local Search Foundation** — Extract `memetic.rs`; object-safe `ChromosomeLocalSearch<U>` + `LocalSearchContext`; deterministic per-call RNG; legacy enum adapters; strict error propagation; `HillClimbing` fixes (#294)
-- [ ] **Phase 88: Local Search Statistics & Observer** — `LocalSearchStats` on `GenerationStats`; `on_local_search` hook forwarded by Composite/Log/Tracing/Metrics observers (#295)
-- [x] **Phase 89: Permutation Local Search & TSP Memetic Example** — `PermutationHillClimbing`, `SimulatedAnnealing`, delta-evaluation hook, build-time guard, TSP example, benchmark, docs (#296, #153) (completed 2026-12-14)
+</details>
 
-**Execution tracks:** the f32 track (85 → 86) and the local-search track (87 → 88 → 89) share no source files and may run in parallel. Inside the local-search track the chain is strict.
+### 🚧 v3.2.0 — Run Control, Reproducibility & Constraint Fixes (Phases 90-104) — IN PROGRESS
 
-## v3.1.0 Milestone Notes
+**Milestone Goal:** Let `IslandGa`, `Nsga2Ga` and island NSGA-II run under a hard wall-clock budget and an external cancel signal, make seeded runs reproducible with any thread count and free of cross-run interference, fix constraint handling after generation 0, and raise the MSRV to 1.95. Before release, get every CI gate green and close the defects and review findings recorded by the pre-release audit (Phases 95-98), extend the island and NSGA-II engines (Phases 99-101), merge the `Ga` run loops, count fitness evaluations and close out the release (Phases 102-104; all added 2026-12-24). Additive-only minor release — `run()` signatures unchanged.
+
+**Phase numbering:** sequential (`phase_id_convention` default — `.planning/config.json` is absent), continuing from v3.1.0 which ended at Phase 89.
+
+- [x] **Phase 90: MSRV Raise to 1.95** — `rust-version = "1.95"`; CI job pinned to 1.95; new stable warnings fixed; README/CHANGELOG call out the change (#299) (completed 2026-12-24)
+- [x] **Phase 91: Constraint Handling After Generation 0** — `FeasibilityRules` applied to offspring every generation in both run loops; direction-aware `worst_feasible`; Adaptive penalty actually adapts (#297) (completed 2026-12-22)
+- [x] **Phase 92: Wall-Clock Limit & Cooperative Stop for Island and NSGA-II** — `max_duration_secs`, `run_with_callback` (`ControlFlow`), `generations_evolved()` / `termination_cause()` on `IslandGa`, `Nsga2Ga`, island NSGA-II; observer points preserved (#300, part 1 of 3) (completed 2026-12-22)
+- [x] **Phase 93: Per-Run RNG Context for Ga** — Engine-owned RNG keyed by generation/individual; same seed → same result at any `with_threads`; no cross-run interference; `rng::set_seed` kept as shim; fingerprints re-pinned (#300, part 2 of 3) (completed 2026-12-24)
+- [x] **Phase 94: Per-Run RNG for Island and NSGA-II Engines** — Per-island and migration streams; `Nsga2Ga` and island NSGA-II on the per-run context; thread-count independent seeded runs (#300, part 3 of 3) (completed 2026-12-24)
+- [x] **Phase 95: Operator Compatibility Checks for Island and NSGA-II** — `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` reject operators that are invalid for the chromosome at `build()` (#308) (completed 2026-12-24)
+- [x] **Phase 96: Clippy Gate Without Default Features** — clippy clean with `--no-default-features` and enforced by CI (#304); `test_suite_s` report-only in `build-perf-gate` (completed 2026-12-24)
+- [x] **Phase 96.1: Fix the Flaky Baldwinian Penalty Test** (INSERTED) — the test that failed in 1-2 % of runs passes every time, with its cause known (#313) (completed 2026-12-25)
+- [x] **Phase 97: Close the Per-Run RNG Review Findings** — the five open Phase 94 findings fixed, or documented with the reason (#305) (completed 2026-12-25)
+- [x] **Phase 98: Pre-Release Audit Defects** — the six defects recorded by the v3.2.0 audit reproduced and fixed without breaking the API (#306) (completed 2026-12-25)
+- [ ] **Phase 99: Multi-Objective Fitness as Closures** — objective closures on `Nsga2Ga` and `IslandNsga2Ga`, with the built-in chromosomes (#309)
+- [ ] **Phase 100: Stagnation and Convergence Stopping for IslandGa** — `IslandGa` honours the stagnation limit and the convergence threshold (#310)
+- [ ] **Phase 101: Warm Start for Island and NSGA-II Engines** — `with_seeds` on `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` (#311)
+- [ ] **Phase 102: One Run Loop for Standard and Lexicase** — `run_with_callback` and `run_lexicase_with_callback` share one inner loop; seeded results and public API unchanged (#307)
+- [ ] **Phase 103: Real Fitness Evaluation Count** — cumulative number of fitness evaluations for `Ga`, `IslandGa` and the NSGA-II engines (#312)
+- [ ] **Phase 104: Build-Perf Baseline and Release Close-Out** — cause of the `build-perf-gate` differences confirmed and the gate green with all the code in; docs audit repeated (#303)
+
+**Execution tracks and file sharing**
+
+- **Phase 90 goes first and alone.** Compiler/clippy fixes for the new toolchain can touch many `src/` files, and every later phase builds on 1.95. Merge it before the other phases branch.
+- **After 90, Phases 91 and 92 may run in parallel.** 91 edits `src/engines/ga/mod.rs` and `src/constraints.rs`; 92 edits `src/engines/island/` and `src/engines/nsga2/`. They share no source files.
+- **Phase 93 follows Phase 91** because both edit the two Ga run loops in `src/engines/ga/mod.rs` (standard and lexicase). 93 shares no files with Phase 92, so 92 and 93 may run in parallel.
+- **Phase 94 follows both 92 and 93.** It needs 93's RNG context, and it edits the same island / NSGA-II run loops as Phase 92 (`island/mod.rs`, `island/nsga2.rs`, `nsga2/mod.rs`).
+- **Phases 95-104 follow 94, in order** (user decision, 2026-12-24): bugs and CI (95-98), new API (99-101 and 103), refactor (102), close-out (104). 97 comes before 102 so the migration draws are pinned before the engine refactor. 102 comes before 103 because `Ga` evaluates fitness inside both run loops, so the counter is written once. 98 comes before 102, so its fixes in the `Ga` run loops are written twice. 104 goes last so the baseline is measured with all the code in. 96.1 was inserted on 2026-12-25 for #313, before 97 so the later phases run on a unit test job that does not fail by chance.
+- Strict chains: 90 → 91 → 93 → 94, 90 → 92 → 94 and 94 → 95 → … → 104. Numeric order (90 → 104) is always valid.
+
+| Phase | Primary files |
+|-------|---------------|
+| 90 | `Cargo.toml`, `.github/workflows/` (new MSRV job), `README.md`, `CHANGELOG.md`, lint fixes across `src/` |
+| 91 | `src/engines/ga/mod.rs` (constraint helpers, both run loops), `src/constraints.rs`, `tests/test_constraints.rs` |
+| 92 | `src/engines/island/mod.rs`, `src/engines/island/nsga2.rs`, `src/engines/nsga2/mod.rs` (+ its configuration), observer wiring |
+| 93 | `src/rng.rs`, `src/engines/ga/{mod,generation,lifecycle}.rs`, `src/operations/selection/*`, `tests/test_f64_fingerprint.rs`, `tests/golden/` |
+| 94 | `src/engines/island/{mod,migration,nsga2}.rs`, `src/engines/nsga2/mod.rs` |
+| 95 | `src/engines/island/{mod,nsga2}.rs`, `src/engines/nsga2/mod.rs`, `src/validators/generic_validator.rs` |
+| 96 | `.github/workflows/{rust-clippy,build-perf-gate}.yml`, `src/lib.rs` (`log_*!` macros), lint fixes in `src/` |
+| 96.1 | `tests/test_constraints.rs` |
+| 97 | `src/rng.rs`, `src/engines/island/{mod,nsga2}.rs`, `tests/test_rng_isolation.rs`, `tests/golden/`, `docs/configuration.md` |
+| 98 | `src/types/chromosomes/multi_unique.rs`, `src/engines/{cma,pso,eda,sms_emoa}/`, `src/observe/observer/`, `src/operations/selection/`, `src/aos.rs`, `src/engines/ga/mod.rs`, `src/traits/{multi_case_fitness,group_aware}.rs` |
+| 99 | `src/engines/nsga2/mod.rs`, `src/engines/island/nsga2.rs` |
+| 100 | `src/engines/island/mod.rs`, `src/engines/run_control.rs` |
+| 101 | `src/engines/island/{mod,nsga2}.rs`, `src/engines/nsga2/mod.rs` |
+| 102 | `src/engines/ga/mod.rs` |
+| 103 | `src/engines/ga/`, `src/engines/island/`, `src/engines/nsga2/mod.rs`, `src/engines/multi_objective/run_outcome.rs`, `src/stats.rs` |
+| 104 | `.planning/baselines/`, `bench/build_perf.sh`, `.github/workflows/build-perf-gate.yml`, `docs/`, `CHANGELOG.md`, `MIGRATION.md`, `README.md` |
+
+## v3.2.0 Milestone Notes
 
 **Branch and versioning**
-- Work lands on `milestone/v3.1.0` (create from `main` if absent). The **first commit on that branch bumps `Cargo.toml` `version` to `3.1.0`**, before any phase work is merged (CLAUDE.md rule; recorded in Phase 85 notes). `feat/<issue>` branches are cut from the milestone branch and PRs target it, never `main`.
-- Additive-only minor release: new traits, builder methods, enum variants (with `Copy` payloads), `#[serde(default)]` fields, default no-op observer hooks. Run `cargo semver-checks` before milestone close (research recommendation).
+- Work lands on `milestone/v3.2.0`; `feat/<issue>` / `fix/<issue>` branches are cut from it and PRs target it, never `main` (CLAUDE.md).
+- The `Cargo.toml` `version = "3.2.0"` bump already exists (commit `88ac296`), so the "bump first" rule is satisfied; no phase work depends on it.
+- Additive-only minor release: new `Option` fields with `None` default, builder methods, accessors, no new `TerminationCause` variants, no new `run()` return types. Run `cargo semver-checks` before milestone close.
 
 **Standard phase gate (every phase)**
-`cargo test`, `cargo test --features serde`, `cargo clippy`, zero rustdoc warnings (`cargo doc --no-deps`), `cargo check --target wasm32-unknown-unknown`, plus `cargo test --test golden_tests` and the CI feature matrix. New test files under `tests/<dir>/` must be declared in their harness (`test_operations.rs` / `test_engines.rs`). Avoid MSRV-1.82 APIs (`is_none_or`, `is_sorted`). MSRV stays 1.81.0; no new dependencies.
+`cargo test`, `cargo test --features serde`, `cargo clippy`, zero rustdoc warnings (`cargo doc --no-deps`), `cargo check --target wasm32-unknown-unknown`, plus `cargo test --test golden_tests` and the CI feature matrix. New test files under `tests/<dir>/` must be declared in their harness (`test_operations.rs` / `test_engines.rs`). Time checks stay gated with `#[cfg(not(target_arch = "wasm32"))]`; rayon call sites use the combined `wasm32 + parallel` gate. The "avoid MSRV-1.82 APIs" rule from v3.1.0 is lifted once Phase 90 merges. No new dependencies.
+
+**Release close-out** (user decision, 2026-12-21)
+- One PR for the whole milestone: #302, opened 2026-12-24 after Phase 94, where Phase 90's two CI checks were confirmed. Phases 95-104 were added after it was opened (user decision, 2026-12-24): do not merge #302 or publish the release until they are done.
+- The CHANGELOG `[3.2.0]` date (2026-12-24) was set before Phases 95-104 were added. Set it to the real release date before merging, and update the PR description with the new phases.
+- Every phase updates CHANGELOG `[3.2.0]`, MIGRATION "Upgrading from v3.1 to v3.2.0" and the affected `docs/` pages with its user-visible changes.
+- Before the PR: audit all docs against the shipped changes and version 3.2.0, and check the release date in the CHANGELOG. Repeat this audit in Phase 104 (REL-01).
 
 **Locked decisions** (settled before roadmap creation; plans must not reopen them)
 
 | # | Decision | Req |
 |---|----------|-----|
-| 1 | Local search sees **penalised** fitness: the operator receives an uncached fitness function that already returns penalised fitness, and the engine does not penalise the result again (refined by Phase 87 D-01) | LS-07 |
-| 2 | Legacy `HillClimbing` is **fixed** to honour `ProblemSolving::Maximization` and `LocalSearchConfiguration.hill_climbing`; CHANGELOG "fixed" entry; seeded results of existing memetic users change because the RNG source moves to `ctx.rng` | LS-09 |
-| 3 | **Strict error propagation on ALL local-search paths** (custom operators and legacy enum): first error by candidate index stops the run with a `GaError`, the affected individual is restored first, and the fitness-function `.expect()` becomes `ConfigurationError`. Supersedes the research recommendation to silent-skip the legacy path; CHANGELOG "changed" entry | LS-08 |
-| 4 | **Delta-evaluation hook ships in v3.1.0** (optional; operators fall back to full evaluation on `None`; implemented as structs, not enum variants) | PLS-04 |
-| 5 | `LocalSearchContext` carries **`problem_solving`**, is `#[non_exhaustive]` with `new(..)`, and exposes `is_better` / `expired` helpers (deliberate deviation from the #294 text) | LS-02 |
-| 6 | `best_delta`: **positive = improvement** for both minimisation and maximisation; initialised `0.0`; always finite; measured before any Baldwinian restore | LSS-02 |
-| 7 | Configured-but-skipped generations report **`Some(zeroed)`** `LocalSearchStats`; `None` only when local search is off | LSS-01 |
-| 8 | GP f32 is an **additive `MathNode32`** primitive set; the `GpNode` trait is unchanged; fitness stays f64; a generic GP value type is deferred to v4 | GPF-01 |
+| 1 | Run outcome is exposed through `generations_evolved()` / `termination_cause()` accessors; `run()` signatures stay unchanged (superseded for the NSGA-II engines by Phase 92 D-05: outcome returned in `RunOutcome`) | RUN-06 |
+| 2 | Reuse existing `TerminationCause` variants; no new variants (they would break exhaustive matches) | RUN-06 |
+| 3 | `rng::set_seed` / `rng::make_rng` stay as a compatibility shim; unseeded behaviour is unchanged | RNG-06 |
+| 4 | Per-run RNG is owned by the engine, shared by `Ga` / `IslandGa` / `Nsga2Ga`, and builds on `rng::make_rng_stream(seed, generation, index)` | RNG-01, RNG-03, RNG-04 |
+| 5 | Wall-clock limit for `Nsga2Ga` and island NSGA-II is a new `Option` config field plus builder, default `None` (superseded by Phase 92 D-01: reuses `GaConfiguration::max_duration_secs` on `ga_config` plus a builder) | RUN-02, RUN-03 |
+| 6 | Scope fence: run control for NSGA-III / MOEA/D / SPEA2 / SMS-EMOA / IBEA (#301) and per-run RNG for DE, Scatter, Cellular, ALPS, CMA-ES, PSO, EDA and the other MO engines stay out of v3.2.0 | — |
 
 **Settle during phase planning** (not locked)
-- TSP example name: `tsp_local_search` (STACK.md manifest entry, `required-features = ["logging"]`) vs `tsp_memetic` (ARCHITECTURE.md). Default to `tsp_local_search`; decide once in Phase 89 planning.
-- Local-search test layout: `tests/operations/test_local_search.rs` vs the existing `tests/engines/local_search.rs`. Decide once in Phase 87 planning.
-- Whether `on_local_search` fires only when `applied > 0` (research recommendation) — Phase 88 planning.
-- `Probabilistic` application strategy keeps `make_rng()` so seeded golden tests do not shift (recommended) — Phase 87 planning.
-- Phase 86 design spike: confirm the user needs f32 constants/terminals only, not f32-native evaluation for speed/memory (the latter needs a parallel trait and is out of scope per locked decision 8).
+- How the per-run context reaches the roughly 92 `make_rng()` call sites (selection, crossover, mutation, initializers, engines) without changing the operator trait signatures — Phase 93 research.
+- Stream-domain separation between the new per-individual streams and the v3.1.0 local-search streams, which already use `make_rng_stream(seed, generation, index)` — Phase 93 planning.
+- What the `run_with_callback` closure receives for `Nsga2Ga` and island NSGA-II (population / front / stats) — Phase 92 planning. Settled: the generation index and the current first front.
+- Whether `on_run_end` (or an equivalent run-end notification) fires today for the island / NSGA-II sub-trait observers — Phase 92 planning. Settled: no run-end hook with a cause existed; Phase 92 D-07 added one per sub-trait (`on_island_run_terminated`, `on_nsga2_run_terminated`).
 
-**GitHub issue sync:** #293 spans Phases 85 and 86 — close it only after Phase 86 is verified, not after Phase 85. #294 → Phase 87, #295 → Phase 88, #296 and #153 → Phase 89.
+**GitHub issue sync:** #299 → Phase 90, #297 → Phase 91. #300 spans Phases 92, 93 and 94 — close it only after Phase 94 is verified, not after Phase 92 or 93. #308 → Phase 95, #304 → Phase 96, #313 → Phase 96.1, #305 → Phase 97, #306 → Phase 98, #309 → Phase 99, #310 → Phase 100, #311 → Phase 101, #307 → Phase 102, #312 → Phase 103, #303 → Phase 104. #301 (run control for the other MO engines) stays open.
 
-**Requirement coverage:** 31/31 mapped, each to exactly one phase.
+**Requirement coverage:** 49/49 mapped, each to exactly one phase.
 
 | Category | Requirements | Phase |
 |----------|--------------|-------|
-| F32 | F32-01 … F32-05 (5) | 85 |
-| GPF | GPF-01 … GPF-04 (4) | 86 |
-| LS | LS-01 … LS-10 (10) | 87 |
-| LSS | LSS-01 … LSS-05 (5) | 88 |
-| PLS | PLS-01 … PLS-07 (7) | 89 |
+| MSRV | MSRV-01 … MSRV-03 (3) | 90 |
+| CON | CON-01 … CON-04 (4) | 91 |
+| RUN | RUN-01 … RUN-07 (7) | 92 |
+| RNG | RNG-01, RNG-02, RNG-05, RNG-06 (4) | 93 |
+| RNG | RNG-03, RNG-04 (2) | 94 |
+| OPC | OPC-01 … OPC-03 (3) | 95 |
+| GATE | GATE-03, GATE-04 (2) | 96 |
+| TEST | TEST-01 (1) | 96.1 |
+| REV | REV-01 … REV-05 (5) | 97 |
+| DEF | DEF-01 … DEF-05 (5) | 98 |
+| MOF | MOF-01, MOF-02 (2) | 99 |
+| STOP | STOP-01 … STOP-03 (3) | 100 |
+| WARM | WARM-01, WARM-02 (2) | 101 |
+| LOOP | LOOP-01 (1) | 102 |
+| EVAL | EVAL-01, EVAL-02 (2) | 103 |
+| GATE, REL | GATE-01, GATE-02, REL-01 (3) | 104 |
 
 ## Phase Details
 
-### Phase 85: f32 for Real-Valued Operators & Engines
-**Goal**: Users can run every real-valued operator and every `RealGene` engine on `f32` genes with the same ergonomics as `f64`, while all existing `f64` behaviour stays byte-identical.
+### Phase 90: MSRV Raise to 1.95
+
+**Goal**: Users on Rust 1.95 or newer can build and test the crate against an honestly declared minimum version that CI enforces, on a clean lint baseline.
 **Depends on**: Nothing (first phase)
-**Requirements**: F32-01, F32-02, F32-03, F32-04, F32-05
-**GitHub issue**: #293 (part 1 of 2 — do not close until Phase 86 is verified)
+**Requirements**: MSRV-01, MSRV-02, MSRV-03
+**GitHub issue**: #299
 **Success Criteria** (what must be TRUE):
-  1. User can build chromosomes from `Range<f32>` / `MultiRangeGenotype<f32>` and run DE, Scatter Search, CMA-ES, PSO and EDA on them; `RealGene` keeps its f64 API so existing f64 code compiles unchanged.
-  2. Every real-valued mutation and crossover operator (including Cauchy, Lévy, Uniform, Creep, SelfAdaptiveGaussian, UNDX, SPX, PCX) runs on f32 chromosomes, proven by an operator × gene-type coverage test that fails if an operator is missing.
-  3. After any operator or engine step, every f32 gene is within its bounds and finite (checked by bounds-safety tests across all operators and engines).
-  4. A GA and each `RealGene` engine converge on an f32 benchmark problem within f32 tolerances, and an f32 chromosome round-trips through a `serde` checkpoint and resumes.
-  5. All existing f64 golden tests pass byte-identical after the change.
-**Phase gate**: standard gate (see Milestone Notes), with `cargo test --test golden_tests` after every operator change.
-**Notes**:
-  - **Milestone prerequisite:** the first commit on `milestone/v3.1.0` bumps `Cargo.toml` to `3.1.0`; no phase work merges before it exists.
-  - Most plumbing already exists (`*Convertible` traits, `try_type!(f32)`); the real gaps are `RealGene` impls for `Range<f32>` / `MultiRangeGenotype<f32>` (macro) and the operator verification sweep.
-  - Engine internals (CMA-ES covariance, PSO velocity, EDA, DE state) stay f64. Clamp in f64, then narrow to f32; reject non-finite values.
-  - Add f32 impls beside the f64 code so golden-test RNG order is untouched.
-  - Tests use f32 tolerances (`F32_TOL`, about 1e-4 relative), never f64 tolerances. Research flag (MEDIUM): CMA-ES/PSO/Scatter re-read state from f32-quantised genes, so tolerances need empirical tuning; an f64 shadow state is a follow-up only if needed.
-  - Docs: `real_gene.rs` module doc and `docs/traits.md`.
-**Plans**: 1/5 plans executed
+  1. `Cargo.toml` declares `rust-version = "1.95"`, and `cargo build` and `cargo test` succeed on a pinned 1.95 toolchain with default features, `--features serde` and the other combinations in the CI feature matrix; `cargo check --target wasm32-unknown-unknown` also passes.
+  2. A CI workflow runs `cargo check` and `cargo test` on toolchain 1.95 and is green on the milestone branch, so a future MSRV regression fails CI.
+  3. `cargo clippy` and `cargo doc --no-deps` on current stable report no warnings from newer compiler or clippy lints.
+  4. README (the requirements line) and CHANGELOG state the change from 1.81 to 1.95 as a clearly called-out entry.
 
-Plans:
-**Wave 1**
-- [x] 85-01-PLAN.md — Tracer: pin f64 fingerprints first, then `RealGene` for `Range<f32>`/`MultiRangeGenotype<f32>` (macro) end-to-end through CMA-ES and `Ga`; RealGene f32 contract tests (wave 1)
-
-**Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 85-02-PLAN.md — f32-only non-finite guard `narrow_keep_finite` at the 9 mutation narrowing sites + f32 bounds/NaN-parameter tests (wave 2)
-- [ ] 85-04-PLAN.md — DE/Scatter/PSO/EDA (+ MultiRange, CMA precision floor) f32 convergence and out-of-box bounds tests; f32 serde checkpoint round-trip/resume/malformed-input (wave 2)
-
-**Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 85-03-PLAN.md — Guard the 6 real-valued crossovers + compile-time-exhaustive operator × {f32, f64} coverage matrix (wave 3)
-
-**Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 85-05-PLAN.md — RealGene rustdoc + `docs/traits.md` + engine docs + CHANGELOG; full phase gate incl. wasm32 (wave 4)
-
-### Phase 86: GP with f32 Terminals
-**Goal**: Users can build, evaluate and evolve Genetic Programming trees whose constants and variables are `f32`, without any change to the existing `GpNode` trait or to f64 GP code.
-**Depends on**: Phase 85
-**Requirements**: GPF-01, GPF-02, GPF-03, GPF-04
-**GitHub issue**: #293 (part 2 of 2 — closes the issue once verified)
-**Success Criteria** (what must be TRUE):
-  1. User can build a GP program whose constants and variables are f32 using the additive `MathNode32` primitive set, and existing f64 GP code compiles and behaves unchanged.
-  2. User can evaluate an f32 program tree natively on `&[f32]` inputs and get an f32 result.
-  3. A GP run whose f32 evaluation overflows to inf/NaN completes with well-defined selection and sorting (non-finite fitness is sanitised).
-  4. `cargo run --example gp_symbolic_regression_f32` fits a target function and reports the best program and its error.
 **Phase gate**: standard gate (see Milestone Notes).
 **Notes**:
-  - Start with a short design spike confirming scope (locked decision 8): `MathNode32` has `Const(f32)`, a widening `evaluate` at the unchanged `GpNode::evaluate(&[f64]) -> f64` boundary, and an inherent f32 `eval_with_vars`. No per-node allocation in any default method.
-  - Fitness stays f64. Sanitise non-finite fitness before selection/sorting so NaN cannot scramble comparisons.
-  - Depends on Phase 85 for the shared f32 test conventions (`F32_TOL`) and the f32 section of the docs.
-  - Verifying this phase closes #293.
-**Plans**: 3/3 plans created
+  - Land and merge first: lint fixes can touch many files across `src/`, so the other phases should branch after it.
+  - Stale references to update: `Cargo.toml` (`rust-version = "1.81.0"`), `README.md` (the "Rust `>= 1.81.0`" line), any MSRV mention in `docs/`, and the PROJECT.md constraint line (already says 1.95).
+  - The MSRV job is a separate workflow job pinned to 1.95 (not `stable`); confirm the dependency tree still resolves on it. No new dependencies.
+  - Closing this phase closes #299.
+
+**Plans**: 3/3 plans executed
 
 Plans:
 **Wave 1**
-- [ ] 86-01-PLAN.md — Tracer: MathNode32 primitive set, GpNode impl, eval_with_vars, sanitize_f32_fitness, f32 example end-to-end (wave 1)
+- [x] 90-01-PLAN.md — Tracer: `rust-version = "1.95"` + new `.github/workflows/msrv.yml` (`dtolnay/rust-toolchain@1.95`, D-03 command set, toolchain guard), proven on a local 1.95 toolchain across the CI feature matrix (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 86-02-PLAN.md — MathNode32 GpNode tests, eval_with_vars tests, GpGa<MathNode32> integration, ProtectedDiv threshold, serde round-trip (wave 2)
+- [x] 90-02-PLAN.md — Clean stable lint baseline: clippy fixes, serde_stacker → dev-dependencies, rust-clippy.yml on `dtolnay/rust-toolchain@stable` + checkout v4, full phase gate on stable and 1.95 (wave 2)
+- [x] 90-03-PLAN.md — Announce: CHANGELOG `## [3.2.0] - Unreleased` MSRV block, README MSRV line + policy + Prerequisites, stale 1.81 references in CONTRIBUTING/docs (wave 2)
 
-**Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 86-03-PLAN.md — docs/gp.md MathNode32 section, CHANGELOG entry, rustdoc verification (wave 3)
+### Phase 91: Constraint Handling After Generation 0
 
-### Phase 87: Pluggable Local Search Foundation
-**Goal**: Users can plug their own object-safe local-search operator into `Ga`, with deterministic per-call randomness, correct fitness and min/max semantics, strict error handling and working Lamarckian/Baldwinian modes — while existing `LocalSearch` enum users keep working.
-**Depends on**: Nothing (first phase of the local-search track; independent of Phases 85-86)
-**Requirements**: LS-01, LS-02, LS-03, LS-04, LS-05, LS-06, LS-07, LS-08, LS-09, LS-10
-**GitHub issue**: #294
+**Goal**: Constrained problems stay constrained for the whole run: feasible individuals outrank infeasible ones in every generation under both minimisation and maximisation, and the Adaptive penalty strategy adapts during the run.
+**Depends on**: Phase 90
+**Requirements**: CON-01, CON-02, CON-03, CON-04
+**GitHub issue**: #297
 **Success Criteria** (what must be TRUE):
-  1. User can implement `ChromosomeLocalSearch<U>` for their own type, register it with `Ga::with_local_search_operator(Arc<dyn ...>)`, and run it under every existing `LocalSearchApplicationStrategy`; existing `LocalSearch` enum configurations run unchanged through concrete adapters.
-  2. The operator receives a `LocalSearchContext` with a per-call RNG, the generation, an optional deadline and `ProblemSolving` (plus `is_better` / `expired` helpers), and with a stochastic operator the local-search step produces identical results at 1 and 4 threads for the same seed, generation and input population, while two seeded whole runs are identical on 1 thread (whole-run multi-thread determinism is out of scope: crossover/mutation RNG depends on call order; documented).
-  3. Lamarckian mode keeps the improved DNA; Baldwinian mode keeps the operator's fitness and restores the original DNA; with constraint functions configured, local search compares and stores penalised fitness.
-  4. After `max_duration_secs` has passed no new local-search calls start (deadline is `None` on wasm32), and a local-search error from any path stops the run with a `GaError` after restoring the affected individual; a missing fitness function yields `ConfigurationError`, not a panic.
-  5. The built-in `HillClimbing` improves solutions under `ProblemSolving::Maximization` and honours `LocalSearchConfiguration.hill_climbing`; the `local_search` module docs match the real type; a runnable example shows a custom operator on a `UniqueChromosome`.
-**Phase gate**: standard gate (see Milestone Notes), with `cargo test --test golden_tests` confirming the extraction step changes no behaviour.
+  1. With `ConstraintHandling::FeasibilityRules`, offspring are processed in every generation, not only generation 0: in any generation a feasible individual's fitness ranks better than every infeasible individual's, and a run on a problem with a feasible region ends with a feasible best — in both the standard and the lexicase run loop.
+  2. Under minimisation and maximisation alike, no infeasible individual is assigned a fitness better than any feasible individual's (`worst_feasible` is taken in the problem's direction); a maximisation test that fails on the current behaviour now passes.
+  3. With `PenaltyStrategy::Adaptive`, the penalty coefficient is updated every `window_size` generations during the run, so the penalised fitness of a persistently violating individual changes across window boundaries as feasibility of the best individual changes.
+  4. The constraint tests cover criteria 1-3 under both minimisation and maximisation and pass.
+
+**Phase gate**: standard gate (see Milestone Notes).
 **Notes**:
-  - **Extract first.** Move the duplicated memetic block (two run loops) verbatim into `src/engines/ga/memetic.rs` as a behaviour-preserving step, verified against existing local-search and golden tests, before any new behaviour lands.
-  - Add a pure keyed RNG `rng::make_rng_stream(seed, generation, index)` (splitmix mixer on offspring index; never touches the global `COUNTER`). Test it as a pure function; put determinism tests in an isolated test binary (the global seed races other tests) and include a 4-thread test. Document that `SmallRng` output differs between wasm32 and native.
-  - The operator `Arc<dyn ChromosomeLocalSearch<U>>` lives on the `Ga` struct, not in `GaConfiguration` (which is `Clone + PartialEq + serde`). `with_local_search_operator` must `get_or_insert_with(LocalSearchConfiguration::default)`; a user operator takes precedence over the enum.
-  - Adapters are concrete (`LocalSearch` enum, `HillClimbingConfig`, `LegacyLocalSearch<T>` newtype) — never a blanket impl (coherence overlap). Add `_assert_object_safe` and `Send + Sync` compile tests. Keep the legacy `LocalSearchOperator` impl byte-for-byte for direct callers.
-  - Deadline plumbing uses `try_from_secs_f64` / `checked_add`, gated with `#[cfg(not(target_arch = "wasm32"))]`; operators poll `ctx.expired()` and never write cfgs themselves.
-  - Strict error policy and penalised local-search fitness are locked decisions 1-3; add CHANGELOG "fixed" (HillClimbing) and "changed" (error propagation) entries. Fix the module doc at `src/engines/ga/mod.rs:61`.
-  - Suggested order inside the phase: extraction → RNG stream + trait/context/adapters/builder → behaviour fixes (HillClimbing, errors, penalties) → docs and example.
-**Plans**: 7/7 plans executed
+  - Today `process_constraints_population` is only called with generation `0` (two call sites in `src/engines/ga/mod.rs`, one per run loop). Wire it into each generation after offspring fitness is computed and before survivor selection, in both loops.
+  - Guard against double adjustment: parents carried into the next generation already hold adjusted fitness. Apply the rules to offspring only, or restore raw fitness first, so penalties and violation offsets never compound.
+  - `apply_feasibility_rules` computes `worst_feasible` as the maximum feasible fitness, which is only the worst under minimisation. Make it direction-aware (CON-02).
+  - `apply_penalty_to_chromosomes` finds the "best individual" for the Adaptive window with a max-fitness fold that ignores `ProblemSolving`; verify it under minimisation as part of CON-03.
+  - Check the interplay with elitism, niching and the v3.1.0 local-search penalty helper (`constraints::penalize`).
+  - Edits the same file as Phase 93 — merge before Phase 93 starts. CHANGELOG "fixed" entry; seeded constrained runs change results.
+  - Closing this phase closes #297.
+
+**Plans**: 3/3 plans executed
 
 Plans:
 **Wave 1**
-- [x] 87-01-PLAN.md — Tracer: pin local-search behaviour before any `src/` edit, then move the duplicated memetic block verbatim into `memetic.rs` (wave 1)
+- [x] 91-01-PLAN.md — Tracer: feasibility rules over the whole population in every generation, in both run loops and both directions, through a new private `constraint_handling.rs`; best-so-far, stop check, niching, extension and resume follow the rules (wave 1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [x] 87-02-PLAN.md — Operator contract: `ChromosomeLocalSearch` trait, `LocalSearchContext`, `make_rng_stream` (wave 2)
+- [x] 91-02-PLAN.md — Adaptive penalty adapts during the run: unanimous window, infeasible best raises and feasible best lowers, everyone re-priced; rustdoc corrected; unconstrained runs proven bit-identical (wave 2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [x] 87-03-PLAN.md — `with_local_search_operator`, concrete adapters, one clone-and-merge step in `Ga`, determinism tests (wave 3)
+- [x] 91-03-PLAN.md — `docs/constraints.md` corrected, CHANGELOG and MIGRATION entries for #297, standard phase gate (wave 3)
+
+### Phase 92: Wall-Clock Limit & Cooperative Stop for Island and NSGA-II
+
+**Goal**: Users can bound `IslandGa`, `Nsga2Ga` and island NSGA-II by a wall-clock budget or an external cancel signal, and read back how many generations ran and why the run stopped, without any `run()` signature changing.
+**Depends on**: Phase 90
+**Requirements**: RUN-01, RUN-02, RUN-03, RUN-04, RUN-05, RUN-06, RUN-07
+**GitHub issue**: #300 (part 1 of 3 — do not close until Phase 94 is verified)
+**Success Criteria** (what must be TRUE):
+  1. With a 1 s wall-clock limit — `GaConfiguration::max_duration_secs` of the first island configuration for `IslandGa`, and the same field on `ga_config`, set through the new `with_max_duration_secs` builder (default `None`, unchanged behaviour), for `Nsga2Ga` and island NSGA-II (D-01) — each engine returns within about one generation of the limit instead of running to the generation limit; the check compiles away on `wasm32-unknown-unknown`.
+  2. On each of the three engines, `run_with_callback` with a callback returning `ControlFlow::Break(())` stops the run before the next generation (a generation-counting test sees no further generations), and a callback that always continues behaves exactly like `run()`.
+  3. After `run()` or `run_with_callback`, `IslandGa`'s `generations_evolved()` returns the number of generations actually executed and `termination_cause()` returns the real cause; `Nsga2Ga` and island NSGA-II return the same two values, with the front, in the `RunOutcome` of `run_with_callback` (D-05). The causes are `TimeLimitReached`, `CallbackRequested`, `FitnessTargetReached` or `GenerationLimitReached`.
+  4. Existing observer notification points still fire (existing observer tests pass unchanged), and the run-end notification, the new `on_island_run_terminated` / `on_nsga2_run_terminated` hook, receives the real termination cause rather than a fixed value.
+
+**Phase gate**: standard gate (see Milestone Notes), plus a test with a short time limit on each engine that asserts a bounded overshoot.
+**Notes**:
+  - Mirror `Ga::run_with_callback` (`src/engines/ga/mod.rs:1333`) and its `ControlFlow<()>` semantics; `run()` delegates to it. Reuse `TerminationCause` as-is — no new variants (locked decisions 1-2).
+  - Check the limit and the callback once per generation, at a generation boundary. Gate `Instant::now()` / `.elapsed()` with `#[cfg(not(target_arch = "wasm32"))]`; the type annotation may stay un-gated.
+  - The `Nsga2Ga` limit is the existing `ga_config` field `max_duration_secs`, with a `with_max_duration_secs` builder on each NSGA-II engine and no `Nsga2Configuration` change (D-01). Island NSGA-II shares the same field.
+  - Observer note: no `on_run_end` call site was found in `src/engines/island/` or `src/engines/nsga2/`. Planning confirmed that no run-end hook with a cause existed for the sub-traits; D-07 added one per sub-trait (`on_island_run_terminated`, `on_nsga2_run_terminated`) without removing or bypassing any existing hook (CLAUDE.md observability rule). `IslandNsga2Ga` has no observer.
+  - Shares `island/mod.rs`, `island/nsga2.rs` and `nsga2/mod.rs` with Phase 94, so it lands first. May run in parallel with Phases 91 and 93.
+
+**Plans**: 3/3 plans executed
+
+Plans:
+**Wave 1**
+- [x] 92-01-PLAN.md — Tracer: `IslandGa` honours the first island config's `max_duration_secs` through a new crate-private `run_control.rs`; `run_with_callback`, `generations_evolved()` / `termination_cause()`, `IslandGaObserver::on_island_run_terminated` with composite and log forwarding; c886516 determinism pins for all three engines (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 92-02-PLAN.md — `Nsga2Ga` and `IslandNsga2Ga`: `with_max_duration_secs` on `ga_config`, `run_with_callback` returning `multi_objective::RunOutcome`, `Nsga2Observer::on_nsga2_run_terminated`; always-continue runs proven bit-identical (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [x] 92-03-PLAN.md — CHANGELOG, engine/observer/API/config guides and README; RUN-0x and roadmap wording aligned with D-01 / D-05; standard phase gate (wave 3)
+
+### Phase 93: Per-Run RNG Context for Ga
+
+**Goal**: Users get the same seeded `Ga` result at any `with_threads` count, and seeded runs in one process no longer influence each other.
+**Depends on**: Phase 91
+**Requirements**: RNG-01, RNG-02, RNG-05, RNG-06
+**GitHub issue**: #300 (part 2 of 3 — do not close until Phase 94 is verified)
+**Success Criteria** (what must be TRUE):
+  1. A `Ga` run seeded with `with_rng_seed(s)` gives the same best fitness and the same best DNA with `with_threads(1)` and `with_threads(4)`; selection, crossover, mutation and survivor stages draw from streams keyed by generation and individual, not from the global counter.
+  2. Two seeded `Ga` runs executed at the same time on different OS threads of one process each give exactly the result they give when run alone.
+  3. `rng::set_seed` and `rng::make_rng` still compile and work for direct callers, and unseeded runs behave as before (entropy-seeded, no new overhead).
+  4. The numeric change in seeded output is deliberate and documented: the f64 `to_bits` fingerprints and the seeded golden outputs are re-pinned in a dedicated change, and CHANGELOG and MIGRATION describe it.
+
+**Phase gate**: standard gate (see Milestone Notes). Determinism tests run in an isolated test binary (the legacy global seed races other tests) and include a 1-vs-4-thread case and a concurrent-runs case.
+**Notes**:
+  - **Highest-risk phase of the milestone.** `make_rng()` has about 92 call sites (selection, crossover, mutation, initializers, engines) and the operator trait signatures cannot change (additive-only). The context must reach operators without signature changes — a scoped stream context that `make_rng()` consults and that is entered once per parallel work item, keyed by item index, is the likely shape. Decide in Phase 93 research.
+  - Selection operators run `into_par_iter` internally and call `make_rng()` per item; key those streams by couple index, not by call order, or the result will change with thread count. The `Ga` crossover/mutation `par_iter` loops (two run loops plus `generation.rs`, `lifecycle.rs`) need the same treatment.
+  - Build on `rng::make_rng_stream(seed, generation, index)`. Keep per-individual streams separated from the v3.1.0 local-search streams, which already use the same function.
+  - Re-pin `tests/test_f64_fingerprint.rs` (enforced on macos-aarch64) and the seeded cases in `tests/golden/` deliberately and once, in their own commit, with the CHANGELOG/MIGRATION entry (RNG-06). `SmallRng` output still differs between wasm32 and native; document it.
+  - Edits the Ga run loops, so it follows Phase 91. May run in parallel with Phase 92. Phase 94 reuses this phase's context.
+
+**Plans**: 6/6 plans executed
+
+Plans:
+**Wave 1**
+- [x] 93-01-PLAN.md — Tracer: crate-private stream context in `src/rng.rs` (guards, fork, item streams, `RunStreams`, legacy body moved verbatim); run barrier plus Init, InitBatch, InitScore, Selection and Offspring stages in the standard loop; forks in the couple, initial population, tournament and fitness loops; new `tests/test_rng_determinism.rs` with pool 1/4/8 tests (wave 1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 93-02-PLAN.md — Surrogate, Batch, Repair, LsPick, LocalSearch, Extension and Regrowth stages, memetic and regrowth forks, and the whole lexicase loop; every drawing step of both loops thread-count independent (wave 2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [x] 93-03-PLAN.md — Stable survivor sorts (D-07) with a OneMax cross-build pin, AOS operator choice and rewards in couple order (D-08), ERX tie-break by smallest id (D-10) (wave 3)
+- [x] 93-04-PLAN.md — New serialized `tests/test_rng_isolation.rs`: concurrent, foreign-job and nested runs, no leak after a run or a panic, unseeded runs, second-run keys, legacy formula; `make_rng_stream` pinned at 0820f71; unseeded overhead against 0820f71 (wave 3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [x] 87-04-PLAN.md — `build()` checks, strict errors in both loops, revert of worse results, debug stale-fitness check, deadline, checkpoint resume (wave 4)
+- [x] 93-05-PLAN.md — One re-pin commit with CHANGELOG and MIGRATION (rastrigin golden on the default pool, local search baseline, `PIN_ISLAND_GA`, `Ga` case in the f64 fingerprints); memetic examples on the default pool with the memetic docs and reference table (wave 4)
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [x] 87-05-PLAN.md — Direction-aware penalty helper at every site and penalised fitness for operators (wave 5)
+- [x] 93-06-PLAN.md — `with_threads` rustdoc and reproducibility docs (README, configuration, traits, AOS, architecture); phase gate on stable and 1.95 with no skipped test and an unchanged public API (wave 5)
 
-**Wave 6** *(blocked on Wave 5 completion)*
-- [x] 87-06-PLAN.md — `HillClimbing` honours Maximization and its configuration, `Range<f32>` support, baseline re-captured (wave 6)
+### Phase 94: Per-Run RNG for Island and NSGA-II Engines
 
-**Wave 7** *(blocked on Wave 6 completion)*
-- [x] 87-07-PLAN.md — N-Queens custom-operator example, docs, CHANGELOG, full phase gate (wave 7)
-
-### Phase 88: Local Search Statistics & Observer
-**Goal**: Users can see exactly what local search did each generation — through `GenerationStats` and through `GaObserver` — with no cost when local search is disabled and no break for existing observers or checkpoints.
-**Depends on**: Phase 87
-**Requirements**: LSS-01, LSS-02, LSS-03, LSS-04, LSS-05
-**GitHub issue**: #295
+**Goal**: Users get the same seeded result from `IslandGa`, `Nsga2Ga` and island NSGA-II at any thread count, with distinct deterministic streams per island and for migration.
+**Depends on**: Phase 92, Phase 93
+**Requirements**: RNG-03, RNG-04
+**GitHub issue**: #300 (part 3 of 3 — closes the issue once verified)
 **Success Criteria** (what must be TRUE):
-  1. After a memetic run, `GenerationStats.local_search` is `Some(LocalSearchStats { applied, improved, improvements, best_delta, evaluations, elapsed })` for every generation where local search is configured (zeroed on skipped generations) and `None` when local search is off.
-  2. `best_delta` is positive when local search improved the best result under both minimisation and maximisation, and is always finite, so stats serialise cleanly.
-  3. A user's `GaObserver` receives `on_local_search` (default no-op, so existing observers still compile), and `CompositeObserver`, `LogObserver`, `TracingObserver` and `MetricsObserver` forward or emit it.
-  4. `evaluations` includes fitness calls made by a custom operator through the fitness function it was given.
-  5. With local search disabled there is no measurable overhead, a v3.0.0 checkpoint still loads, and `GenerationStats` has `Default` with the struct-literal change noted in MIGRATION/CHANGELOG.
-**Phase gate**: standard gate (see Milestone Notes), plus `cargo test --features observer-tracing` / `observer-metrics` builds and `cargo semver-checks`.
+  1. A seeded `IslandGa` run returns the same best result with `with_threads(1)` and `with_threads(4)`; each island and the migration step draw from distinct deterministic streams, so islands with identical configuration still evolve differently and migrant choice is reproducible.
+  2. A seeded `Nsga2Ga` run returns the same Pareto front (same objective vectors) at 1 and 4 threads.
+  3. A seeded island NSGA-II run returns the same Pareto front at 1 and 4 threads.
+  4. Concurrent seeded runs of these three engines on different OS threads of one process each reproduce their stand-alone result, and unseeded runs are unchanged.
+
+**Phase gate**: standard gate (see Milestone Notes), with determinism tests in the isolated test binary from Phase 93.
 **Notes**:
-  - Builds on the single extracted memetic call site and per-candidate outcomes from Phase 87.
-  - Use an indexed parallel collect followed by a sequential reduce: deterministic stats, no shared atomics in the hot path. Evaluation counting is a wrapper around the raw fitness function.
-  - `GenerationStats` gains `Default` and `#[serde(default)] local_search`; update the 4 in-repo struct literals. Add a v3.0.0-checkpoint load test and CHANGELOG/MIGRATION notes (follows the `cache_hits` precedent).
-  - Measure `best_delta` before a Baldwinian restore; pin its sign with tests under both directions and both Lamarckian/Baldwinian modes.
-  - Update every observer fan-out (Composite, Log, Tracing, Metrics) — a missed forward is the classic silent bug. Benchmark with and without local search to confirm zero overhead.
+  - Call sites to move onto the per-run context: `src/engines/island/mod.rs` (two), `src/engines/island/nsga2.rs` (two), `src/engines/nsga2/mod.rs` (one) and `src/engines/island/migration.rs`, plus every operator reached from them.
+  - Islands run in parallel, so key island streams by island index and migration streams by migration round plus island pair, never by completion order.
+  - Extend the CHANGELOG / MIGRATION entry from Phase 93 to name these engines; re-pin any seeded golden outputs they affect.
+  - Follows Phase 92 (same run loops) and Phase 93 (the RNG context). Verifying this phase closes #300.
+
 **Plans**: 4/4 plans executed
 
 Plans:
 **Wave 1**
-- [x] 88-01-PLAN.md — Tracer: LocalSearchStats struct + GenerationStats extension + Default derives + 4 struct literal updates (wave 1)
+- [x] 94-02-PLAN.md — Move the 2 flaky tests off the global counter (D-09)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [x] 88-02-PLAN.md — refine_offspring stats collection with evaluation counting wrapper + best_delta sign logic + local_search_step return type (wave 2)
+- [x] 94-01-PLAN.md — `IslandGa` on per-run streams, including migration
 
-**Wave 3** *(blocked on Wave 1 completion)*
-- [x] 88-03-PLAN.md — GaObserver::on_local_search hook + CompositeObserver fan-out + Log/Tracing/MetricsObserver implementations (wave 3)
+**Wave 3** *(blocked on Wave 2 completion)*
+- [x] 94-03-PLAN.md — `Nsga2Ga` and `IslandNsga2Ga` on per-run streams, isolation tests, src rustdoc
 
-**Wave 4** *(blocked on Wave 2 + Wave 3 completion)*
-- [x] 88-04-PLAN.md — Generation loop integration (both loops) + hook firing (applied > 0) + checkpoint compat + CHANGELOG/MIGRATION (wave 4)
+**Wave 4** *(blocked on Wave 3 completion)*
+- [x] 94-04-PLAN.md — One re-pin commit, docs, phase gate
 
-### Phase 89: Permutation Local Search & TSP Memetic Example
-**Goal**: Users can improve `UniqueChromosome` permutations with built-in hill climbing and simulated annealing inside a memetic GA, and see it beat a plain GA on a TSP example.
-**Depends on**: Phase 87, Phase 88
-**Requirements**: PLS-01, PLS-02, PLS-03, PLS-04, PLS-05, PLS-06, PLS-07
-**GitHub issues**: #296, #153
+### Phase 95: Operator Compatibility Checks for Island and NSGA-II
+
+**Goal**: Users of `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` get an error at `build()` when an operator is invalid for the chromosome, instead of a run with corrupt individuals.
+**Depends on**: Phase 94
+**Requirements**: OPC-01, OPC-02, OPC-03
+**GitHub issue**: #308
 **Success Criteria** (what must be TRUE):
-  1. User can apply `PermutationHillClimbing` with `Swap`, `Insertion`, `TwoOpt` or `Mixed` neighbourhoods and `FirstImprovement` / `BestImprovement` acceptance (optional sample size), and it never worsens fitness.
-  2. User can apply `SimulatedAnnealing` (geometric cooling, `exp(-delta/T)` acceptance, optional auto-calibrated initial temperature) and it returns the best solution seen, under both minimisation and maximisation.
-  3. Every result is a valid permutation (same alphabet, no duplicates); both operators stop promptly once the deadline passes; an optional delta-evaluation hook is used when supplied and the operators fall back to full evaluation when it returns `None`.
-  4. Using a permutation operator on a non-permutation chromosome is rejected at `build()` with a clear error.
-  5. On a small TSP instance the memetic GA beats the plain GA at equal generations (10-iteration retry test), `cargo run --example tsp_local_search` runs it, a divan benchmark compares GA vs memetic GA, and `docs/` covers the permutation operators.
-**Phase gate**: standard gate (see Milestone Notes), plus `cargo bench --bench local_search --no-run` compiles.
+  1. `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` reject incompatible crossover and mutation at `build()`, as `Ga` does.
+  2. One test per engine with a permutation chromosome fails before the change and passes after it.
+  3. Valid configurations build and run as before: existing tests and seeded pins pass unchanged.
+  4. The behaviour change is recorded in CHANGELOG and MIGRATION.
+
+**Phase gate**: standard gate (see Milestone Notes).
 **Notes**:
-  - New files under `src/operations/local_search/` (`neighbourhood`, `permutation_hill_climbing`, `simulated_annealing`); keep `local_search.rs` as the parent file (adding `mod.rs` causes E0761). New `LocalSearch` enum variants carry small `Copy` configs; the delta hook uses structs (locked decision 4).
-  - Moves are reorder-only and in place with undo (`swap`, `rotate`, `reverse`), so validity holds by construction; handle n < 2 (swap) and n < 3 (2-opt). Guard misuse with `OperatorCompat::is_permutation_encoding()` at `Ga::build()`.
-  - SA routes every acceptance test through the single tested `gain()` helper so maximisation is not inverted; returns best-so-far; T0 calibration is scale-free and cooling is budget-derived (chi0 ≈ 0.3-0.5 and alpha are literature-range guesses — tune against the benchmark). `Mixed` is a VND cascade for hill climbing and a random move type per step for SA.
-  - Poll `ctx.expired()` inside loops and cap neighbourhood size. Retry-loop TSP test (up to 10 attempts) to avoid flakiness; wire all new test files into their harness.
-  - Deliverables outside `src/`: `[[bench]] local_search` (`harness = false`, divan), `[[example]]` entry with `required-features = ["logging"]`, `docs/memetic.md` rewrite.
-  - Verifying this phase closes #296 and #153.
-**Plans**: 7/7 plans executed
+  - Reproduce first: #308 was found by reading the code. `Ga::build()` calls `operator_compat_check` (`src/validators/generic_validator.rs`); reuse it, do not write a second check.
+  - Verifying this phase closes #308.
+
+**Plans**: 2/2 plans executed
 
 Plans:
 **Wave 1**
-- [x] 89-01-PLAN.md — Tracer: neighbourhood helpers + `PermutationHillClimbing` (Swap/Insertion/TwoOpt/Mixed, First/BestImprovement) end-to-end in a memetic Ga; `requires_permutation`; property/determinism tests (wave 1)
+- [x] 95-01-PLAN.md — `check_operators` on `LinearChromosome` and the operator check in `validate()` of the three engines, tests first (OPC-01, OPC-02)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [x] 89-02-PLAN.md — `SimulatedAnnealing` (calibrated T0, budget-derived cooling, best-so-far) + guarantees tests (wave 2)
-- [x] 89-03-PLAN.md — Context penalties flag + delta counter, `LocalSearchStats.delta_evaluations`, observers, Phase 88 defect fixes (strict `improved`, wasm-safe timing) (wave 2)
+- [x] 95-02-PLAN.md — rustdoc, CHANGELOG, MIGRATION, docs pages and the phase gate (OPC-03)
 
-**Wave 3** *(blocked on Wave 2 completion)*
-- [x] 89-04-PLAN.md — `MoveDelta` hook + `with_delta` on both operators, penalty bypass, final re-evaluation, counting (wave 3)
-- [x] 89-05-PLAN.md — `LocalSearch` enum variants + `build()` permutation guard (`is_permutation_encoding`, opted-in custom operators) (wave 3)
+### Phase 96: Clippy Gate Without Default Features
 
-**Wave 4** *(blocked on Wave 3 completion)*
-- [x] 89-06-PLAN.md — TSP memetic-vs-plain test (10-retry), divan `local_search` bench, SA/HC parameter sweep for defaults (wave 4)
+**Goal**: A lint finding in the build without default features fails CI, and the time of the test suite no longer does.
+**Depends on**: Phase 95
+**Requirements**: GATE-03, GATE-04
+**GitHub issue**: #304
+**Success Criteria** (what must be TRUE):
+  1. `cargo clippy --all-targets --no-default-features -- -D warnings` passes.
+  2. A CI job runs that command and is green on PR #302.
+  3. `build-perf-gate` still prints baseline, current value and difference for `test_suite_s`, but never fails because of it; the other metrics still fail the job.
 
-**Wave 5** *(blocked on Wave 4 completion)*
-- [x] 89-07-PLAN.md — `tsp_local_search` example, `docs/memetic.md` rewrite, README/CHANGELOG, full phase gate (wave 5)
+**Phase gate**: standard gate (see Milestone Notes).
+**Notes**:
+  - Decisions D-01, D-08 and D-09 are in `96-CONTEXT.md`, taken from the discussion of the former Phase 95 (#303 and #304 together).
+  - Verifying this phase closes #304.
+
+**Plans**: 2/2 plans executed
+
+Plans:
+**Wave 1**
+- [x] 96-01-PLAN.md — Tracer: disabled log macros that use their arguments, two lint fixes and the CI job `clippy_no_default`; then `test_suite_s` report-only in `build-perf-gate` (GATE-03, GATE-04)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 96-02-PLAN.md — CHANGELOG, contributor docs and the phase gate (GATE-03, GATE-04)
+
+### Phase 96.1: Fix the Flaky Baldwinian Penalty Test (INSERTED)
+
+**Goal**: The unit test job of PR #302 no longer fails by chance: the cause of the flaky Baldwinian test is known and fixed where it is.
+**Depends on**: Phase 96
+**Requirements**: TEST-01
+**GitHub issue**: #313
+**Success Criteria** (what must be TRUE):
+  1. The cause of the failures of `adaptive_prices_the_refined_objective_on_the_own_violation` is known, and fixed in the library if the engine is at fault.
+  2. The test passes in at least 1000 runs in a row, without a wider tolerance, `#[ignore]` or retries.
+  3. A test that hits the failing case in every run covers it.
+  4. The fix is merged into `milestone/v3.2.0`.
+
+**Phase gate**: standard gate (see Milestone Notes).
+**Notes**:
+  - Already diagnosed and fixed with `/gsd-debug`: commit `3c66655`, merged in `c107c1b`. The test was at fault, not the engine: it took the stored best of the initial population (a copy with age 0) for offspring. Only `tests/test_constraints.rs` changes. Record: `.planning/debug/resolved/313-flaky-baldwinian-adaptive.md` (local, not versioned).
+  - Verifying this phase closes #313.
+
+**Plans**: none (fixed through `/gsd-debug`; see `96.1-VERIFICATION.md`)
+
+### Phase 97: Close the Per-Run RNG Review Findings
+
+**Goal**: The reproducibility guarantee of seeded runs holds as documented, its remaining limits are written down, and a change in the migration draws fails a test.
+**Depends on**: Phase 96.1
+**Requirements**: REV-01, REV-02, REV-03, REV-04, REV-05
+**GitHub issue**: #305
+**Success Criteria** (what must be TRUE):
+  1. WR-01: a queued rayon job that runs on a worker while user code waits no longer consumes the waiting item's stream, or the limit is stated in `docs/configuration.md` ("Limits of the guarantee") with the reason for not fixing it.
+  2. WR-02 (remainder): a pinned test fails when the migration draws change; the zdt1 golden checks more than the front size.
+  3. WR-03: the island loop bodies are shared across the `parallel` cfg gates in `src/engines/island/mod.rs` and `src/engines/island/nsga2.rs`; only the iterator expression is duplicated.
+  4. IN-01: the seed-holder thread in `tests/test_rng_isolation.rs` stops when an assertion fails. IN-02: the `rng` module docs name `IslandGa::initialize()` as an exception to the 3.1 behaviour.
+  5. Existing seeded pins pass unchanged, or any re-pin is deliberate and documented in CHANGELOG and MIGRATION.
+
+**Phase gate**: standard gate (see Milestone Notes).
+**Notes**:
+  - Findings are described in `94-REVIEW.md` and `94-REVIEW-DISPOSITION.md`.
+  - Pin the migration draws (WR-02) before sharing the loop bodies (WR-03), so the refactor is checked by the pin.
+  - Verifying this phase closes #305.
+
+**Plans**: 2/2 plans executed
+
+Plans:
+**Wave 1**
+- [x] 97-01-PLAN.md — Tracer: migration pins over all islands and a noisy IslandNsga2Ga pin; then the zdt1 golden over the front points, and the shared closure in the initial evaluation of IslandNsga2Ga (REV-02, REV-03)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [x] 97-02-PLAN.md — The limit of seeded runs in the docs, final state of the Phase 94 findings and the phase gate (REV-01, REV-04, REV-05)
+
+### Phase 98: Pre-Release Audit Defects
+
+**Goal**: Features the crate already exposes do what their documentation says, instead of having no effect.
+**Depends on**: Phase 97
+**Requirements**: DEF-01, DEF-02, DEF-03, DEF-04, DEF-05
+**GitHub issue**: #306
+**Success Criteria** (what must be TRUE):
+  1. Each defect in #306 has been reproduced, with a test that failed before its fix; any that no longer reproduces is recorded as already solved, with a test that proves it.
+  2. `MultiUniqueChromosome` runs in an engine, and `MultiCaseFitness` and `GroupAware` are deprecated and point to `VectorFitness` and `LinearChromosome::group_ranges()` (reworded 2026-12-25, D-10).
+  3. `CmaObserver`, `PsoObserver` and `EdaObserver` are notified during runs of their engines.
+  4. Roulette selection returns couples when the total fitness is not positive; `SmsEmoaGa` works with more than 2 objectives; `learning_rate` and `c` of `AosStrategy` change the result.
+  5. The public API is not broken (`cargo semver-checks`), and the user-visible changes are in CHANGELOG, MIGRATION and `docs/`.
+
+**Phase gate**: standard gate (see Milestone Notes).
+**Notes**:
+  - Reproduce first. The roulette defect may already be solved by the selection direction fix in 3.2.0.
+  - The largest of Phases 95-104, with mostly independent defects: plan them as separate plans. If wiring `MultiCaseFitness` / `GroupAware` proves to be a feature and not a fix, raise it with the user before building it.
+  - Seeded results may change only where a defect affected them, and each such change is documented.
+  - The standard and lexicase run loops are still separate here (merged in Phase 102): a fix in the `Ga` run loop goes into both, with a pin for each path.
+  - Verifying this phase closes #306.
+
+**Plans**: 8/8 plans executed
+
+Plans:
+**Wave 1**
+- [x] 98-01-PLAN.md — Tracer: `Ga` runs `MultiUniqueChromosome` with a template, from the random start and with `MultiGroupPmx`; Swap and Inversion stay inside a group (DEF-01, starts with a decision about the builder name)
+- [x] 98-03-PLAN.md — `CmaObserver`, `PsoObserver` and `EdaObserver` called by their engines (DEF-02)
+- [x] 98-04-PLAN.md — Roulette and stochastic universal sampling with zero or negative fitness (DEF-03)
+- [x] 98-05-PLAN.md — Exact hypervolume for 2 or more objectives and `SmsEmoaGa` with 3 (DEF-04)
+- [x] 98-06-PLAN.md — `learning_rate` and `c` of `AosStrategy` scale the step (DEF-05)
+
+**Wave 2** *(blocked on 98-01)*
+- [x] 98-02-PLAN.md — The template at every creation site of both run loops, `MultiGroupOx` and `Rejuvenate`, `Insertion` rejected (DEF-01)
+
+**Wave 3** *(blocked on 98-01 and 98-02)*
+- [x] 98-08-PLAN.md — Guides for `MultiUniqueChromosome` in `Ga`: runnable example, operators, limits (DEF-01)
+
+**Wave 4** *(blocked on Waves 1 to 3)*
+- [x] 98-07-PLAN.md — Deprecate `MultiCaseFitness` and `GroupAware`, CHANGELOG, MIGRATION, phase gate and public API check (DEF-01 to DEF-05)
+
+### Phase 99: Multi-Objective Fitness as Closures
+
+**Goal**: Users give `Nsga2Ga` and `IslandNsga2Ga` their objectives as closures that capture data, without writing a chromosome type or using global state.
+**Depends on**: Phase 98
+**Requirements**: MOF-01, MOF-02
+**GitHub issue**: #309
+**Success Criteria** (what must be TRUE):
+  1. A builder on `Nsga2Ga` and on `IslandNsga2Ga` takes the objective closures and works with the built-in chromosomes.
+  2. A test (or example) runs each engine with closures that capture problem data, with no custom chromosome type and no global state.
+  3. Runs that do not use the builder are unchanged, and the public API is only extended (`cargo semver-checks`).
+
+**Phase gate**: standard gate (see Milestone Notes).
+**Notes**:
+  - Verifying this phase closes #309.
+
+**Plans**: 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 99 to break down)
+
+### Phase 100: Stagnation and Convergence Stopping for IslandGa
+
+**Goal**: `IslandGa` stops on the stagnation limit and the convergence threshold the user configured, and says so.
+**Depends on**: Phase 99
+**Requirements**: STOP-01, STOP-02, STOP-03
+**GitHub issue**: #310
+**Success Criteria** (what must be TRUE):
+  1. `IslandGa` honours the stagnation limit and reports `TerminationCause::StagnationReached`.
+  2. `IslandGa` honours the convergence threshold and reports `TerminationCause::ConvergenceReached`.
+  3. Both are tested under minimisation and maximisation.
+  4. MIGRATION records the behaviour change for configurations that already set them.
+
+**Phase gate**: standard gate (see Milestone Notes).
+**Notes**:
+  - Both `TerminationCause` variants already exist, so locked decision 2 (no new variants) holds.
+  - Settle in planning which island configuration supplies the values (Phase 92 D-01 uses the first one for the time limit) and whether the criteria apply per island or to the whole run.
+  - Verifying this phase closes #310.
+
+**Plans**: 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 100 to break down)
+
+### Phase 101: Warm Start for Island and NSGA-II Engines
+
+**Goal**: Users can start `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` from known solutions, as they can with `Ga`.
+**Depends on**: Phase 100
+**Requirements**: WARM-01, WARM-02
+**GitHub issue**: #311
+**Success Criteria** (what must be TRUE):
+  1. `with_seeds` exists on the three engines with the same semantics as `Ga::with_seeds`, and a test per engine shows the seeds in the initial population.
+  2. Runs with an RNG seed and no `with_seeds` call are unchanged: existing pins pass without re-pinning.
+
+**Phase gate**: standard gate (see Milestone Notes).
+**Notes**:
+  - Settle in planning how seeds are distributed over the islands.
+  - Verifying this phase closes #311.
+
+**Plans**: 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 101 to break down)
+
+### Phase 102: One Run Loop for Standard and Lexicase
+
+**Goal**: A fix to the `Ga` run loop is written once and applies to standard and lexicase selection alike.
+**Depends on**: Phase 101
+**Requirements**: LOOP-01
+**GitHub issue**: #307
+**Success Criteria** (what must be TRUE):
+  1. `run_with_callback` and `run_lexicase_with_callback` in `src/engines/ga/mod.rs` delegate to one parameterized inner loop, and the consolidation TODO is gone.
+  2. The public API is unchanged (`cargo semver-checks`).
+  3. Seeded results of both paths are unchanged: the existing pins pass without re-pinning.
+
+**Phase gate**: standard gate (see Milestone Notes).
+**Notes**:
+  - Behaviour-preserving refactor: no fixes in this phase. Defects found on the way go to a new issue.
+  - Check that both paths have enough pins before refactoring; add the missing ones first.
+  - All `GaObserver` notification points are kept, in the same order (CLAUDE.md, Observability).
+  - Goes before Phase 103: `Ga` evaluates fitness inside both run loops, so the counter is then written once.
+  - Verifying this phase closes #307.
+
+**Plans**: 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 102 to break down)
+
+### Phase 103: Real Fitness Evaluation Count
+
+**Goal**: Users read how many fitness evaluations really ran, instead of estimating it from generations and population size.
+**Depends on**: Phase 102
+**Requirements**: EVAL-01, EVAL-02
+**GitHub issue**: #312
+**Success Criteria** (what must be TRUE):
+  1. The cumulative number of evaluations is readable during and after a run for `Ga`, `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga`.
+  2. Tests compare it with a counting fitness function, including runs of `Ga` with the fitness cache, a surrogate and local search.
+  3. The public API is only extended: existing struct literals of `GenerationStats` still compile (`cargo semver-checks`).
+
+**Phase gate**: standard gate (see Milestone Notes).
+**Notes**:
+  - `GenerationStats` has public fields, so a new field would break struct literals. `RunOutcome` has private fields and can grow. Settle the route in planning.
+  - Memetic runs already count local search evaluations (`src/engines/ga/memetic.rs`); include them in the total.
+  - Verifying this phase closes #312.
+
+**Plans**: 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 103 to break down)
+
+### Phase 104: Build-Perf Baseline and Release Close-Out
+
+**Goal**: The milestone is ready to release: `build-perf-gate` is green for a known reason, measured with all v3.2.0 code in, and the documentation matches what ships.
+**Depends on**: Phase 103
+**Requirements**: GATE-01, GATE-02, REL-01
+**GitHub issue**: #303
+**Success Criteria** (what must be TRUE):
+  1. The cause of both `build-perf-gate` differences (`test_suite_s` 305.2 s → 375.3 s, `dep_count` 71 → 80) is confirmed by measurement and recorded, separating time spent in new tests from any slowdown of existing ones.
+  2. `build-perf-gate` is green on PR #302, by fixing the regression or by a baseline captured on the CI runner with the reason recorded.
+  3. All docs, CHANGELOG `[3.2.0]` and MIGRATION are audited against the shipped changes of Phases 90-103, the CHANGELOG date is the real release date, and the description of PR #302 covers the new phases.
+
+**Phase gate**: standard gate (see Milestone Notes).
+**Notes**:
+  - Decisions D-02 to D-07 are in `104-CONTEXT.md`, taken from the discussion of the former Phase 95.
+  - Already known: `dep_count` rises because `serde_stacker` became a dev-dependency in Phase 90 and `cargo tree` counts dev-dependencies; the default runtime dependency count is unchanged.
+  - Commit `30148bf` already raised the baseline to `dep_count` 80 and `test_suite_s` 395. The 395 is the CI measurement (375 s) plus about 5%, not a captured value, and the cause of the slower suite was not measured. Criterion 1 is still open.
+  - `test_suite_s` is report-only from Phase 96 on (D-01). Until then it may turn `build-perf-gate` red.
+  - Runs last so the baseline covers all the code. Verifying this phase closes #303.
+
+**Plans**: 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 104 to break down)
 
 ## Progress
 
 **Execution Order:**
-Phases execute in numeric order (85 → 86 → 87 → 88 → 89); the f32 track (85-86) and local-search track (87-89) may also run in parallel.
+Phases execute in numeric order (90 → 91 → 92 → 93 → 94 → 95 → 96 → 96.1 → 97 → … → 104). After Phase 90, Phases 91 and 92 may run in parallel, and Phase 93 may run in parallel with Phase 92 once Phase 91 is done; Phase 94 follows both 92 and 93. Phases 95-104 run one after another.
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 85. f32 for Real-Valued Operators & Engines | 1/5 | In Progress | - |
-| 86. GP with f32 Terminals | 0/TBD | Not started | - |
-| 87. Pluggable Local Search Foundation | 7/7 | Complete | 2026-12-11 |
-| 88. Local Search Statistics & Observer | 4/4 | In Progress | - |
-| 89. Permutation Local Search & TSP Memetic Example | 7/7 | In Progress|  |
+| 90. MSRV Raise to 1.95 | 3/3 | Complete | 2026-12-24 |
+| 91. Constraint Handling After Generation 0 | 3/3 | Complete | 2026-12-22 |
+| 92. Wall-Clock Limit & Cooperative Stop for Island and NSGA-II | 3/3 | Complete | 2026-12-22 |
+| 93. Per-Run RNG Context for Ga | 6/6 | Complete | 2026-12-24 |
+| 94. Per-Run RNG for Island and NSGA-II Engines | 4/4 | Complete | 2026-12-24 |
+| 95. Operator Compatibility Checks for Island and NSGA-II | 2/2 | Complete | 2026-12-24 |
+| 96. Clippy Gate Without Default Features | 2/2 | Complete | 2026-12-24 |
+| 96.1. Fix the Flaky Baldwinian Penalty Test (INSERTED) | 0/0 | Complete | 2026-12-25 |
+| 97. Close the Per-Run RNG Review Findings | 2/2 | Complete | 2026-12-25 |
+| 98. Pre-Release Audit Defects | 8/8 | Complete | 2026-12-25 |
+| 99. Multi-Objective Fitness as Closures | 0/0 | Not started | - |
+| 100. Stagnation and Convergence Stopping for IslandGa | 0/0 | Not started | - |
+| 101. Warm Start for Island and NSGA-II Engines | 0/0 | Not started | - |
+| 102. One Run Loop for Standard and Lexicase | 0/0 | Not started | - |
+| 103. Real Fitness Evaluation Count | 0/0 | Not started | - |
+| 104. Build-Perf Baseline and Release Close-Out | 0/0 | Not started | - |
 
-*Progress for shipped milestones (Phases 1-84) is preserved in `.planning/milestones/v3.0.0-ROADMAP.md`.*
+*Progress for shipped milestones is preserved in `.planning/milestones/` (v3.1.0: `v3.1.0-ROADMAP.md`; Phases 1-84: `v3.0.0-ROADMAP.md`).*

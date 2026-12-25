@@ -47,7 +47,6 @@ fn test_generation_stats_from_fitness_values_empty_local_search_none() {
 #[cfg(feature = "serde")]
 mod serde_tests {
     use super::*;
-    use serde_json;
 
     #[test]
     fn test_local_search_stats_serde_roundtrip() {
@@ -833,10 +832,10 @@ mod additional_integration_tests {
 
         // All generations should have Some(LocalSearchStats) with applied > 0
         for (i, gen_stats) in stats.iter().enumerate() {
-            let ls = gen_stats.local_search.as_ref().expect(&format!(
-                "Generation {} should have local_search = Some(...)",
-                i
-            ));
+            let ls = gen_stats
+                .local_search
+                .as_ref()
+                .unwrap_or_else(|| panic!("Generation {} should have local_search = Some(...)", i));
             assert!(
                 ls.applied > 0,
                 "Generation {} should have applied > 0, got {}",
@@ -883,11 +882,11 @@ mod additional_integration_tests {
         // For interval=3: generations 2, 5, 8 are on-cycle (0-indexed, 10 generations = 0..9)
         // Off-cycle: 0, 1, 3, 4, 6, 7, 9
         for (i, gen_stats) in stats.iter().enumerate() {
-            let ls = gen_stats.local_search.as_ref().expect(&format!(
-                "Generation {} should have local_search = Some(...)",
-                i
-            ));
-            let is_on_cycle = (i + 1) % 3 == 0;
+            let ls = gen_stats
+                .local_search
+                .as_ref()
+                .unwrap_or_else(|| panic!("Generation {} should have local_search = Some(...)", i));
+            let is_on_cycle = (i + 1).is_multiple_of(3);
             if is_on_cycle {
                 // On-cycle: applied > 0
                 assert!(

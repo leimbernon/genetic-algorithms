@@ -56,7 +56,7 @@ pub fn cycle<U: LinearChromosome>(parent_1: &U, parent_2: &U) -> Result<Vec<U>, 
         }
 
         let mut idx = start;
-        let use_parent_1 = cycle_count % 2 == 0;
+        let use_parent_1 = cycle_count.is_multiple_of(2);
 
         while !visited[idx] {
             crate::log_trace!(target="crossover_events", method="cycle_crossover"; "Index {} not yet visited", idx);

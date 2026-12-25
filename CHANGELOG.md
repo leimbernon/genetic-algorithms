@@ -5,7 +5,159 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [3.1.0] - Unreleased
+## [3.2.0] - 2026-12-24
+
+### Changed — MSRV raised to 1.95 (GitHub #299, Phase 90)
+- The minimum supported Rust version moves from 1.81.0 to 1.95 (`rust-version = "1.95"` in `Cargo.toml`). The crate edition stays 2021.
+- Users on toolchains older than 1.95 should stay on the 3.1.x series, for example by pinning `genetic_algorithms = "~3.1"`.
+- New CI workflow `.github/workflows/msrv.yml` builds and tests the crate on Rust 1.95 for every pull request to `main` and `milestone/**`, so an MSRV regression fails CI. It also checks tests, examples and benches.
+- `serde_stacker` is no longer pulled in by the `serde` feature; it is now only a dev-dependency used by the test suite. The public API is unchanged. Users who serialize very deep GP trees add `serde_stacker` to their own dependencies.
+- The CI clippy job now runs on `dtolnay/rust-toolchain@stable` and fails on any warning. The lint findings that stable clippy reports at the new MSRV are fixed, mainly `x % n == 0` becoming `x.is_multiple_of(n)`; no public API change.
+
+### Fixed — Constraint handling after generation 0 (GitHub #297, Phase 91)
+- `ConstraintHandling::FeasibilityRules` now ranks the whole population in every generation, in `run()` and `run_lexicase()`. Before, it ran only on the initial population, so from generation 1 on infeasible offspring were no longer ranked below feasible ones.
+- The worst feasible fitness follows the problem direction, so an infeasible individual no longer outranks a feasible one when maximising.
+- The rules always write finite, strictly ordered fitness: a constraint that returns NaN or infinity ranks last without breaking roulette selection, statistics or checkpoints, and a lower violation still wins when a feasible fitness is huge.
+- With the rules on, a feasible individual always replaces an infeasible best, and only a feasible individual can end the run with `TerminationCause::FitnessTargetReached`.
+- `PenaltyStrategy::Adaptive` now adjusts its coefficient during the run. Before, it stayed at its initial value. The best individual is observed every generation, and the coefficient changes only after a window of `window_size` generations that was entirely feasible or entirely infeasible.
+- Behaviour change: the Adaptive direction follows Bean & Hadj-Alouane (1997). An infeasible best raises the coefficient and a feasible best lowers it, the reverse of what the documentation said.
+- When the coefficient changes, all individuals and the best so far are priced again without extra fitness calls, so the reported best fitness may move at a window boundary although the solution is the same.
+- Behaviour change: with `PenaltyStrategy::Adaptive` (and no feasibility rules), Baldwinian local search stores the raw objective of the refined solution plus the penalty of the individual's own DNA. Before, it stored the penalised fitness of the refined DNA, which cannot be re-priced consistently. Other penalty strategies are unchanged.
+- In the lexicase loop, parents used to lose their Static, Dynamic or Adaptive penalty after selection. They are now priced in every generation, which changes seeded constrained lexicase runs. Individuals added or changed by an extension strategy also carry their penalty now.
+- A resumed run or a second `run()` with constraint functions no longer penalises twice. It evaluates the individuals and the best so far once more and scores them once with the current settings, also when the checkpoint came from an unconstrained run, so it costs one evaluation per individual plus one. The Adaptive coefficient restarts at `initial_coefficient` on a resume.
+- Seeded runs with constraint functions give different results from 3.1.0. Runs without constraint functions are unchanged. See `MIGRATION.md` and `docs/constraints.md`.
+- `docs/constraints.md` is rewritten: its example now compiles, and it no longer names a penalty kind, a repair trait and builder methods that the crate does not have.
+
+### Added — Wall-clock limit and cooperative stop for IslandGa and NSGA-II (GitHub #300, Phase 92)
+- `IslandGa` now honours `GaConfiguration::max_duration_secs`, read from its first island configuration (limits on later island configurations are ignored). The clock starts once the initial population of every island has been evaluated, as in `Ga`, so initialisation time is not counted against the limit. The time is checked at the end of every generation, so the generations stop at most one generation after the limit and the run ends with `TerminationCause::TimeLimitReached`; a call therefore takes the initialisation, the limit, up to one generation and building the returned result. The check is skipped on wasm32. Behaviour change: a limit already set on the first island configuration used to be ignored by `IslandGa` and now stops the run.
+- `Nsga2Ga::with_max_duration_secs` and `IslandNsga2Ga::with_max_duration_secs` set `max_duration_secs` on the engine's `ga_config`. Both engines also honour the field when it is set on the `GaConfiguration` you pass in. The default is `None` (no limit), `Nsga2Configuration` has no new field, and the check works as for `IslandGa` (the clock starts once the initial population has been evaluated, and on `IslandNsga2Ga` also ranked). On `IslandNsga2Ga` the returned global front is built after the last check, by a merge and sort of all islands, which comes on top of the limit. Behaviour change: a limit already set on that `GaConfiguration` (for example one shared with a `Ga` run) used to be ignored by `Nsga2Ga` and `IslandNsga2Ga` and now stops the run. `run()` still returns `Ok` with the front reached so far; `run_with_callback` reports `TerminationCause::TimeLimitReached` in its `RunOutcome`. To keep the old behaviour, remove the limit from the configuration passed to these engines.
+- `run_with_callback(callback, generations_to_callback)` on `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga`. The callback is called every `generations_to_callback` generations, never when that is 0, with the 0-based index of the generation just completed and a view of the current result: the global best chromosome for `IslandGa`, the current first Pareto front for `Nsga2Ga` and the global first front for `IslandNsga2Ga`. Returning `ControlFlow::Break(())` ends the run before the next generation (and before that generation's migration) with `TerminationCause::CallbackRequested`. On `IslandNsga2Ga` the front is built only when a call is due, which costs a merge and a sort of all islands, so pick `generations_to_callback` accordingly.
+- `IslandGa::generations_evolved()` and `IslandGa::termination_cause()` report how the last run ended, after `run()` or `run_with_callback`. They are reset at the start of every run.
+- `multi_objective::RunOutcome<F>` is what `run_with_callback` returns on `Nsga2Ga` and `IslandNsga2Ga`: the Pareto front (`front()`, `into_front()`), `generations_evolved()` and `termination_cause()`. `F` is the front type of the engine that produced it.
+- `IslandGaObserver::on_island_run_terminated(cause, generations_evolved)` and `Nsga2Observer::on_nsga2_run_terminated(cause, generations_evolved)` tell an observer why a run stopped and how many generations it fully executed. They fire once at the end of every run that returns `Ok`, after the existing per-generation and run-end hooks, and have empty default bodies, so existing observers compile unchanged. `CompositeObserver` forwards both and `LogObserver` logs both; `MetricsObserver` and `TracingObserver` keep the empty default. `IslandNsga2Ga` still has no observer.
+- When a limit and the callback fall on the same generation, the order is callback, fitness target (`IslandGa` only), then time limit. A stop skips that generation's migration. The callback is not called again when another criterion ends the run; read the cause from the accessors or the outcome. A limit of zero or less stops the run after the first generation; NaN never stops it.
+- `run()` keeps its signature on all three engines, and seeded results of runs without a time limit and without a callback are unchanged. See `MIGRATION.md` and the Run control sections of `docs/engines.md`.
+- `docs/engines.md`, `docs/observer.md`, `docs/api-reference.md` and `README.md` no longer name island fields, an island hook, an NSGA-II builder path and an NSGA-II objective method that the crate does not have.
+
+### Changed — Per-run RNG for Ga (GitHub #300, Phase 93)
+- A seeded `Ga` run, in `run()` and in `run_lexicase()`, now draws from random streams keyed by the seed, the generation, the stage of the generation and the index of the item, instead of a global draw counter. It gives the same result at any rayon thread count and with or without the `parallel` feature. Before, a seeded run was reproducible only on a one-thread pool.
+- Behaviour change: seeded `Ga` numbers change once, in this release. A 3.1 result cannot be reproduced with 3.2. The new numbers are the same on every thread count from then on. The golden `rastrigin` best fitness for `--seed 42` moves from 0.000153 to 0.000501 (this includes the parent selection fix below and a larger mutation step in the example), and the eight seeded local search fingerprints move; they are pinned again in the tests.
+- The survivor operators (`Fitness`, `Age`, `MuPlusLambda`, `MuCommaLambda`) sort stably, so ties no longer depend on the build or the thread count. This also changes seeded `IslandGa` and `GpGa` output where the populations are large enough for a sort to reorder ties.
+- Adaptive operator selection chooses the operators in couple order and records the rewards in couple order, so it no longer depends on which worker finishes first.
+- `EdgeRecombination` breaks ties by the smallest gene id, which changes its seeded children.
+- `rng::set_seed`, `rng::make_rng` and `rng::make_rng_stream` keep their signatures and their values for direct callers. Callbacks and observers keep drawing from the global seed.
+- `with_threads` still does not change the thread count of the rayon pool; choose it with the pool, a dedicated `ThreadPool` and `install`, or `RAYON_NUM_THREADS`.
+- Numbers on wasm32 differ from those on 64-bit hosts.
+- The rastrigin, tsp_local_search and memetic_nqueens examples no longer force a one-thread pool and print the same output at any thread count.
+- See `MIGRATION.md`.
+- `rng::set_seed` accepts every `u64`. A value of 2^63 or more was ignored, and the run was not seeded.
+
+### Changed — Per-run RNG for IslandGa and NSGA-II (GitHub #300, Phase 94)
+- Seeded `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` runs now draw from per-run random streams. They give the same result at any rayon thread count, with any per-island `number_of_threads`, and with or without the `parallel` feature.
+- The streams are keyed by what the work is. `IslandGa`: the island index for each island's initial population and generations, and the generation plus source island for migration. `Nsga2Ga`: the generation for the offspring and the individual index for evaluation. `IslandNsga2Ga`: the island index for each island's initial population and generations, plus the individual index when the initial population is evaluated.
+- `IslandGa` takes the seed of the run from island 0 (`config_for_island(0)`). The `rng_seed` of the other island configurations is ignored, and with no seed on island 0 the run is unseeded even when another island sets one.
+- Behaviour change: seeded numbers of the three engines change once, in this release. A 3.1 result cannot be reproduced with 3.2.
+- Behaviour change: `IslandGa` and `IslandNsga2Ga` apply their seed before they build the initial populations. In 3.1 they built them first, so a seed set only with `rng::set_seed` before `run()` reached those populations. It no longer does; use `with_rng_seed`.
+- The nsga2_zdt1 example now passes `--seed` to the engine and no longer forces a one-thread pool.
+- See `MIGRATION.md`.
+
+### Fixed — Operator compatibility checks for IslandGa and NSGA-II (GitHub #308, Phase 95)
+- `build()`, `validate()` and `run()` of `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` now return `GaError::ConfigurationError` for a crossover or a mutation that is not valid for the chromosome, with the same text as `Ga::build()`. Before, these engines ran a permutation chromosome with an operator that repeats or loses genes, such as `Crossover::Uniform`, and produced corrupt individuals. `IslandGa` checks every entry of its configurations, also those beyond `num_islands`, and the message names the config index.
+- Behaviour change: the default crossover is `Uniform`, which `UniqueChromosome` rejects, so a permutation run on these engines that never set a crossover now returns an error. Set a crossover that suits the type, for example `Crossover::Order` or `Crossover::Pmx`. The default mutation `Swap` is valid.
+- `UniqueChromosome` accepts the crossovers `Pmx`, `Order`, `Cycle`, `EdgeRecombination`, `Clone` and `Rejuvenate`, and the mutations `Swap`, `Inversion`, `Scramble` and `PermutationInsert`.
+- A run of the built-in `UniqueChromosome` on `Nsga2Ga` or `IslandNsga2Ga` already ended with an error after initialization, because that type gives no objective values; there, `build()` and `validate()` are what change.
+- New method `LinearChromosome::check_operators`, a default method that accepts everything. `UniqueChromosome` and `MultiUniqueChromosome` override it with `operator_compat_check`. Custom chromosomes compile unchanged. A custom type that implements only `OperatorCompat` is checked by `Ga` but not by these three engines until it overrides `check_operators`.
+- `Ga` is unchanged, and so are the seeded results. NSGA-III, MOEA/D, SPEA2, SMS-EMOA and IBEA do not check operators yet.
+- See `MIGRATION.md`.
+
+### Changed — Lint and build checks in CI (GitHub #304, Phase 96)
+- CI now also runs `cargo clippy --all-targets --no-default-features -- -D warnings`, in its own job (`clippy_no_default` in `rust-clippy.yml`), and any warning fails it. The existing `--all-features` job is unchanged.
+- The findings of that build are fixed at the cause, with no lint silenced. Without the `logging` feature the internal log macros now check their arguments at compile time and never evaluate them; no public API or result changes.
+- `build-perf-gate` prints the time of the test suite (`test_suite_s`) with its baseline and difference but no longer fails because of it, since adding tests is not a regression. The other metrics still fail the job.
+
+### Changed — Limit of seeded runs documented (GitHub #305, Phase 97)
+- `docs/configuration.md` and the `rng` module docs now say that a closure which starts its own rayon work inside a work item (fitness, repair, batch evaluator, local search or custom operator) is not covered by the reproducibility guarantee, even if it draws only afterwards while other `make_rng()` work shares the pool. They give the workaround for each case, and `MIGRATION.md` links to it.
+- No public API and no seeded result changes.
+
+### Fixed — Audit defects (GitHub #306, Phase 98)
+- `Ga` runs `MultiUniqueChromosome` with the new builder `Ga::with_chromosome_template(template)`. The engine clones the template for every individual it creates (the random start with fixed or variable length, the places that seeds leave free, and the refill after an extension strategy, in `run()` and `run_lexicase()`), without the fitness, age or DNA of the template. The children of `MultiGroupPmx`, `MultiGroupOx` and `Rejuvenate` keep the groups of their parents, and `Swap` and `Inversion` stay inside one group of a chromosome with groups. The other engines do not support the type. Without a template `MultiGroupPmx` and `MultiGroupOx` return a `ConfigurationError` that names `with_chromosome_template`, and a DNA that does not have as many genes as the groups cover is an error, not a panic. `MultiGroupPmx` also returns a `CrossoverError`, not a panic, when a group does not hold the same gene IDs in both parents. A custom chromosome whose `group_ranges()` leaves out part of the DNA gets that length error too. Chromosomes without groups, and runs without a template, give the same seeded results as before.
+- Behaviour change: `Mutation::Insertion` is no longer valid for `MultiUniqueChromosome`. An insertion adds a gene and breaks the groups, so `Ga::build()` and `check_operators` of the other engines return a `ConfigurationError` that names it. `Swap` and `Inversion` are the valid mutations.
+- `CmaEngine`, `PsoEngine`, `EdaEngine` and `EdaRealEngine` now call their specific observers. `CmaEngine::with_cma_observer`, `PsoEngine::with_pso_observer`, `EdaEngine::with_eda_observer` and `EdaRealEngine::with_eda_observer` attach a `CmaObserver`, a `PsoObserver` or an `EdaObserver` next to the `GaObserver` of `with_observer`; both are notified in the same run. Eight hooks that no engine called before now fire: `on_sigma_updated`, `on_covariance_updated` and `on_eigendecomposition_complete` for CMA, `on_velocity_updated`, `on_personal_best_updated` and `on_global_best_updated` for PSO, and `on_model_updated` and `on_offspring_sampled` for both EDA engines. `on_eigendecomposition_complete` is not called on `wasm32`, which has no clock, and no clock is read unless a `CmaObserver` is attached. The condition number of `on_covariance_updated` comes from the last eigendecomposition, so it can be up to `t_eigen - 1` generations old. Observing changes no seeded result.
+- Behaviour change: `RouletteWheel` and `StochasticUniversalSampling` weigh an individual by its distance to the worst one when a fitness is negative or the total is not positive, also with `Maximization`. A maximising run whose fitness values are all 0 or less used to evaluate only the initial population, because the selection returned no parents. A run with some negative values and a positive total now chooses other parents, so its seeded results change. Runs whose fitness is never negative keep their seeded results, and so do `Minimization` and `FixedFitness` runs. Called directly, the two selection functions return groups for any fitness without NaN, and an infinite total no longer panics.
+- `multi_objective::indicators::hypervolume` is exact for 2 or more objectives. It returned `InvalidIndicatorConfiguration` for any other number than 2, and the error for fewer than 2 objectives now reads "at least 2". `SmsEmoaGa` works with 3 or more objectives; before, it failed with `InvalidIndicatorConfiguration` in its first generation. The cost is O(n^(d-1) log n) in the number of points n and objectives d, and `SmsEmoaGa` computes it for every point of its worst front in every generation, so the time grows quickly with the objectives; there is no limit and no sampling. For more than 4 or 5 objectives use NSGA-III or MOEA/D. Results with 2 objectives do not change, except that a NaN in a point or in the reference point is now an error instead of a NaN result.
+- Behaviour change: `learning_rate` of `AosStrategy::ProbabilityMatching` and `c` of `AosStrategy::AdaptivePursuit` were ignored and now scale the step: `alpha * learning_rate` and `min(beta * c, 1.0)`. With the defaults the Probability Matching step goes from 0.8 to 0.24 and the Adaptive Pursuit step from 0.5 to 0.75, once the exploration phase (half the reward window) is over. Seeded and unseeded runs with `with_crossover_portfolio` or `with_mutation_portfolio` change, also those that set no strategy, because the default is `AosStrategy::pm_default()`. Runs with the bandit and runs without a portfolio do not change. `learning_rate: 1.0` and `c: 1.0` give the old results. See `MIGRATION.md` and `docs/aos.md`.
+- The guides and rustdoc say which engine takes which specific observer, which operators suit `MultiUniqueChromosome`, that the children of `MultiGroupPmx` equal their parents (its cut covers the whole group; `MultiGroupOx` is the crossover that mixes them), and what the weights of the proportionate selections are.
+- See `MIGRATION.md`.
+
+### Deprecated — Traits that nothing uses (GitHub #306, Phase 98)
+- `traits::MultiCaseFitness` is deprecated since 3.2.0. No engine or operator uses it, and implementing it does not enable the lexicase selections, which read the scores through `VectorFitness`. Use `VectorFitness`.
+- `traits::GroupAware` is deprecated since 3.2.0. No engine or operator uses it; the multi-group crossovers and mutations call `LinearChromosome::group_ranges()`. Use that method.
+- Both traits stay in the public API and the crate builds without warnings; code that uses one gets a compiler warning that names the replacement. They are removed in the next major release.
+
+### Fixed — Mutations that need engine state
+- `Mutation::NonUniform` now works. It returned an error in every engine although its message said that the engine applied it; `CellularEngine` and `AlpsEngine` hid the error and did not mutate. The engines now pass it the current generation and their `max_generations`.
+- `Mutation::Differential` now works in every engine with mutation, not only in `Ga`. `Nsga2Ga`, `Nsga3Ga` and `MoeaDGa` used to reject it, and the others failed or did nothing.
+- Both operators accept any chromosome whose genes are `Range<T>`, not only the built-in `Range<T>` chromosome, so they can be used with custom multi-objective chromosomes.
+- `IslandGa` accepts `ChromosomeLength::Variable`, so `Mutation::Insertion` and `Mutation::Deletion` work there, and it applies `with_length_penalty` to its survivor selection.
+
+### Fixed — `ProblemSolving::FixedFitness` always prefers the fitness closest to the target
+- Some parts of a run took the highest fitness as the best and others the lowest. The best chromosome, elitism, extension strategies, local search, penalties, parsimony pressure, stagnation, adaptive operator rewards and statistics of `Ga`, and the global best, migration and statistics of `IslandGa`, now all use the distance to the target, as the survivor operators already did. The Scatter Search reference set and the statistics of the DE, CMA-ES, PSO and EDA engines follow the same rule.
+- `HillClimbEngine` and `PermutateEngine` stop when they reach the target of a `FixedFitness` problem. Before, they never did. With `Minimization` and `Maximization` they now also stop on the target itself, not only past it.
+- `LocalSearchContext::with_fitness_target` gives an operator under test the target. Without one, `is_better` still prefers the lower fitness.
+- Behaviour change: runs with `FixedFitness` can return a different best individual, and seeded ones give different numbers. The other `Minimization` and `Maximization` runs are unchanged. `Population::fitness_calculation` and `decide_best_chromosome`, which receive no target, now prefer the lowest fitness for `FixedFitness`, not the highest.
+
+### Fixed — Parent selection follows `ProblemSolving`
+- Every selection operator preferred the higher fitness, so runs with `Minimization` (the default) chose the worst parents and only the survivor step corrected it. `Ga` (including `run_lexicase` and `select_parents_lexicase`), `IslandGa`, `GpGa` and `CellularEngine` now select in the direction of the problem, and by distance to the target for `FixedFitness`. Lexicase applies it to every case.
+- `RouletteWheel` and `StochasticUniversalSampling` weigh an individual by its distance to the worst one when the goal is not `Maximization`, so they also work with zero or negative fitness there.
+- `Survivor::DeterministicCrowding` keeps the better of offspring and parent in the direction of the problem, not always the higher one.
+- The adaptive probabilities (`with_adaptive_ga`) protect the better parents in the direction of the problem, and fitness sharing makes a crowded individual worse in every direction. Before, sharing rewarded crowding when minimising. With `Maximization` this changes the sharing of negative fitness only.
+- Behaviour change: `Minimization` and `FixedFitness` runs give different results, seeded or not. They converge faster, and can converge too early on problems with many local optima if the mutation steps are small. See `MIGRATION.md`.
+- Functions called directly (`selection::factory`, `selection::factory_lexicase`, the operators, `deterministic_crowding`, `aga_probability`, `apply_fitness_sharing`) receive no `ProblemSolving` and still prefer the higher fitness.
+
+### Fixed — Survivors that depend on the age
+- `Ga` stored the birth generation as the age, and `IslandGa` and `GpGa` stored none. `Survivor::MuCommaLambda` and `Survivor::Age` therefore kept the initial population of a `Ga` for the whole run, and `DeterministicCrowding` took it for the offspring. Offspring are now born at age 0 and everyone ages by 1 in every generation.
+- When there are fewer offspring than `population_size`, `Survivor::MuCommaLambda` fills the remaining places with the best parents, so the population does not shrink. The function `mu_comma_lambda` still returns only offspring.
+- `IslandGa` without `with_number_of_couples` made no offspring at all. It now uses half the population, like `Ga` and `GpGa`.
+
+### Fixed — Solutions with the same gene ids were taken for equal
+- Several parts of the crate compared DNA by gene id only. The genes of a `Range` chromosome usually share one id and the id of a `Binary` gene is its position, so different solutions looked identical. They now compare the values of `Range`, `MultiRangeGenotype` and `Binary` genes too. Other gene types are still compared by id.
+- Niching measures the Euclidean distance for numeric genes and counts the differing genes otherwise. Before, it put a whole `Range` or `Binary` population in one niche and separated nothing.
+- `Survivor::DeterministicCrowding` pairs each offspring with the closest parent by the same distance.
+- `Extension::MassDeduplication` no longer deletes individuals with different values.
+- `HallOfFame` no longer rejects a solution because one with the same ids is already archived.
+- `with_seeds` works with `Binary` chromosomes, and with `Range` chromosomes that have a single allele. Before, `run()` could end in an `InitializationError`.
+- Behaviour change: runs that use these features with `Range`, `MultiRangeGenotype` or `Binary` genes give different results, and `sigma_share` is now a distance between values for numeric genes. `hall_of_fame::genotypic_distance` still compares ids only.
+
+### Fixed — Operators of `UniqueChromosome`
+- `UniqueChromosome` accepts `Mutation::PermutationInsert`, `Mutation::Scramble` and `Crossover::Cycle`, and `Ga::build()` rejects `Mutation::Insertion`. 3.0.0 renamed the permutation move to `PermutationInsert`, but the list kept `Insertion`, which changes the length and returned an error when the run started.
+- The `job_scheduling` example uses `PermutationInsert` and runs again.
+
+### Fixed — Hall of Fame
+- The `HallOfFame` of a `Ga` ranks its entries in the direction of `ProblemSolving`. Before, it archived the worst solutions of a `Minimization` run. An archive created with `HallOfFame::new` still prefers the higher fitness.
+- `DistanceMetric::Fitness { min_distance }` now rejects a solution whose fitness is closer than `min_distance` to an archived one, as documented. Before, it did nothing.
+
+### Fixed — `MoeaDGa` and `SmsEmoaGa`
+- `ObjectiveDirection::Maximize` works in both. `MoeaDGa` moved away from the optimum, and `SmsEmoaGa` kept the worst individuals or stopped with an error.
+- `SmsEmoaGa` no longer stops with an error when an offspring is worse than the reference point. That offspring contributes nothing and is removed first.
+- `MoeaDGa` compares an offspring and the solution of a neighbour with the weights of that neighbour, as the algorithm defines. It used the weights of another sub-problem for the offspring. Results of seeded runs change.
+
+### Fixed — IBEA kept none of its offspring
+- `IbeaGa` appended the offspring of each generation and then cut the population back to its first `population_size` individuals, the parents. It returned the non-dominated part of the initial population whatever the number of generations. The offspring now compete with their parents in the environmental selection. Behaviour change: results differ, and `on_environmental_selection` reports the individuals really removed.
+
+### Fixed — Chromosomes that know their own fitness
+
+- `Ga` runs without `with_fitness_fn` evaluate the initial population when the length is fixed. Its fitness stayed at 0.0, which won every minimising run.
+
+### Fixed — Termination and NaN fitness
+- A second run of the same `Ga`, with `run()` or `run_lexicase()`, no longer starts with the termination cause of the previous one.
+- `IslandGa` stops when its best fitness goes past the target without hitting it exactly (`Minimization` and `Maximization`).
+- A NaN objective no longer disturbs the order of the finite ones in the NSGA-II, SPEA2 and MOEA/D sorts and in the hypervolume and spread indicators.
+
+### Changed — Documentation
+- The README and all the pages in `docs/` are checked against the code: wrong names, defaults and examples are corrected.
+- `cargo test --doc` compiles and runs the complete examples of the README and the guides.
+
+## [3.1.0] - 2026-12-15
 
 ### Added — Permutation local search (GitHub #296, #153, Phase 89)
 - `PermutationHillClimbing` and `SimulatedAnnealing` local search operators for permutation chromosomes (`UniqueChromosome`), with `PermutationHillClimbingConfig`, `SimulatedAnnealingConfig`, `HillClimbingAcceptance` and `PermutationNeighbourhood` (`Swap`, `Insertion`, `TwoOpt`, `Mixed`)
@@ -229,7 +381,7 @@ v3.0.0 is a major release focused on **advanced representations, alternative met
 
 ---
 
-## [2.1.0] - Unreleased
+## [2.1.0] - 2026-03-22
 
 ### Added
 - **Extension strategies for population diversity control**: optional diversity-rescue mechanisms that trigger when fitness standard deviation drops below a configurable threshold. Four strategies: `MassExtinction`, `MassGenesis`, `MassDegeneration`, `MassDeduplication`.
@@ -649,7 +801,9 @@ v3.0.0 is a major release focused on **advanced representations, alternative met
 
 ---
 
-[3.0.0]: https://github.com/leimbernon/rust_genetic_algorithms/compare/2.4.0...HEAD
+[3.2.0]: https://github.com/leimbernon/rust_genetic_algorithms/compare/v3.1.0...v3.2.0
+[3.1.0]: https://github.com/leimbernon/rust_genetic_algorithms/compare/v3.0.0...v3.1.0
+[3.0.0]: https://github.com/leimbernon/rust_genetic_algorithms/compare/2.4.0...v3.0.0
 [2.4.0]: https://github.com/leimbernon/rust_genetic_algorithms/compare/2.3.0...2.4.0
 [2.3.0]: https://github.com/leimbernon/rust_genetic_algorithms/compare/2.2.1...2.3.0
 [2.2.1]: https://github.com/leimbernon/rust_genetic_algorithms/compare/2.2.0...2.2.1

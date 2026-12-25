@@ -1,5 +1,23 @@
 # Milestones
 
+## v3.1.0 f32 Support & Pluggable Local Search (Shipped: 2026-12-15)
+
+**Phases:** 85–89 (5 phases, 26 plans) | **Issues:** #293, #294, #295, #296, #153
+
+**Key accomplishments:**
+
+- f32 genes: `RealGene` for `Range<f32>` / `MultiRangeGenotype<f32>` across real-valued operators and engines (fitness stays f64), pinned by f64 `to_bits` fingerprints; `GpGa` with f32 terminals
+- Object-safe `ChromosomeLocalSearch<U>` + `LocalSearchContext` + `Ga::with_local_search_operator`; keyed per-call RNG streams make the local-search step thread-count independent
+- Local search fails at `build()` when misconfigured, reverts worse results, honours `max_duration_secs`, survives checkpoint resume; `constraints::penalize` makes penalties direction-aware
+- `LocalSearchStats` on `GenerationStats` + `GaObserver::on_local_search` (Log/Tracing/Metrics observers)
+- `PermutationHillClimbing` and `SimulatedAnnealing` for `UniqueChromosome` with optional `MoveDelta` hook + TSP memetic example
+
+**Known deferred items:** FeasibilityRules/Adaptive penalty only run on generation 0 (#297, → v3.2.0).
+
+**Archive:** `.planning/milestones/v3.1.0-ROADMAP.md`, `.planning/milestones/v3.1.0-REQUIREMENTS.md`
+
+---
+
 ## v3.0.0 Advanced Representations, Alternative Strategies & Architecture Simplification (Shipped: 2026-06-23)
 
 **Phases:** 47–84 (38 phases, 121 plans) | **LOC:** 42,000+ Rust | **Tests:** 291 passing

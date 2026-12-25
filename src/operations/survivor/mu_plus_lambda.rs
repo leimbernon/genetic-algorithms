@@ -42,13 +42,13 @@ pub fn mu_plus_lambda<U: ChromosomeT>(
     crate::log_debug!(target="survivor_events", method="mu_plus_lambda"; "Starting (mu+lambda) survivor selection");
     if limit_configuration.problem_solving != ProblemSolving::FixedFitness {
         #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
-        chromosomes.par_sort_unstable_by(|a, b| {
+        chromosomes.par_sort_by(|a, b| {
             b.fitness()
                 .partial_cmp(&a.fitness())
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
         #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
-        chromosomes.sort_unstable_by(|a, b| {
+        chromosomes.sort_by(|a, b| {
             b.fitness()
                 .partial_cmp(&a.fitness())
                 .unwrap_or(std::cmp::Ordering::Equal)
@@ -56,13 +56,13 @@ pub fn mu_plus_lambda<U: ChromosomeT>(
     } else {
         let target = limit_configuration.fitness_target.unwrap_or(0.0);
         #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
-        chromosomes.par_sort_unstable_by(|a, b| {
+        chromosomes.par_sort_by(|a, b| {
             b.fitness_distance(&target)
                 .partial_cmp(&a.fitness_distance(&target))
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
         #[cfg(any(target_arch = "wasm32", not(feature = "parallel")))]
-        chromosomes.sort_unstable_by(|a, b| {
+        chromosomes.sort_by(|a, b| {
             b.fitness_distance(&target)
                 .partial_cmp(&a.fitness_distance(&target))
                 .unwrap_or(std::cmp::Ordering::Equal)

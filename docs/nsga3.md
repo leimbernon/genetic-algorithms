@@ -37,15 +37,15 @@ Per generation, NSGA-III:
 | `population_size` | `usize` | `100` | Population size (>= 2). |
 | `max_generations` | `usize` | `200` | Maximum generations. |
 | `init_fn` | `Fn` | — | Chromosome initialization function. |
-| `objective_fns` | `Vec<ObjectiveFn>` | — | One closure per objective. |
+| `U` | `VectorFitness` | — | A chromosome that computes the objectives. |
 
 ### Optional Parameters
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `objective_directions` | `Vec<ObjectiveDirection>` | All `Minimize` | Per-objective Min/Max. |
-| `ga_config` | `GaConfiguration` | `Default` | GA operators, limits, RNG seed. |
-| `observer` | `Nsga3Observer<U>` | `None` | Lifecycle observer. |
+| `ga_config` | `GaConfiguration` | `Default` | Crossover, mutation, chromosome length and seed. |
+| `with_observer` | `Arc<dyn Nsga3Observer<U>>` | none | Lifecycle observer. |
 
 ### Reference Points
 
@@ -53,81 +53,26 @@ Reference points are **mandatory** — configure either via:
 - `with_reference_points_auto(p)` — Das-Dennis lattice with `p` divisions per objective. Typical `p = 12` for 3 objectives (91 points).
 - `with_reference_points(points)` — custom `Vec<Vec<f64>>`. Each point must be non-negative and sum to approximately 1.0.
 
-## Complete Example
+## Example
 
-```rust,ignore
-use genetic_algorithms::chromosomes::Range as RangeChromosome;
-use genetic_algorithms::configuration::GaConfiguration;
-use genetic_algorithms::genotypes::Range as RangeGenotype;
-use genetic_algorithms::initializers::range_random_initialization;
-use genetic_algorithms::nsga3::Nsga3Ga;
+```rust
 use genetic_algorithms::nsga3::configuration::Nsga3Configuration;
-use genetic_algorithms::operations::{Crossover, Mutation};
-use std::sync::Arc;
 
-// Define a chromosome type
-type MyChromosome = RangeChromosome<f64>;
-
-// NSGA-III-specific configuration
 let nsga3_config = Nsga3Configuration::new()
     .with_num_objectives(3)
     .with_population_size(91)
     .with_max_generations(300)
-    .with_reference_points_auto(12);
-
-// Base GA configuration (operators, crossover/mutation probabilities)
-let ga_config = GaConfiguration::default()
-    .with_crossover_method(Crossover::Sbx)
-    .with_mutation_method(Mutation::Polynomial);
-
-let alleles = vec![RangeGenotype::new(0, vec![(0.0, 1.0)], 0.0_f64)];
-let alleles_clone = alleles.clone();
-
-let mut nsga3 = Nsga3Ga::<MyChromosome>::new(nsga3_config, ga_config)
-    .with_initialization_fn(move |n, _, _| {
-        range_random_initialization(n, Some(&alleles_clone), Some(false))
-    })
-    .with_objective_fns(vec![
-        // DTLZ2 objective 1
-        Box::new(|dna: &[RangeGenotype<f64>]| -> f64 {
-            let n = dna.len();
-            let g = dna[2..].iter()
-                .map(|g| (g.value - 0.5).powi(2))
-                .sum::<f64>();
-            (1.0 + g) * (std::f64::consts::FRAC_PI_2 * dna[0].value).cos()
-                * (std::f64::consts::FRAC_PI_2 * dna[1].value).cos()
-        }),
-        // DTLZ2 objective 2
-        Box::new(|dna: &[RangeGenotype<f64>]| -> f64 {
-            let n = dna.len();
-            let g = dna[2..].iter()
-                .map(|g| (g.value - 0.5).powi(2))
-                .sum::<f64>();
-            (1.0 + g) * (std::f64::consts::FRAC_PI_2 * dna[0].value).cos()
-                * (std::f64::consts::FRAC_PI_2 * dna[1].value).sin()
-        }),
-        // DTLZ2 objective 3
-        Box::new(|dna: &[RangeGenotype<f64>]| -> f64 {
-            let n = dna.len();
-            let g = dna[2..].iter()
-                .map(|g| (g.value - 0.5).powi(2))
-                .sum::<f64>();
-            (1.0 + g) * (std::f64::consts::FRAC_PI_2 * dna[0].value).sin()
-        }),
-    ])
-    .build()
-    .expect("Valid NSGA-III configuration");
-
-let pareto_front = nsga3.run().expect("NSGA-III run failed");
-println!("Front size: {}", pareto_front.len());
+    .with_reference_points_auto(12); // 91 points
 ```
+
+Pass it to `Nsga3Ga::new(nsga3_config, ga_config)`, then call `with_initialization_fn`, `build` and `run`. The objectives come from the chromosome: [A complete run](multi_objective.md#a-complete-run) shows the whole program, and [nsga3_dtlz2.rs](../examples/nsga3_dtlz2.rs) one with this engine.
 
 ## Configuration Tips
 
 - Population size should roughly match the number of reference points. For Das-Dennis with 3 objectives and `p = 12`, you get 91 points, so set pop_size around 91.
 - For 5+ objectives, decrease `p` to keep the reference-set size manageable (e.g., `p = 6` for 5 objectives yields 252 points).
 - Binary tournament in NSGA-III uses rank only (no crowding distance). Ties are broken randomly.
-- SBX crossover (eta=20) and Polynomial mutation (eta_m=20) are the recommended operators for real-coded NSGA-III.
+- The paper uses SBX crossover and polynomial mutation. See [What the engines share](multi_objective.md#a-complete-run) for the operators that work with your chromosome.
 
 ## When to Choose This vs MOEA/D
 

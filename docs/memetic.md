@@ -35,40 +35,21 @@ Rules of thumb for permutation problems (TSP, scheduling, assignment):
 
 Defined in `genetic_algorithms::traits::operators`:
 
-```rust,ignore
-pub trait ChromosomeLocalSearch<U: LinearChromosome>: Send + Sync {
-    fn improve(
-        &self,
-        individual: &mut U,
-        fitness_fn: &(dyn Fn(&[U::Gene]) -> f64 + Sync),
-        ctx: &mut LocalSearchContext<'_>,
-    ) -> Result<usize, GaError>;
-
-    /// `true` when the operator only reorders genes and needs a permutation encoding.
-    fn requires_permutation(&self) -> bool { false }
-}
-```
+Its method `improve(&self, individual, fitness_fn, ctx) -> Result<usize, GaError>` receives:
 
 - `individual`: the chromosome to refine (DNA can be mutated in place)
 - `fitness_fn`: the penalised fitness function (already includes constraint penalties if configured); evaluates candidate DNA
 - `ctx`: per-call context carrying deterministic RNG, generation index, optional deadline, and `ProblemSolving` direction
-- `requires_permutation`: defaults to `false`, so a custom operator is not type-checked. An operator that returns `true` is rejected by `Ga::build()` on a chromosome that is not permutation-encoded (see [The `build()` guard](#the-build-guard)). The built-in permutation operators return `true`.
 
-Returns the number of improvements made (accepted iterations). A result worse than the input is reverted by the engine.
+A second method, `requires_permutation()`, defaults to `false`, so a custom operator is not type-checked. An operator that returns `true` is rejected by `Ga::build()` on a chromosome that is not permutation-encoded (see [The `build()` guard](#the-build-guard)). The built-in permutation operators return `true`.
+
+`improve` returns the number of improvements made (accepted iterations). A result worse than the input is reverted by the engine.
 
 ### The `LocalSearchContext`
 
 Per-call context handed to the operator. Constructed by the engine for each call.
 
-```rust,ignore
-pub struct LocalSearchContext<'a> {
-    pub rng: &'a mut SmallRng,          // deterministic RNG for this call
-    pub generation: usize,               // absolute generation index
-    pub deadline: Option<Instant>,       // wall-clock limit if configured
-    pub problem_solving: ProblemSolving, // Minimization / Maximization / FixedFitness
-    // ... plus private fields behind the helpers below
-}
-```
+Public fields: `rng` (the random numbers of this call), `generation`, `deadline` and `problem_solving`.
 
 Helpers:
 - `ctx.is_better(candidate, current)` — true if candidate is strictly better per `ProblemSolving`
@@ -92,7 +73,7 @@ Bounds are taken from the gene's `ranges[0]`. Works on `Range<f64>` and `Range<f
 | Variant | Description |
 |---------|-------------|
 | `Lamarckian` | Improved DNA and fitness replace the original. Genetic changes are inherited by offspring. |
-| `Baldwinian` | Only fitness is updated; original DNA is preserved. Learning affects selection but not inheritance. |
+| `Baldwinian` | Only fitness is updated; original DNA is preserved. Learning affects selection but not inheritance. With an Adaptive constraint penalty the individual learns the refined raw objective and keeps the penalty of its own DNA (see [Constraints](constraints.md#things-to-know)). |
 
 ### `LocalSearchApplicationStrategy`
 
@@ -130,9 +111,7 @@ Permutation operators explore reorder-only moves, described by `PermutationMove`
 
 ### `PermutationHillClimbing`
 
-```rust,ignore
-LocalSearch::PermutationHillClimbing(PermutationHillClimbingConfig::default())
-```
+Register it with `with_local_search(LocalSearch::PermutationHillClimbing(config))`.
 
 | Field | Default | Meaning |
 |-------|---------|---------|
@@ -147,13 +126,11 @@ LocalSearch::PermutationHillClimbing(PermutationHillClimbingConfig::default())
 - **Never worsens:** a move is accepted only when it is finite and strictly better in the problem direction, so the result is never worse than the input and its stored fitness equals `fitness_fn(dna)`.
 - `sample_size: Some(0)` and `max_no_improve: 0` are rejected by `validate()` (use `usize::MAX` to disable `max_no_improve`).
 
-The defaults (`max_iterations` 1000, `max_no_improve` 500) are the cheapest configuration within 1 % of the best mean tour length in a TSP sweep (see the sweep tables in the phase 89 plan 06 summary).
+The defaults (`max_iterations` 1000, `max_no_improve` 500) are the cheapest configuration within 1 % of the best mean tour length in a TSP sweep.
 
 ### `SimulatedAnnealing`
 
-```rust,ignore
-LocalSearch::SimulatedAnnealing(SimulatedAnnealingConfig::default())
-```
+Register it with `with_local_search(LocalSearch::SimulatedAnnealing(config))`.
 
 | Field | Default | Meaning |
 |-------|---------|---------|
@@ -185,7 +162,7 @@ so the schedule ends at `T0 * final_temperature_ratio` exactly at the end of the
 
 **Best so far.** The walk accepts worse moves, but the operator returns the best solution it saw, so the result is never worse than the input.
 
-**Defaults.** `target_acceptance` is 0.3 (it was 0.4 in the first implementation). A 5-seed TSP sweep over 0.3, 0.4 and 0.5 gave the best mean tour length on a random 50-city instance at 0.3, and 0.3 sits inside the usual 0.3 to 0.5 literature range. The sample is small, so treat it as a starting point: the sweep is reproducible with `cargo test --release --test test_engines tsp_parameter_sweep -- --ignored --nocapture`.
+**Defaults.** `target_acceptance` is 0.3. A 5-seed TSP sweep over 0.3, 0.4 and 0.5 gave the best mean tour length on a random 50-city instance at 0.3, and 0.3 sits inside the usual 0.3 to 0.5 literature range. The sample is small, so treat it as a starting point: the sweep is reproducible with `cargo test --release --test test_engines tsp_parameter_sweep -- --ignored --nocapture`.
 
 **Evaluations.** `max_iterations` counts proposals only. Calibration samples and a baseline evaluation of a non-finite stored fitness are extra evaluations; they appear in `LocalSearchStats.evaluations` but do not count against `max_iterations`.
 
@@ -195,11 +172,7 @@ so the schedule ends at `T0 * final_temperature_ratio` exactly at the end of the
 
 For some objectives a move can be priced without re-evaluating the whole solution. The classic case is the tour length of a TSP, where reversing a segment changes only two edges. The `MoveDelta<G>` trait lets you tell the operator that cost:
 
-```rust,ignore
-pub trait MoveDelta<G>: Send + Sync {
-    fn delta(&self, dna: &[G], mv: PermutationMove) -> Option<f64>;
-}
-```
+Its only method is `delta(&self, dna: &[G], mv: PermutationMove) -> Option<f64>`.
 
 A closure `Fn(&[G], PermutationMove) -> Option<f64> + Send + Sync` implements it through a blanket impl.
 
@@ -217,10 +190,22 @@ A closure `Fn(&[G], PermutationMove) -> Option<f64> + Send + Sync` implements it
 
 **Example: 2-opt on a TSP tour.** Reversing `dna[i..=j]` removes the edges `(a, b)` and `(c, d)` and adds `(a, c)` and `(b, d)`, where `a` precedes `i`, `b = dna[i]`, `c = dna[j]` and `d` follows `j` (indices wrap around the cyclic tour):
 
-```rust,ignore
-fn reverse_delta(dist: Arc<Vec<Vec<f64>>>)
-    -> impl Fn(&[UniqueGenotype<i32>], PermutationMove) -> Option<f64> + Send + Sync
-{
+```rust
+use genetic_algorithms::chromosomes::{ChromosomeLength, UniqueChromosome};
+use genetic_algorithms::ga::Ga;
+use genetic_algorithms::genotypes::UniqueGenotype;
+use genetic_algorithms::initializers::unique_random_initialization;
+use genetic_algorithms::operations::{
+    Crossover, Mutation, PermutationMove, SimulatedAnnealing, SimulatedAnnealingConfig,
+};
+use genetic_algorithms::traits::{ConfigurationT, CrossoverConfig, MutationConfig, StoppingConfig};
+use std::sync::Arc;
+
+type Matrix = Arc<Vec<Vec<f64>>>;
+
+fn reverse_delta(
+    dist: Matrix,
+) -> impl Fn(&[UniqueGenotype<i32>], PermutationMove) -> Option<f64> + Send + Sync {
     move |dna, mv| match mv {
         PermutationMove::Reverse(i, j) => {
             let n = dna.len();
@@ -237,20 +222,35 @@ fn reverse_delta(dist: Arc<Vec<Vec<f64>>>)
         _ => None,
     }
 }
+
+// Twelve cities on a line, so the best tour goes there and back: 22.
+let dist: Matrix = Arc::new(
+    (0..12).map(|a: i32| (0..12).map(|b| f64::from((a - b).abs())).collect()).collect(),
+);
+let annealing = SimulatedAnnealing::new(SimulatedAnnealingConfig::default())
+    .with_delta(Arc::new(reverse_delta(dist.clone())));
+
+let mut ga = Ga::<UniqueChromosome<i32>>::new()
+    .with_chromosome_length(ChromosomeLength::Fixed(12))
+    .with_population_size(20)
+    .with_max_generations(20)
+    .with_initialization_fn(|_, _| unique_random_initialization(&(0..12).collect::<Vec<i32>>()))
+    .with_fitness_fn(move |tour: &[UniqueGenotype<i32>]| {
+        (0..tour.len())
+            .map(|i| dist[tour[i].value as usize][tour[(i + 1) % tour.len()].value as usize])
+            .sum()
+    })
+    .with_crossover_method(Crossover::Order)
+    .with_mutation_method(Mutation::Inversion)
+    .with_local_search_operator(Arc::new(annealing))
+    .build()
+    .unwrap();
+println!("best tour {}", ga.run().unwrap().best_chromosome.fitness);
 ```
 
 The whole-tour case `Reverse(0, n - 1)` is special-cased: the reversed tour is the same cycle, so the delta is exactly `0.0`, and the four-edge formula would otherwise name the same edges twice.
 
-**Attaching it.** The hook is only available on the struct form of the operator, registered through `with_local_search_operator`. The `LocalSearch` enum variants cannot carry it:
-
-```rust,ignore
-let sa = SimulatedAnnealing::new(SimulatedAnnealingConfig::default())
-    .with_delta(Arc::new(reverse_delta(dist.clone())));
-let ga = Ga::<UniqueChromosome<i32>>::new()
-    // ...
-    .with_local_search_operator(Arc::new(sa))
-    .build()?;
-```
+**Attaching it.** The hook is only available on the struct form of the operator, registered through `with_local_search_operator`, as above. The `LocalSearch` enum variants cannot carry it.
 
 `PermutationHillClimbing::with_delta` works the same way.
 
@@ -272,17 +272,23 @@ The enum variants only run inside `Ga` (or through `ChromosomeLocalSearch::impro
 
 `with_local_search_configuration` replaces the **whole** `LocalSearchConfiguration`, including its `method`. Call it **before** `with_local_search`, or the method you set is overwritten by the default:
 
-```rust,ignore
+```rust
+use genetic_algorithms::configuration::LocalSearchConfiguration;
+use genetic_algorithms::chromosomes::UniqueChromosome;
+use genetic_algorithms::ga::Ga;
+use genetic_algorithms::operations::{
+    LocalSearch, LocalSearchApplicationStrategy, PermutationHillClimbingConfig,
+};
+use genetic_algorithms::traits::{ConfigurationT, LocalSearchConfig};
+
 let ga = Ga::<UniqueChromosome<i32>>::new()
-    // ...
     .with_local_search_configuration(LocalSearchConfiguration {
         application_strategy: LocalSearchApplicationStrategy::BestN { n: 10 },
         ..Default::default()
     })
     .with_local_search(LocalSearch::PermutationHillClimbing(
         PermutationHillClimbingConfig::default(),
-    ))
-    .build()?;
+    ));
 ```
 
 `with_local_search_operator` is independent of this order.
@@ -291,41 +297,49 @@ let ga = Ga::<UniqueChromosome<i32>>::new()
 
 Implement `ChromosomeLocalSearch<U>` for your type and register it with `Ga::with_local_search_operator`. A custom operator takes precedence over the built-in `LocalSearch` enum.
 
-```rust,ignore
-use genetic_algorithms::traits::{ChromosomeLocalSearch, LinearChromosome};
-use genetic_algorithms::operations::LocalSearchContext;
+```rust
+use genetic_algorithms::chromosomes::Binary;
 use genetic_algorithms::error::GaError;
+use genetic_algorithms::ga::Ga;
+use genetic_algorithms::operations::LocalSearchContext;
+use genetic_algorithms::traits::{
+    ChromosomeLocalSearch, ChromosomeT, ConfigurationT, LinearChromosome,
+};
+use rand::Rng;
 use std::sync::Arc;
 
-struct MyOperator { max_iterations: usize };
+/// Flips one bit at a time and keeps the change when it helps.
+struct FlipOneBit {
+    tries: usize,
+}
 
-impl<U: LinearChromosome> ChromosomeLocalSearch<U> for MyOperator {
+impl ChromosomeLocalSearch<Binary> for FlipOneBit {
     fn improve(
         &self,
-        individual: &mut U,
-        fitness_fn: &(dyn Fn(&[U::Gene]) -> f64 + Sync),
+        individual: &mut Binary,
+        fitness_fn: &(dyn Fn(&[<Binary as ChromosomeT>::Gene]) -> f64 + Sync),
         ctx: &mut LocalSearchContext<'_>,
     ) -> Result<usize, GaError> {
         let mut improvements = 0;
-        for _ in 0..self.max_iterations {
-            if ctx.expired() { break; }
-            // 1. Mutate genes in place using ctx.rng
-            // 2. Evaluate through fitness_fn
-            // 3. If ctx.is_better(new, individual.fitness()), keep and count
-            //    else revert the gene(s)
+        for _ in 0..self.tries {
+            if ctx.expired() {
+                break;
+            }
+            let i = ctx.rng.random_range(0..individual.dna().len());
+            individual.dna_mut()[i].value ^= true;
+            let fitness = fitness_fn(individual.dna());
+            if ctx.is_better(fitness, individual.fitness()) {
+                individual.set_fitness(fitness);
+                improvements += 1;
+            } else {
+                individual.dna_mut()[i].value ^= true;
+            }
         }
         Ok(improvements)
     }
 }
 
-// Register with Ga
-let mut ga = Ga::<MyChromosome>::new()
-    .with_local_search_operator(Arc::new(MyOperator { max_iterations: 50 }))
-    .with_local_search_configuration(LocalSearchConfiguration {
-        application_strategy: LocalSearchApplicationStrategy::BestN { n: 5 },
-        mode: LocalSearchMode::Lamarckian,
-        ..Default::default()
-    });
+let ga = Ga::<Binary>::new().with_local_search_operator(Arc::new(FlipOneBit { tries: 10 }));
 ```
 
 **Operator Contract:**
@@ -356,58 +370,52 @@ When local search is configured, `GenerationStats.local_search` is `Some(LocalSe
 
 ## Good to Know
 
-- **Penalised fitness**: When a penalty strategy is configured, the `fitness_fn` handed to the operator already returns penalised fitness. The engine does not penalise the result again, and delta hooks are bypassed. (D-01)
-- **FeasibilityRules ignored**: `ConstraintHandling::FeasibilityRules` does not affect local search. (D-03)
-- **Reproducibility**: The local search step is reproducible for any thread count (per-call RNG keyed by seed, generation, candidate index). A whole seeded `Ga` run is reproducible only on one thread; crossover and mutation use a call-order-dependent RNG. (D-10)
+- **Penalised fitness**: When a penalty strategy is configured, the `fitness_fn` handed to the operator already returns penalised fitness. The engine does not penalise the result again, and delta hooks are bypassed.
+- **FeasibilityRules ignored**: `ConstraintHandling::FeasibilityRules` does not affect local search.
+- **Reproducibility**: The local search step is reproducible for any thread count (per-call RNG keyed by seed, generation, candidate index), and so is a whole seeded `Ga` run: with `with_rng_seed` it gives the same result at any rayon thread count. The guarantee also holds for seeded `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` runs (see [RNG Seed](configuration.md#rng-seed-reproducibility)). User code that starts its own rayon work inside a local search operator and draws from `make_rng()` there is not covered; use `ctx.rng`.
 - **Deadline**: No new local search calls start after `with_max_duration_secs`; on wasm32 there is no deadline and `elapsed` stays 0.
-- **FixedFitness**: Treated as minimisation for `is_better`.
+- **FixedFitness**: The fitness closest to the target is better. A context built by hand without `with_fitness_target` has no target and prefers the lower fitness.
 - **Lexicase**: Under `run_lexicase`, an operator must update per-case scores itself.
 - **Fitness function required**: Local search needs `with_fitness_fn`; it does not work with a batch evaluator alone.
 
 ## Usage Example
 
-```rust,ignore
+```rust
+use genetic_algorithms::chromosomes::{ChromosomeLength, Range};
+use genetic_algorithms::configuration::LocalSearchConfiguration;
 use genetic_algorithms::ga::Ga;
-use genetic_algorithms::chromosomes::Range as RangeChromosome;
-use genetic_algorithms::genotypes::Range as RangeGenotype;
+use genetic_algorithms::genotypes::Range as Gene;
 use genetic_algorithms::initializers::range_random_initialization;
-use genetic_algorithms::configuration::ProblemSolving;
 use genetic_algorithms::operations::{
-    Crossover, Mutation, Selection, Survivor,
-    local_search::{HillClimbingConfig, LocalSearch, LocalSearchApplicationStrategy, LocalSearchMode},
+    GaussianParams, HillClimbingConfig, LocalSearch, LocalSearchApplicationStrategy,
+    LocalSearchMode, Mutation,
 };
-use genetic_algorithms::traits::{LocalSearchConfig, ConfigurationT};
+use genetic_algorithms::traits::{
+    ConfigurationT, LocalSearchConfig, MutationConfig, StoppingConfig,
+};
 
-let alleles = vec![RangeGenotype::new(0, vec![(-5.12, 5.12)], 0.0_f64)];
+let alleles = vec![Gene::new(0, vec![(-5.12, 5.12)], 0.0_f64)];
 
-let mut ga = Ga::<RangeChromosome<f64>>::new()
-    .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(5))
+let mut ga = Ga::<Range<f64>>::new()
+    .with_chromosome_length(ChromosomeLength::Fixed(5))
     .with_population_size(100)
-    .with_initialization_fn(move |genes, _| range_random_initialization(genes, Some(&alleles)))
-    .with_fitness_fn(|dna: &[RangeGenotype<f64>]| -> f64 {
-        let a = 10.0;
-        let n = dna.len() as f64;
-        a * n + dna.iter()
-            .map(|g| g.value.powi(2) - a * (2.0 * std::f64::consts::PI * g.value).cos())
-            .sum::<f64>()
+    .with_max_generations(100)
+    .with_initialization_fn(move |n, _| range_random_initialization(n, Some(&alleles)))
+    .with_fitness_fn(|dna: &[Gene<f64>]| -> f64 {
+        dna.iter()
+            .map(|g| 10.0 + g.value.powi(2) - 10.0 * (2.0 * std::f64::consts::PI * g.value).cos())
+            .sum()
     })
-    .with_selection_method(Selection::Tournament)
-    .with_crossover_method(Crossover::Uniform)
-    .with_mutation_method(Mutation::Gaussian(genetic_algorithms::operations::GaussianParams { sigma: None }))
-    .with_survivor_method(Survivor::Fitness)
-    .with_problem_solving(ProblemSolving::Minimization)
-    .with_max_generations(500)
-    .with_local_search(LocalSearch::HillClimbing)
-    .with_local_search_configuration(genetic_algorithms::configuration::LocalSearchConfiguration {
-        application_strategy: genetic_algorithms::operations::LocalSearchApplicationStrategy::AllOffspring,
-        mode: genetic_algorithms::operations::LocalSearchMode::Lamarckian,
-        method: genetic_algorithms::operations::LocalSearch::HillClimbing,
-        hill_climbing: HillClimbingConfig::default(),
+    .with_mutation_method(Mutation::Gaussian(GaussianParams { sigma: Some(0.1) }))
+    .with_local_search_configuration(LocalSearchConfiguration {
+        method: LocalSearch::HillClimbing,
+        hill_climbing: HillClimbingConfig { step_size: 0.05, max_iterations: 20 },
+        application_strategy: LocalSearchApplicationStrategy::BestN { n: 5 },
+        mode: LocalSearchMode::Lamarckian,
     })
     .build()
-    .expect("Valid configuration");
-
-ga.run().expect("GA run failed");
+    .unwrap();
+println!("best fitness {}", ga.run().unwrap().best_chromosome.fitness);
 ```
 
 ## Worked example: TSP with a 2-opt delta hook
@@ -431,15 +439,15 @@ Design choices, in the order the example makes them:
 - **A callback** prints the best tour length and the gap to the optimum every 10 generations.
 - **A final table** lists, per variant: best tour, gap, full fitness evaluations (counted with a wrapper around the fitness function), the part of those made by local search, and delta evaluations.
 
-**The comparison is at equal generations, not at equal evaluations.** The memetic variants spend far more work per generation, so reading "memetic wins" off the table without the evaluation columns would be misleading. One reference run (seed 42, single thread, release):
+**The comparison is at equal generations, not at equal evaluations.** The memetic variants spend far more work per generation, so reading "memetic wins" off the table without the evaluation columns would be misleading. One reference run (seed 42, release, default rayon pool; any thread count prints the same):
 
 | variant | best tour | gap | full evaluations | of which local search | delta evaluations |
 |---------|-----------|-----|------------------|-----------------------|-------------------|
-| plain GA | 23.5231 | 274.77 % | 3 660 | 0 | 0 |
-| memetic HC | 6.2767 | 0.00 % | 3 070 495 | 3 066 835 | 0 |
+| plain GA | 22.1723 | 253.25 % | 3 660 | 0 | 0 |
+| memetic HC | 6.2767 | 0.00 % | 2 902 389 | 2 898 729 | 0 |
 | memetic SA + 2-opt delta | 6.9005 | 9.94 % | 7 260 | 3 600 | 3 708 000 |
 
-Hill climbing without a hook pays for each move with a full evaluation, so on this instance it used about 840 times the evaluations of the plain GA. Simulated annealing with the hook needed only 3 600 extra full evaluations (the one verifying call after each of the 3 600 applications) and moved its work to about 3.7 million cheap delta calls. Whether a delta call is cheaper than a full evaluation depends on your objective: for a tour length it is O(1) against O(n).
+Hill climbing without a hook pays for each move with a full evaluation, so on this instance it used about 790 times the evaluations of the plain GA. Simulated annealing with the hook needed only 3 600 extra full evaluations (the one verifying call after each of the 3 600 applications) and moved its work to about 3.7 million cheap delta calls. Whether a delta call is cheaper than a full evaluation depends on your objective: for a tour length it is O(1) against O(n).
 
 The library has no TSP-specific code. The distance matrix, tour length and delta hook all live in the example.
 

@@ -167,7 +167,10 @@ fn permutation_ga() -> Ga<Perm> {
 #[test]
 fn contract_custom_operator_runs_end_to_end() {
     let operator = Arc::new(CountingSwap::default());
+    // Seeded because a run that reaches the optimum stops early, before generation 4.
+    // Unseeded, that happened in about 1 run in 200.
     let mut ga = permutation_ga()
+        .with_rng_seed(42)
         .with_local_search_operator(operator.clone())
         .with_local_search_configuration(LocalSearchConfiguration::default())
         .build()
@@ -191,9 +194,7 @@ fn contract_custom_operator_runs_end_to_end() {
 
 #[test]
 fn contract_runs_under_every_strategy() {
-    // Use a fixed seed for deterministic test behavior
-    rng::set_seed(Some(42));
-
+    // Each run draws from its own per-run streams, so tests running beside this one cannot change its draws.
     let cases = [
         LocalSearchApplicationStrategy::AllOffspring,
         LocalSearchApplicationStrategy::BestN { n: 3 },
@@ -208,6 +209,7 @@ fn contract_runs_under_every_strategy() {
                 application_strategy: strategy,
                 ..Default::default()
             })
+            .with_rng_seed(42)
             .build()
             .expect("GA build should succeed");
 
@@ -380,7 +382,10 @@ fn guard_noop_operator_under_both_run_loops() {
 #[test]
 fn guard_zero_duration_makes_no_calls() {
     let operator = Arc::new(CountingSwap::default());
+    // Seeded so the first generation does not reach the optimum, which would end the run
+    // with `FitnessTargetReached` instead of the time limit.
     let mut ga = permutation_ga()
+        .with_rng_seed(42)
         .with_max_duration_secs(0.0)
         .with_local_search_operator(operator.clone())
         .build()

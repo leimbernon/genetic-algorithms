@@ -1,6 +1,6 @@
 //! Per-call context handed to a [`ChromosomeLocalSearch`](crate::traits::ChromosomeLocalSearch) operator.
 
-use crate::configuration::ProblemSolving;
+use crate::configuration::{Goal, ProblemSolving};
 use rand::rngs::SmallRng;
 use std::time::Instant;
 
@@ -42,6 +42,8 @@ pub struct LocalSearchContext<'a> {
     penalties_active: bool,
     /// Number of delta-evaluation hook calls that returned a value.
     delta_evaluations: u64,
+    /// Target value of a `FixedFitness` problem.
+    fitness_target: Option<f64>,
 }
 
 impl<'a> LocalSearchContext<'a> {
@@ -59,6 +61,7 @@ impl<'a> LocalSearchContext<'a> {
             problem_solving,
             penalties_active: false,
             delta_evaluations: 0,
+            fitness_target: None,
         }
     }
 
@@ -70,6 +73,21 @@ impl<'a> LocalSearchContext<'a> {
     pub fn with_penalties_active(mut self, active: bool) -> Self {
         self.penalties_active = active;
         self
+    }
+
+    /// Sets the value a `FixedFitness` problem looks for.
+    ///
+    /// The engine calls this with the configured fitness target.
+    pub fn with_fitness_target(mut self, target: f64) -> Self {
+        self.fitness_target = Some(target);
+        self
+    }
+
+    pub(crate) fn goal(&self) -> Goal {
+        Goal {
+            problem_solving: self.problem_solving,
+            target: self.fitness_target,
+        }
     }
 
     /// Returns `true` when constraint functions and a `PenaltyStrategy` other
@@ -99,14 +117,11 @@ impl<'a> LocalSearchContext<'a> {
     /// Returns `true` when `candidate` is strictly better than `current`.
     ///
     /// `Minimization` prefers lower values and `Maximization` higher ones.
-    /// `FixedFitness` is treated as minimisation, because the context carries
-    /// no target value to measure a distance against. If either value is NaN
-    /// the result is `false`.
+    /// `FixedFitness` prefers the value closest to the target, or the lower one
+    /// when the context has no target. If either value is NaN the result is
+    /// `false`.
     pub fn is_better(&self, candidate: f64, current: f64) -> bool {
-        match self.problem_solving {
-            ProblemSolving::Minimization | ProblemSolving::FixedFitness => candidate < current,
-            ProblemSolving::Maximization => candidate > current,
-        }
+        self.goal().is_better(candidate, current)
     }
 
     /// Returns `true` once the deadline has passed.

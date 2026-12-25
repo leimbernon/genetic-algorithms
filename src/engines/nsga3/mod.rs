@@ -89,7 +89,7 @@
 //!
 //! let ga_config = GaConfiguration::default();
 //! // let mut nsga3 = Nsga3Ga::<MyChromosome>::new(nsga3_config, ga_config)
-//! //     .with_initialization_fn(|n, alleles, repeat| { /* ... */ })
+//! //     .with_initialization_fn(|n, alleles| { /* ... */ })
 //! //     .build()?;
 //! //
 //! // let pareto_front = nsga3.run()?;
@@ -136,7 +136,7 @@ use crate::nsga2::configuration::ObjectiveDirection;
 use crate::nsga3::configuration::Nsga3Configuration;
 use crate::observer::Nsga3Observer;
 use crate::operations::mutation;
-use crate::traits::{InitializationFn, LinearChromosome, MutationOperator, VectorFitness};
+use crate::traits::{InitializationFn, LinearChromosome, VectorFitness};
 use rand::Rng;
 #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
 use rayon::prelude::*;
@@ -437,7 +437,7 @@ where
             }
 
             // Step 2: create offspring via binary tournament + crossover + mutation.
-            let offspring = self.create_offspring(&population)?;
+            let offspring = self.create_offspring(&population, gen)?;
 
             // Step 3: combine parent + offspring (size 2N).
             let mut combined = population;
@@ -535,6 +535,7 @@ where
     fn create_offspring(
         &self,
         population: &[ParetoIndividual<U>],
+        gen: usize,
     ) -> Result<Vec<ParetoIndividual<U>>, GaError> {
         use crate::operations::crossover;
 
@@ -565,22 +566,24 @@ where
                 ]
             };
 
-            for child in children.iter_mut() {
+            for (child, parent) in children
+                .iter_mut()
+                .zip([parent_a, parent_b].into_iter().cycle())
+            {
                 let mp: f64 = rng.random();
                 if mp <= mut_prob {
-                    if matches!(
-                        mutation_config.method,
-                        crate::operations::Mutation::Differential(..)
-                    ) {
-                        return Err(GaError::MutationError(
-                            "Differential mutation is not supported in NSGA-III; \
-                             use Cauchy, LevyFlight, Polynomial, or a standard mutation method instead."
-                                .to_string(),
-                        ));
-                    }
-                    mutation_config
-                        .method
-                        .mutate(child, &mutation_config.method)?;
+                    crate::operations::mutation::context::mutate_in_context(
+                        &mutation_config.method,
+                        child,
+                        &crate::operations::mutation::context::MutationContext {
+                            population_size: population.len(),
+                            individual_at: &|i| &population[i].chromosome,
+                            parent,
+                            generation: gen,
+                            max_generations: self.nsga3_config.max_generations,
+                            chromosome_length: self.ga_config.limit_configuration.chromosome_length,
+                        },
+                    )?;
                 }
             }
 

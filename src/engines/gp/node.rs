@@ -108,7 +108,9 @@ pub trait GpNode: Clone + Send + Sync + 'static {
 /// (the GP engine's recommended maximum), stack usage is well within typical
 /// system limits. For extremely deep trees (depth > ~500), use
 /// `serde_stacker::Serializer` / `serde_stacker::Deserializer` wrappers at the
-/// serialization call site to grow the stack dynamically.
+/// serialization call site to grow the stack dynamically. Add `serde_stacker` to
+/// your own `[dependencies]`, because this crate's `serde` feature does not
+/// pull it in.
 ///
 /// # Security note
 ///

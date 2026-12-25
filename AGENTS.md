@@ -69,7 +69,7 @@ examples/                      # Runnable examples (knapsack, n-queens)
 
 ### 2.1 Rust Edition and Minimum Version
 - **Edition**: 2021
-- **MSRV**: 1.81.0
+- **MSRV**: 1.95
 - Do not use unstable features.
 
 ### 2.2 Style

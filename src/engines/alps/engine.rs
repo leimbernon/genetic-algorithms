@@ -26,7 +26,6 @@ use crate::error::GaError;
 use crate::operations::crossover;
 use crate::operations::mutation::ValueMutable;
 use crate::rng::make_rng;
-use crate::traits::MutationOperator;
 use crate::traits::{FitnessFn, LinearChromosome};
 use rand::Rng;
 
@@ -224,10 +223,18 @@ where
                             _ => layers[layer_idx][a].clone(),
                         };
 
-                    let _ = self
-                        .config
-                        .mutation
-                        .mutate(&mut offspring, &self.config.mutation);
+                    let _ = crate::operations::mutation::context::mutate_in_context(
+                        &self.config.mutation,
+                        &mut offspring,
+                        &crate::operations::mutation::context::MutationContext {
+                            population_size: layers[layer_idx].len(),
+                            individual_at: &|i| &layers[layer_idx][i],
+                            parent: a,
+                            generation: gen,
+                            max_generations: self.config.max_generations,
+                            chromosome_length: crate::chromosomes::ChromosomeLength::default(),
+                        },
+                    );
 
                     let f = (self.fitness_fn)(offspring.dna());
                     offspring.set_fitness(f);

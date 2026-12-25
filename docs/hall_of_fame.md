@@ -4,7 +4,7 @@
 
 ## Overview
 
-The Hall of Fame maintains an ordered archive of the best solutions discovered during a GA run. It stores chromosomes sorted by fitness descending (best first), with configurable capacity and optional diversity enforcement. The archive persists across all generations, preserving elite solutions even if the population loses them.
+The Hall of Fame maintains an ordered archive of the best solutions discovered during a GA run. It stores chromosomes from best to worst, with configurable capacity and optional diversity enforcement. The archive persists across all generations, preserving elite solutions even if the population loses them.
 
 Each entry includes the chromosome, the generation number when it was added, and the fitness value at addition.
 
@@ -16,22 +16,22 @@ The main archive struct, generic over chromosome type `U: ChromosomeT`.
 
 | Method | Description |
 |--------|-------------|
-| `new(config)` | Creates a new Hall of Fame with the given configuration. |
-| `try_insert(&mut self, chromosome, generation)` | Attempts to insert a chromosome. Returns `true` if admitted. |
-| `entries(&self)` | Returns `&[Entry<U>]` — ordered slice of archived solutions. |
-| `into_entries(self)` | Consumes the archive and returns `Vec<Entry<U>>`. |
-| `len(&self)` | Current number of archived entries. |
-| `capacity(&self)` | Maximum number of entries. |
-| `is_empty(&self)` | Whether the archive is empty. |
-| `best(&self)` | Returns the best entry (front of the list). |
+| `new(config)` | Creates an empty archive. |
+| `try_insert(&mut self, &chromosome, generation)` | Tries to insert a copy of a chromosome. Returns `true` if it is admitted. |
+| `would_qualify(&self, &chromosome)` | Whether the fitness is good enough. It does not check duplicates or distances. |
+| `solutions(&self)`, `entries(&self)`, `iter(&self)` | The archived solutions, best first. |
+| `top(&self, k)` | The best `k`. |
+| `len(&self)`, `is_empty(&self)`, `capacity(&self)` | Sizes. |
 
 ### Admission Criteria
 
 A chromosome is admitted if **all** of the following are satisfied:
 1. Its fitness is not NaN.
 2. The archive is not full, or its fitness is at least as good as the worst entry.
-3. Its DNA is not already in the archive (genotypic uniqueness via gene ID comparison).
-4. If `DistanceMetric::Genotypic` with `min_distance > 0.0`, its genotypic distance from all existing entries is >= `min_distance`.
+3. Its DNA is not already in the archive (the same gene ids and, for `Range` and `Binary` genes, the same values).
+4. It is not closer than `min_distance` to any entry, measured with the configured `DistanceMetric`. The entry already there stays, even if the new one is better.
+
+`Ga` judges the fitness in the direction of its `ProblemSolving`. An archive created with `HallOfFame::new` prefers the higher fitness.
 
 ### HallOfFameConfig
 
@@ -45,7 +45,7 @@ A chromosome is admitted if **all** of the following are satisfied:
 | Variant | Description |
 |---------|-------------|
 | `Fitness { min_distance }` | Euclidean distance in fitness space. `\|f1 - f2\|` for single-objective. |
-| `Genotypic { min_distance }` | Fraction of differing gene positions (by `gene.id()`). Range [0, 1]. |
+| `Genotypic { min_distance }` | Fraction of differing gene positions (by id, and by value for `Range` and `Binary` genes). Range [0, 1]. |
 
 ### Entry\<U\>
 
@@ -57,78 +57,50 @@ A chromosome is admitted if **all** of the following are satisfied:
 
 ## Usage Example
 
-```rust,ignore
-use genetic_algorithms::ga::Ga;
-use genetic_algorithms::chromosomes::Binary;
-use genetic_algorithms::genotypes::Binary as BinaryGene;
-use genetic_algorithms::initializers::binary_random_initialization;
-use genetic_algorithms::operations::{Crossover, Mutation, Selection, Survivor};
+Give the configuration to the `Ga`. The run fills the archive with the individuals of every generation:
+
+```rust
+use genetic_algorithms::chromosomes::{Binary, ChromosomeLength};
 use genetic_algorithms::configuration::ProblemSolving;
-use genetic_algorithms::hall_of_fame::{HallOfFame, HallOfFameConfig, DistanceMetric};
+use genetic_algorithms::ga::Ga;
+use genetic_algorithms::hall_of_fame::{DistanceMetric, HallOfFameConfig};
+use genetic_algorithms::initializers::binary_random_initialization;
+use genetic_algorithms::operations::Mutation;
+use genetic_algorithms::traits::{ConfigurationT, MutationConfig, StoppingConfig};
 
-// Configure Hall of Fame with genotypic diversity enforcement
-let hof_config = HallOfFameConfig {
-    capacity: 50,
-    distance_metric: DistanceMetric::Genotypic { min_distance: 0.1 },
-};
-let mut hof = HallOfFame::new(hof_config);
-
-let mut ga = Ga::new()
-    .with_genes_per_chromosome(32)
+let mut ga = Ga::<Binary>::new()
+    .with_chromosome_length(ChromosomeLength::Fixed(32))
     .with_population_size(100)
     .with_initialization_fn(binary_random_initialization)
     .with_fitness_fn(|dna| dna.iter().filter(|g| g.value).count() as f64)
-    .with_selection_method(Selection::Tournament)
-    .with_crossover_method(Crossover::Uniform)
     .with_mutation_method(Mutation::BitFlip)
-    .with_survivor_method(Survivor::Fitness)
     .with_problem_solving(ProblemSolving::Maximization)
-    .with_max_generations(500)
+    .with_max_generations(50)
+    .with_hall_of_fame(HallOfFameConfig {
+        capacity: 10,
+        // At least a tenth of the genes are different.
+        distance_metric: DistanceMetric::Genotypic { min_distance: 0.1 },
+    })
     .build()
-    .expect("Valid configuration");
+    .unwrap();
+ga.run().unwrap();
 
-ga.run().expect("GA run failed");
-
-// Access archive after the run
-let entries = hof.entries();
-for entry in entries.iter().take(5) {
-    println!("Gen {} fitness {:.2}",
-        entry.generation_added,
-        entry.fitness_at_addition);
+let archive = ga.hall_of_fame().expect("configured above");
+for entry in archive.top(5) {
+    println!("generation {}: {}", entry.generation_added, entry.fitness_at_addition);
 }
 ```
 
-## Configuration
-
-```rust,ignore
-use genetic_algorithms::hall_of_fame::{
-    HallOfFame, HallOfFameConfig, DistanceMetric,
-};
-
-// Pure top-N by fitness (no diversity filtering)
-let config = HallOfFameConfig {
-    capacity: 100,
-    distance_metric: DistanceMetric::Fitness { min_distance: 0.0 },
-};
-let mut hof = HallOfFame::new(config);
-
-// Genotypic diversity enforcement
-let config = HallOfFameConfig {
-    capacity: 50,
-    distance_metric: DistanceMetric::Genotypic { min_distance: 0.15 },
-};
-let mut hof = HallOfFame::new(config);
-```
+The other engines have no hall of fame. Create one with `HallOfFame::new` and call `try_insert` on the solutions you want to keep.
 
 ## Performance Considerations
 
 - Insertion uses binary search for O(log n) position finding with O(n) shift — acceptable for typical archive sizes (10-100 entries).
 - Genotypic uniqueness check is O(n * m) where n is archive size and m is chromosome length.
-- The Hall of Fame is a separate, user-managed component — it does NOT automatically integrate with the GA loop. Call `try_insert()` at appropriate points (e.g., in an observer's `on_new_best` or `on_generation_end` hook).
 
 ## See Also
 
 - [Constraints](constraints.md) — Constraint handling subsystem
-- [Observer System](observer.md) — Integrate HOF with observer hooks
+- [Observer System](observer.md) — Hooks into the run
 - [docs.rs/genetic_algorithms::hall_of_fame](https://docs.rs/genetic_algorithms/latest/genetic_algorithms/hall_of_fame/index.html) — Module API reference
 - [hall_of_fame_demo example](https://github.com/leimbernon/rust_genetic_algorithms/tree/main/examples/hall_of_fame_demo.rs)

@@ -2,9 +2,9 @@
 name = "genetic_algorithms"
 description = "Library for solving genetic algorithm problems"
 authors = ["Luis Eduardo Imbernón <imbernon@gmail.com>"]
-version = "3.1.0"
+version = "3.2.0"
 edition = "2021"
-rust-version = "1.81.0"
+rust-version = "1.95"
 readme = "README.md"
 license = "Apache-2.0"
 repository = "https://github.com/leimbernon/rust_genetic_algorithms.git"
@@ -32,7 +32,7 @@ include = [
 default = ["logging", "parallel"]
 logging = ["dep:log"]
 parallel = ["dep:rayon"]
-serde = ["dep:serde", "dep:serde_json", "dep:serde_stacker"]
+serde = ["dep:serde", "dep:serde_json"]
 visualization = ["dep:plotters"]
 observer-tracing = ["dep:tracing"]
 observer-metrics = ["dep:metrics"]
@@ -46,7 +46,6 @@ tracing = { version = "0.1", optional = true }
 metrics = { version = "0.24", optional = true }
 serde = { version = "1", features = ["derive", "rc"], optional = true }
 serde_json = { version = "1", optional = true }
-serde_stacker = { version = "0.1", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 plotters = { version = "0.3.7", default-features = false, features = ["bitmap_backend", "bitmap_encoder", "svg_backend", "line_series", "point_series", "histogram", "ttf"], optional = true }
@@ -61,6 +60,7 @@ env_logger = "0.11.5"
 serde_json = { version = "1", features = ["unbounded_depth"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-log = "0.2"
+serde_stacker = "0.1"
 
 [[bench]]
 name = "selection"

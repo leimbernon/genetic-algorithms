@@ -9,28 +9,73 @@ permissions:
 jobs:
   clippy_check:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: rust-clippy-${{ github.ref }}
+      cancel-in-progress: true
     env:
       RUSTC_WRAPPER: sccache
       SCCACHE_GHA_ENABLED: "true"
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
       - name: Configure sccache
         uses: mozilla-actions/sccache-action@v0.0.9
-      - uses: actions-rs/toolchain@v1
+      - name: Install stable toolchain with clippy and rustfmt
+        uses: dtolnay/rust-toolchain@stable
         with:
-          profile: minimal
-          toolchain: stable
-          components: clippy,rustfmt
-          override: true
+          components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
-      - name: Install mold linker
-        run: sudo apt-get install -y mold
-      - run: cargo install clippy-sarif sarif-fmt
-      - run: cargo clippy --all-targets --all-features --message-format=json |
-          clippy-sarif | tee results.sarif | sarif-fmt
+      - name: Install mold linker and fontconfig
+        # libfontconfig1-dev is required by the `visualization` feature
+        # (plotters -> yeslogic-fontconfig-sys), which --all-features enables.
+        run: sudo apt-get update && sudo apt-get install -y mold libfontconfig1-dev
+      - run: cargo install --locked clippy-sarif sarif-fmt
+      # The clippy step is the lint gate: with `-D warnings` any warning makes
+      # cargo exit non-zero. Its output goes to a file (not a pipe) so the
+      # step's exit status is clippy's own, not that of the last pipe stage.
+      - name: Run clippy
+        id: clippy
+        run: cargo clippy --all-targets --all-features --message-format=json -- -D warnings > clippy.json
+      # Convert and upload even when clippy failed, so findings still reach
+      # code scanning. The job stays red because the clippy step failed.
+      - name: Convert clippy output to SARIF
+        if: ${{ !cancelled() && steps.clippy.conclusion != 'skipped' }}
+        run: clippy-sarif < clippy.json | tee results.sarif | sarif-fmt
       - name: Upload SARIF file
-        uses: github/codeql-action/upload-sarif@v2
+        if: ${{ !cancelled() && steps.clippy.conclusion != 'skipped' }}
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: results.sarif
+      - name: sccache stats
+        run: sccache --show-stats
+
+  # Lints the build where logging and rayon are compiled out (no default features).
+  # The other job enables every feature, so it never sees code that only exists
+  # or only warns when `logging` and `parallel` are off. No SARIF here: the
+  # failure shows up as its own check on the pull request.
+  clippy_no_default:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    concurrency:
+      group: rust-clippy-no-default-${{ github.ref }}
+      cancel-in-progress: true
+    env:
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+      - name: Install stable toolchain with clippy
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Install mold linker
+        run: sudo apt-get update && sudo apt-get install -y mold
+      - name: Run clippy without default features
+        run: cargo clippy --all-targets --no-default-features -- -D warnings
       - name: sccache stats
         run: sccache --show-stats

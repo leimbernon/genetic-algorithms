@@ -2,7 +2,7 @@
 //!
 //! Randomly culls the population to a survival rate, protecting elite individuals.
 
-use crate::configuration::ProblemSolving;
+use crate::configuration::{Goal, ProblemSolving};
 use crate::traits::ChromosomeT;
 use rand::seq::SliceRandom;
 
@@ -27,6 +27,23 @@ pub fn mass_extinction<U: ChromosomeT>(
     survival_rate: f64,
     elite_count: usize,
 ) {
+    mass_extinction_for(
+        chromosomes,
+        population_size,
+        problem_solving.into(),
+        survival_rate,
+        elite_count,
+    );
+}
+
+/// [`mass_extinction`] for callers that know the fitness target.
+pub(crate) fn mass_extinction_for<U: ChromosomeT>(
+    chromosomes: &mut Vec<U>,
+    population_size: usize,
+    goal: Goal,
+    survival_rate: f64,
+    elite_count: usize,
+) {
     if chromosomes.is_empty() {
         return;
     }
@@ -36,7 +53,7 @@ pub fn mass_extinction<U: ChromosomeT>(
         ((population_size as f64 * survival_rate).ceil() as usize).max(elite_count);
 
     // Sort by fitness to identify elite
-    sort_by_fitness(chromosomes, problem_solving);
+    sort_by_fitness(chromosomes, goal);
 
     // Extract elite (the first `elite_count` after sorting are the best)
     let elite: Vec<U> = chromosomes.iter().take(elite_count).cloned().collect();
@@ -61,21 +78,6 @@ pub fn mass_extinction<U: ChromosomeT>(
     );
 }
 
-fn sort_by_fitness<U: ChromosomeT>(chromosomes: &mut [U], problem_solving: ProblemSolving) {
-    match problem_solving {
-        ProblemSolving::Maximization => {
-            chromosomes.sort_by(|a, b| {
-                b.fitness()
-                    .partial_cmp(&a.fitness())
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
-        }
-        ProblemSolving::Minimization | ProblemSolving::FixedFitness => {
-            chromosomes.sort_by(|a, b| {
-                a.fitness()
-                    .partial_cmp(&b.fitness())
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
-        }
-    }
+fn sort_by_fitness<U: ChromosomeT>(chromosomes: &mut [U], goal: Goal) {
+    chromosomes.sort_by(|a, b| goal.rank(a.fitness(), b.fitness()));
 }
