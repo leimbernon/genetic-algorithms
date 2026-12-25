@@ -27,11 +27,76 @@ your own is checked by these three engines only if it overrides `check_operators
 [traits.md](traits.md#operatorcompat-and-the-engines). The other multi-objective engines do not
 check operators.
 
-`MultiUniqueChromosome<T>` cannot be used in an engine: the engines create chromosomes without groups,
-so `MultiGroupPmx` and `MultiGroupOx` return an error, and `Swap` and `Inversion` mix the groups. Call
-the two crossovers directly on chromosomes made with `MultiUniqueChromosome::new(groups)`.
+### MultiUniqueChromosome in `Ga`
 
- Which mutation suits which type is in
+`Ga` runs `MultiUniqueChromosome<T>` when you give it a template with `with_chromosome_template`. The
+engine clones the template for every individual it creates, without its fitness, age or DNA, so every
+individual keeps the groups of the template. The initialization function returns the whole DNA of one
+individual: one permutation per group, one after the other.
+
+```rust
+use genetic_algorithms::chromosomes::MultiUniqueChromosome;
+use genetic_algorithms::configuration::ProblemSolving;
+use genetic_algorithms::ga::Ga;
+use genetic_algorithms::genotypes::UniqueGenotype;
+use genetic_algorithms::initializers::unique_random_initialization;
+use genetic_algorithms::operations::{Crossover, Mutation, Selection, Survivor};
+use genetic_algorithms::traits::{
+    ConfigurationT, CrossoverConfig, LinearChromosome, MutationConfig, SelectionConfig,
+    StoppingConfig,
+};
+
+// Two groups of five values: the DNA holds 10 genes, the groups are (0, 4) and (5, 9).
+let first: Vec<i32> = (0..5).collect();
+let second: Vec<i32> = (10..15).collect();
+let template = MultiUniqueChromosome::<i32>::new(vec![first.clone(), second.clone()]);
+
+let mut ga = Ga::new()
+    .with_population_size(20)
+    .with_chromosome_template(template)
+    .with_initialization_fn(move |_n: usize, _: Option<&[UniqueGenotype<i32>]>| {
+        let mut dna = unique_random_initialization(&first);
+        dna.extend(unique_random_initialization(&second));
+        dna
+    })
+    // The number of genes that sit on their own position inside the group.
+    .with_fitness_fn(|dna: &[UniqueGenotype<i32>]| {
+        dna.iter()
+            .enumerate()
+            .filter(|(i, gene)| gene.id as usize == i % 5)
+            .count() as f64
+    })
+    .with_selection_method(Selection::Random)
+    .with_crossover_method(Crossover::MultiGroupOx)
+    .with_mutation_method(Mutation::Swap)
+    .with_survivor_method(Survivor::Fitness)
+    .with_problem_solving(ProblemSolving::Maximization)
+    .with_max_generations(15)
+    .with_rng_seed(42)
+    .build()
+    .expect("valid configuration");
+
+let population = ga.run().expect("the run reaches the end");
+// Every individual, and the best one, still has its two groups.
+assert_eq!(population.best_chromosome.group_ranges(), vec![(0, 4), (5, 9)]);
+```
+
+The other engines do not support this type, because they create chromosomes without groups. Only `Ga`
+takes a template.
+
+Which operators suit the type:
+
+- The valid crossovers are `MultiGroupPmx`, `MultiGroupOx`, `Clone` and `Rejuvenate`; the valid
+  mutations are `Swap` and `Inversion`. `Ga::build()` rejects the others, `Insertion` among them,
+  because an insertion adds a gene and breaks the groups. `Swap` and `Inversion` stay inside one group.
+- Of the crossovers, only `MultiGroupOx` mixes the parents. The children of `MultiGroupPmx` equal the
+  parents (see [crossover.md](operators/crossover.md#multigrouppmx-and-multigroupox)), and `Clone` and
+  `Rejuvenate` copy them, so with those three the order of the genes changes by mutation alone.
+- Without the template, `MultiGroupPmx` and `MultiGroupOx` return a `ConfigurationError` that names
+  `with_chromosome_template`. `Clone` and `Rejuvenate` do not, and then the mutations move genes
+  between groups, because the individuals have no groups.
+
+Which mutation suits which type is in
 [operators/mutation.md](operators/mutation.md).
 
 ## Usage

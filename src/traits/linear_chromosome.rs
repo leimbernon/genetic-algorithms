@@ -121,10 +121,13 @@ pub trait LinearChromosome: ChromosomeT {
     /// (e.g., `MultiUniqueChromosome<T>`) to return the actual group boundaries.
     ///
     /// Used by `Crossover::MultiGroupPmx` and `Crossover::MultiGroupOx` to apply
-    /// PMX/OX independently within each group slice. When this returns empty,
-    /// those crossovers return `GaError::ConfigurationError` — `OperatorCompat`
-    /// prevents this from happening at runtime by rejecting misconfiguration at
-    /// `Ga::build()` time.
+    /// PMX/OX independently within each group slice, and by `Mutation::Swap` and
+    /// `Mutation::Inversion` to stay inside one group. When this returns empty,
+    /// the two crossovers return `GaError::ConfigurationError`; `Swap` and
+    /// `Inversion` then work on the whole DNA. In `Ga` the groups come from the
+    /// template given with `Ga::with_chromosome_template`. Without a template,
+    /// `build()` accepts a `MultiUniqueChromosome` configuration and the run
+    /// returns that error.
     fn group_ranges(&self) -> Vec<(usize, usize)> {
         vec![]
     }
