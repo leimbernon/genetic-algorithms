@@ -714,6 +714,102 @@ fn groupless_mutation_pins() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+// ─── The creation sites of Ga (Phase 98) ──────────────────────────────────────
+
+/// A variable-length OneMax run over `Binary` whose MassExtinction fires every
+/// generation: the variable-length start and the refill of the standard loop.
+fn variable_length_refill_run(seed: u64) -> u64 {
+    let mut ga: Ga<BinaryChromosome> = Ga::new()
+        .with_population_size(30)
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Variable { min: 8, max: 16 })
+        .with_max_generations(10)
+        .with_problem_solving(ProblemSolving::Maximization)
+        .with_selection_method(Selection::Random)
+        .with_crossover_method(Crossover::VariableLength(AlignmentStrategy::Trim))
+        .with_mutation_method(Mutation::BitFlip)
+        .with_survivor_method(Survivor::Fitness)
+        .with_extension_method(Extension::MassExtinction)
+        .with_extension_diversity_threshold(1e9)
+        .with_extension_survival_rate(0.5)
+        .with_initialization_fn(binary_random_initialization)
+        .with_fitness_fn(|genes: &[BinaryGene]| genes.iter().filter(|g| g.value).count() as f64)
+        .with_rng_seed(seed)
+        .build()
+        .expect("GA build should succeed");
+    let population = ga.run().expect("GA run should succeed");
+    fingerprint(population, |g| u64::from(g.value))
+}
+
+/// A fixed-length OneMax run over `Binary` with two evaluated seeds, so that the
+/// seed fill creates the other eighteen individuals.
+fn seed_fill_run(seed: u64) -> u64 {
+    let seeds: Vec<BinaryChromosome> = (0..2)
+        .map(|k| {
+            let dna: Vec<BinaryGene> = (0..12)
+                .map(|i| BinaryGene {
+                    id: i,
+                    value: (i + k) % 3 == 0,
+                })
+                .collect();
+            let mut c = BinaryChromosome::new();
+            c.set_dna(std::borrow::Cow::Owned(dna));
+            c.set_fitness(4.0);
+            c
+        })
+        .collect();
+    let mut ga: Ga<BinaryChromosome> = Ga::new()
+        .with_population_size(20)
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(12))
+        .with_max_generations(10)
+        .with_problem_solving(ProblemSolving::Maximization)
+        .with_selection_method(Selection::Random)
+        .with_crossover_method(Crossover::SinglePoint)
+        .with_mutation_method(Mutation::BitFlip)
+        .with_survivor_method(Survivor::Fitness)
+        .with_seeds(seeds)
+        .with_initialization_fn(binary_random_initialization)
+        .with_fitness_fn(|genes: &[BinaryGene]| genes.iter().filter(|g| g.value).count() as f64)
+        .with_rng_seed(seed)
+        .build()
+        .expect("GA build should succeed");
+    let population = ga.run().expect("GA run should succeed");
+    fingerprint(population, |g| u64::from(g.value))
+}
+
+/// Fingerprints of three seeded runs without a template, recorded before the
+/// creation sites of `Ga` learned to start from one (Phase 98): the variable-length
+/// start with a refill in the standard loop, the seed fill, and the refill in the
+/// lexicase loop. A run without a template must give the same numbers as before. The
+/// fitness is an integer in all three and no libm function enters the result, so the
+/// values hold on every platform and with and without default features.
+#[cfg(target_pointer_width = "64")]
+const CREATION_SITE_PINS: [(&str, u64); 3] = [
+    ("variable-length start and refill", 0xe558697cba0bb547),
+    ("seed fill", 0xbaedab9ada174b14),
+    ("lexicase refill", 0x5193f85b45a102c5),
+];
+
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn creation_site_pins() {
+    let mut failures = Vec::new();
+    for (label, pin) in CREATION_SITE_PINS {
+        for &n in &POOLS {
+            let got = on_pool(n, || match label {
+                "variable-length start and refill" => variable_length_refill_run(42),
+                "seed fill" => seed_fill_run(42),
+                _ => lexicase_run(Selection::Lexicase, true, 42),
+            });
+            if got != pin {
+                failures.push(format!(
+                    "{label}: pool of {n}: got {got:#018x}, pin {pin:#018x}"
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 #[test]
 fn survivor_ties_thread_count_independent() {
     for name in ["Fitness", "Age", "MuPlusLambda", "MuCommaLambda"] {
