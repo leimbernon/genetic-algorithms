@@ -164,9 +164,10 @@ fn multi_unique_chromosome_valid_crossovers_contains_multi_group_variants() {
 fn multi_unique_chromosome_valid_mutations_restricted() {
     let valid = <MultiUniqueChromosome<i32> as OperatorCompat>::valid_mutations();
     let valid_slice = valid.expect("MultiUniqueChromosome should restrict mutations");
-    assert!(valid_slice.contains(&Mutation::Insertion));
-    assert!(valid_slice.contains(&Mutation::Swap));
-    assert!(valid_slice.contains(&Mutation::Inversion));
+    // An insertion adds a gene and breaks the groups (Phase 98, D-09).
+    assert_eq!(valid_slice, &[Mutation::Swap, Mutation::Inversion]);
+    assert!(!valid_slice.contains(&Mutation::Insertion));
+    assert!(!valid_slice.contains(&Mutation::PermutationInsert));
     // Gaussian is excluded
     assert!(!valid_slice.contains(&Mutation::Gaussian(GaussianParams { sigma: None })));
 }
@@ -398,11 +399,16 @@ fn assert_groups_kept_after_run(
     check(&population.best_chromosome, "best_chromosome");
 }
 
-/// A run with a template keeps one valid permutation per group, for both crossovers that
-/// are valid for the type and both mutations, at the default mutation probability.
+/// A run with a template keeps one valid permutation per group, for all four crossovers
+/// that are valid for the type and both mutations, at the default mutation probability.
 #[test]
 fn kept_groups_full_run() {
-    for crossover in [Crossover::MultiGroupPmx, Crossover::Clone] {
+    for crossover in [
+        Crossover::MultiGroupPmx,
+        Crossover::MultiGroupOx,
+        Crossover::Rejuvenate,
+        Crossover::Clone,
+    ] {
         for mutation in [Mutation::Swap, Mutation::Inversion] {
             assert_groups_kept_after_run(crossover, mutation, None);
             // Every offspring mutates, so the mutation is certainly exercised.
@@ -474,4 +480,59 @@ fn kept_groups_seeds_and_refills() {
         check(c, &format!("individual {i}"));
     }
     check(&population.best_chromosome, "best_chromosome");
+}
+
+/// The children of `multi_group_ox` and `rejuvenate` keep the groups of their parents and
+/// start unevaluated, also when the parents have a fitness and an age.
+#[test]
+fn kept_groups_ox_and_rejuvenate_children() {
+    use genetic_algorithms::operations::crossover::multi_group_ox::multi_group_ox;
+    use genetic_algorithms::operations::crossover::rejuvenate;
+
+    let groups = vec![vec![0, 1, 2], vec![10, 11, 12], vec![100, 200]];
+    let p1 = grouped_parent(&groups, &[vec![0, 1, 2], vec![2, 0, 1], vec![1, 0]], 5.0, 3);
+    let p2 = grouped_parent(&groups, &[vec![2, 1, 0], vec![0, 1, 2], vec![0, 1]], 5.0, 3);
+
+    let by_ox = multi_group_ox(&p1, &p2).expect("parents with groups must cross");
+    let by_rejuvenate = rejuvenate(&p1, &p2).expect("parents with groups must rejuvenate");
+    for (name, children) in [("multi_group_ox", by_ox), ("rejuvenate", by_rejuvenate)] {
+        assert_eq!(children.len(), 2, "{name}");
+        for child in &children {
+            assert_eq!(
+                child.group_ranges(),
+                p1.group_ranges(),
+                "{name}: child lost its groups"
+            );
+            assert_eq!(child.dna().len(), p1.dna().len(), "{name}");
+            assert!(
+                child.fitness().is_nan(),
+                "{name}: child must start unevaluated"
+            );
+            assert_eq!(child.age(), 0, "{name}: child must start at age 0");
+        }
+    }
+
+    // DNA that does not match the groups is an error, never a panic.
+    let mut short_1 = p1.clone();
+    let mut short_2 = p2.clone();
+    short_1.set_dna(Cow::Owned(p1.dna()[..4].to_vec()));
+    short_2.set_dna(Cow::Owned(p2.dna()[..4].to_vec()));
+    assert!(
+        matches!(
+            multi_group_ox(&short_1, &short_2),
+            Err(GaError::ConfigurationError(_))
+        ),
+        "expected ConfigurationError for DNA shorter than its groups"
+    );
+}
+
+/// `Mutation::Insertion` adds a gene and breaks the groups, so `build()` rejects it.
+#[test]
+fn insertion_mutation_rejected_at_build() {
+    let result = make_ga(Crossover::MultiGroupPmx, Mutation::Insertion);
+    assert!(
+        matches!(&result, Err(GaError::ConfigurationError(text)) if text.contains("Mutation::Insertion")),
+        "Expected ConfigurationError naming Mutation::Insertion, got: {:?}",
+        result.map(|_| ())
+    );
 }
