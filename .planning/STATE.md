@@ -2,20 +2,20 @@
 gsd_state_version: "1.0"
 milestone: v3.2.0
 milestone_name: Run Control, Reproducibility & Constraint Fixes
-current_phase: "96.1"
-current_phase_name: Fix the Flaky Baldwinian Penalty Test
+current_phase: 97
+current_phase_name: Close the Per-Run RNG Review Findings
 status: planning
-stopped_at: Phase 96.1 inserted for #313, ready to plan Phase 96.1
-last_updated: "2026-12-25T11:20:31.527Z"
+stopped_at: Phase 96.1 complete, ready to plan Phase 97
+last_updated: "2026-12-25T11:26:40.879Z"
 last_activity: 2026-12-25
-last_activity_desc: Phase 96.1 inserted for #313
-state_head: 3c666555ae1d869eee1938c5a84fc6da6d23ad8a
+last_activity_desc: Phase 96.1 complete, transitioned to Phase 97
+state_head: c107c1beaed570403adb5b2279c8c4d4e71c61db
 progress:
   total_phases: 16
-  completed_phases: 7
+  completed_phases: 8
   total_plans: 23
   completed_plans: 23
-  percent: 44
+  percent: 50
 ---
 
 # Project State
@@ -25,16 +25,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-24)
 
 **Core value:** Users can solve complex optimization problems with composable, performant genetic algorithms — without fighting the library
-**Current focus:** Phase 96.1 — Fix the Flaky Baldwinian Penalty Test
+**Current focus:** Phase 97 — Close the Per-Run RNG Review Findings
 
 ## Current Position
 
-Phase: 96.1 — Fix the Flaky Baldwinian Penalty Test
+Phase: 97 — Close the Per-Run RNG Review Findings
 Plan: Not started
 Status: Ready to plan
-Last activity: 2026-12-25 — Phase 96.1 inserted for #313
+Last activity: 2026-12-25 — Phase 96.1 complete, transitioned to Phase 97
 
-Progress: [████░░░░░░] 44%
+Progress: [█████░░░░░] 50%
 
 ## Accumulated Context
 
@@ -89,7 +89,7 @@ Progress: [████░░░░░░] 44%
 - 2026-12-20: v3.2.0 roadmap created — Phases 90-94 (MSRV, constraints, run control, Ga RNG, Island/NSGA-II RNG); 20/20 requirements mapped (REQUIREMENTS.md total corrected from 19 to 20)
 - 2026-12-24: Phases 95-98 added to v3.2.0 for the issues opened after the pre-release audit: 95 (#303, #304), 96 (#305), 97 (#307), 98 (#306); 34/34 requirements mapped. PR #302 waits for them
 - 2026-12-24: Phases 95-98 replaced by 95-104 for issues #308-#312, in the order the user set: 95 (#308), 96 (#304), 97 (#305), 98 (#306), 99 (#309), 100 (#310), 101 (#311), 102 (#307), 103 (#312), 104 (#303 and docs audit); 48/48 requirements mapped. The context of the former Phase 95 is split between 96 (with D-01, `test_suite_s` report-only) and 104. PR #302 waits for all of them
-- Phase 96.1 inserted after Phase 96: Fix the Flaky Baldwinian Penalty Test (#313); fix ready on fix/313 (3c66655), not merged; 49/49 requirements mapped (URGENT)
+- Phase 96.1 inserted after Phase 96: Fix the Flaky Baldwinian Penalty Test (#313); fixed in 3c66655; 49/49 requirements mapped (URGENT)
 
 ### Pending Todos
 
@@ -104,7 +104,7 @@ None yet.
   - [Phase 93] Done and UAT-verified 2026-12-24. Open info item: CHANGELOG had to mention that legacy `rng::set_seed` values >= 2^63 now seed instead of falling back to entropy — checked in the milestone docs audit
   - [Audit 2026-12-24] Full pre-PR audit of code, docs and tests done; its fixes are in CHANGELOG `[3.2.0]`. Known and not fixed: `MultiUniqueChromosome` works in no engine; `CmaObserver` / `PsoObserver` / `EdaObserver` are never called; roulette selection gives no couples when the total fitness is not positive; `SmsEmoaGa` works with 2 objectives only; `learning_rate` and `c` of `AosStrategy` have no effect; `MultiCaseFitness` and `GroupAware` are used by no engine (all → Phase 98, #306)
   - [Phase 93] Two pre-existing flaky tests under `--all-features` (see 93 deferred-items.md)
-  - [Phase 96] Flaky test `adaptive_prices_the_refined_objective_on_the_own_violation` (1-2 % of runs, older than Phase 96) fails the unit test job of PR #302 now and then; the test was at fault, not the engine; fixed in `3c66655` on `fix/313`, not merged (→ Phase 96.1, #313)
+  - [Phase 96] Flaky test `adaptive_prices_the_refined_objective_on_the_own_violation` (1-2 % of runs, older than Phase 96) fails the unit test job of PR #302 now and then; the test was at fault, not the engine; fixed and merged in Phase 96.1 (#313)
 - `.planning/config.json` is absent: `phase_id_convention` defaults to `sequential`; granularity assumed standard (5 phases)
 
 ## Deferred Items
@@ -120,10 +120,10 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 ## Session Continuity
 
 Last session: 2026-12-24T21:53:52.045Z
-Stopped at: Phase 96.1 inserted for #313, ready to plan Phase 96.1
+Stopped at: Phase 96.1 complete, ready to plan Phase 97
 Resume file: None
 
-Next: `/gsd-plan-phase 96.1`
+Next: `/gsd-discuss-phase 97`
 
 ## Performance Metrics
 

@@ -189,7 +189,7 @@ Full archive: `.planning/milestones/v3.1.0-ROADMAP.md`
 - [x] **Phase 94: Per-Run RNG for Island and NSGA-II Engines** — Per-island and migration streams; `Nsga2Ga` and island NSGA-II on the per-run context; thread-count independent seeded runs (#300, part 3 of 3) (completed 2026-12-24)
 - [x] **Phase 95: Operator Compatibility Checks for Island and NSGA-II** — `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` reject operators that are invalid for the chromosome at `build()` (#308) (completed 2026-12-24)
 - [x] **Phase 96: Clippy Gate Without Default Features** — clippy clean with `--no-default-features` and enforced by CI (#304); `test_suite_s` report-only in `build-perf-gate` (completed 2026-12-24)
-- [ ] **Phase 96.1: Fix the Flaky Baldwinian Penalty Test** (INSERTED) — the test that failed in 1-2 % of runs passes every time, with its cause known (#313)
+- [x] **Phase 96.1: Fix the Flaky Baldwinian Penalty Test** (INSERTED) — the test that failed in 1-2 % of runs passes every time, with its cause known (#313) (completed 2026-12-25)
 - [ ] **Phase 97: Close the Per-Run RNG Review Findings** — the five open Phase 94 findings fixed, or documented with the reason (#305)
 - [ ] **Phase 98: Pre-Release Audit Defects** — the six defects recorded by the v3.2.0 audit reproduced and fixed without breaking the API (#306)
 - [ ] **Phase 99: Multi-Objective Fitness as Closures** — objective closures on `Nsga2Ga` and `IslandNsga2Ga`, with the built-in chromosomes (#309)
@@ -518,14 +518,10 @@ Plans:
 
 **Phase gate**: standard gate (see Milestone Notes).
 **Notes**:
-  - Already diagnosed and fixed with `/gsd-debug`: commit `3c66655` on local branch `fix/313`, not merged yet. The test was at fault, not the engine: it took the stored best of the initial population (a copy with age 0) for offspring. Only `tests/test_constraints.rs` changes. Record: `.planning/debug/313-flaky-baldwinian-adaptive.md` (local, not versioned).
-  - What is left is to review and merge that commit and verify the criteria; do not plan the fix again.
+  - Already diagnosed and fixed with `/gsd-debug`: commit `3c66655`, merged in `c107c1b`. The test was at fault, not the engine: it took the stored best of the initial population (a copy with age 0) for offspring. Only `tests/test_constraints.rs` changes. Record: `.planning/debug/resolved/313-flaky-baldwinian-adaptive.md` (local, not versioned).
   - Verifying this phase closes #313.
 
-**Plans**: 0 plans
-
-Plans:
-- [ ] TBD (run /gsd-plan-phase 96.1 to break down)
+**Plans**: none (fixed through `/gsd-debug`; see `96.1-VERIFICATION.md`)
 
 ### Phase 97: Close the Per-Run RNG Review Findings
 
@@ -724,7 +720,7 @@ Phases execute in numeric order (90 → 91 → 92 → 93 → 94 → 95 → 96 �
 | 94. Per-Run RNG for Island and NSGA-II Engines | 4/4 | Complete | 2026-12-24 |
 | 95. Operator Compatibility Checks for Island and NSGA-II | 2/2 | Complete | 2026-12-24 |
 | 96. Clippy Gate Without Default Features | 2/2 | Complete | 2026-12-24 |
-| 96.1. Fix the Flaky Baldwinian Penalty Test (INSERTED) | 0/0 | Not started | - |
+| 96.1. Fix the Flaky Baldwinian Penalty Test (INSERTED) | 0/0 | Complete | 2026-12-25 |
 | 97. Close the Per-Run RNG Review Findings | 0/0 | Not started | - |
 | 98. Pre-Release Audit Defects | 0/0 | Not started | - |
 | 99. Multi-Objective Fitness as Closures | 0/0 | Not started | - |

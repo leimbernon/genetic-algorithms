@@ -55,7 +55,7 @@ Minor release — additive APIs only. `run()` signatures unchanged. Every item c
 
 ### Flaky test (#313)
 
-- [ ] **TEST-01**: `adaptive_prices_the_refined_objective_on_the_own_violation` passes in at least 1000 runs in a row with its cause known and fixed, without a wider tolerance, `#[ignore]` or retries
+- [x] **TEST-01**: `adaptive_prices_the_refined_objective_on_the_own_violation` passes in at least 1000 runs in a row with its cause known and fixed, without a wider tolerance, `#[ignore]` or retries
 
 ### Per-run RNG review findings (#305)
 
@@ -149,7 +149,7 @@ Each one is reproduced first with a failing test and fixed without breaking the 
 | OPC-03 | Phase 95 | Complete |
 | GATE-03 | Phase 96 | Complete |
 | GATE-04 | Phase 96 | Complete |
-| TEST-01 | Phase 96.1 | Pending |
+| TEST-01 | Phase 96.1 | Complete |
 | REV-01 | Phase 97 | Pending |
 | REV-02 | Phase 97 | Pending |
 | REV-03 | Phase 97 | Pending |
