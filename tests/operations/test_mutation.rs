@@ -687,3 +687,82 @@ fn test_ox_crossover_non_unique_ids_returns_error() {
         "order() with non-unique gene IDs should return CrossoverError"
     );
 }
+
+// ==================== Swap and Inversion inside a group (Phase 98, D-08) ====================
+
+/// Groups of 1, 2 and 5 genes, each in the order of its alphabet.
+fn grouped_chromosome() -> (
+    genetic_algorithms::chromosomes::MultiUniqueChromosome<i32>,
+    Vec<Vec<i32>>,
+) {
+    use genetic_algorithms::chromosomes::MultiUniqueChromosome;
+    use genetic_algorithms::genotypes::UniqueGenotype;
+    use genetic_algorithms::traits::LinearChromosome;
+    use std::borrow::Cow;
+
+    let alphabets = vec![vec![7], vec![20, 21], vec![100, 101, 102, 103, 104]];
+    let mut c = MultiUniqueChromosome::<i32>::new(alphabets.clone());
+    let dna: Vec<UniqueGenotype<i32>> = alphabets
+        .iter()
+        .flat_map(|a| {
+            a.iter()
+                .enumerate()
+                .map(|(i, v)| UniqueGenotype::new(i as i32, *v))
+        })
+        .collect();
+    c.set_dna(Cow::Owned(dna));
+    (c, alphabets)
+}
+
+#[test]
+fn swap_and_inversion_group_boundaries() {
+    use genetic_algorithms::traits::LinearChromosome;
+
+    type Op = fn(&mut genetic_algorithms::chromosomes::MultiUniqueChromosome<i32>);
+    let operators: [(&str, Op); 2] = [("swap", swap), ("inversion", inversion)];
+    for (name, op) in operators {
+        let (mut c, alphabets) = grouped_chromosome();
+        let ranges = c.group_ranges();
+        let original: Vec<i32> = c.dna().iter().map(|g| g.value).collect();
+        let mut changed = false;
+        for round in 0..500 {
+            op(&mut c);
+            for ((start, end), alphabet) in ranges.iter().zip(&alphabets) {
+                let mut values: Vec<i32> = c.dna()[*start..=*end].iter().map(|g| g.value).collect();
+                values.sort_unstable();
+                assert_eq!(
+                    &values, alphabet,
+                    "{name}, round {round}: a gene crossed the boundary of group {start}..={end}"
+                );
+            }
+            changed |= c.dna().iter().map(|g| g.value).collect::<Vec<_>>() != original;
+        }
+        assert!(changed, "{name}: 500 applications never changed the DNA");
+        // The group of one gene never moves.
+        assert_eq!(c.dna()[0].value, 7, "{name} moved the group of size 1");
+    }
+}
+
+#[test]
+fn swap_and_inversion_group_short_dna() {
+    use genetic_algorithms::chromosomes::MultiUniqueChromosome;
+    use genetic_algorithms::genotypes::UniqueGenotype;
+    use genetic_algorithms::traits::LinearChromosome;
+    use std::borrow::Cow;
+
+    type Op = fn(&mut MultiUniqueChromosome<i32>);
+    let operators: [(&str, Op); 2] = [("swap", swap), ("inversion", inversion)];
+    for (name, op) in operators {
+        // The groups need 8 genes, the DNA has 4.
+        let mut c =
+            MultiUniqueChromosome::<i32>::new(vec![vec![0, 1, 2], vec![10, 11, 12, 13, 14]]);
+        let dna: Vec<UniqueGenotype<i32>> = (0..4).map(|i| UniqueGenotype::new(i, i)).collect();
+        c.set_dna(Cow::Owned(dna));
+        for _ in 0..500 {
+            op(&mut c);
+            let mut values: Vec<i32> = c.dna().iter().map(|g| g.value).collect();
+            values.sort_unstable();
+            assert_eq!(values, vec![0, 1, 2, 3], "{name} changed the set of genes");
+        }
+    }
+}
