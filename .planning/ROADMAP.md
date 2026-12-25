@@ -572,13 +572,13 @@ Plans:
   - The standard and lexicase run loops are still separate here (merged in Phase 102): a fix in the `Ga` run loop goes into both, with a pin for each path.
   - Verifying this phase closes #306.
 
-**Plans**: 2/8 plans executed
+**Plans**: 3/8 plans executed
 
 Plans:
 **Wave 1**
 - [x] 98-01-PLAN.md — Tracer: `Ga` runs `MultiUniqueChromosome` with a template, from the random start and with `MultiGroupPmx`; Swap and Inversion stay inside a group (DEF-01, starts with a decision about the builder name)
 - [x] 98-03-PLAN.md — `CmaObserver`, `PsoObserver` and `EdaObserver` called by their engines (DEF-02)
-- [ ] 98-04-PLAN.md — Roulette and stochastic universal sampling with zero or negative fitness (DEF-03)
+- [x] 98-04-PLAN.md — Roulette and stochastic universal sampling with zero or negative fitness (DEF-03)
 - [ ] 98-05-PLAN.md — Exact hypervolume for 2 or more objectives and `SmsEmoaGa` with 3 (DEF-04)
 - [ ] 98-06-PLAN.md — `learning_rate` and `c` of `AosStrategy` scale the step (DEF-05)
 
@@ -740,7 +740,7 @@ Phases execute in numeric order (90 → 91 → 92 → 93 → 94 → 95 → 96 �
 | 96. Clippy Gate Without Default Features | 2/2 | Complete | 2026-12-24 |
 | 96.1. Fix the Flaky Baldwinian Penalty Test (INSERTED) | 0/0 | Complete | 2026-12-25 |
 | 97. Close the Per-Run RNG Review Findings | 2/2 | Complete | 2026-12-25 |
-| 98. Pre-Release Audit Defects | 2/8 | In Progress | - |
+| 98. Pre-Release Audit Defects | 3/8 | In Progress | - |
 | 99. Multi-Objective Fitness as Closures | 0/0 | Not started | - |
 | 100. Stagnation and Convergence Stopping for IslandGa | 0/0 | Not started | - |
 | 101. Warm Start for Island and NSGA-II Engines | 0/0 | Not started | - |
