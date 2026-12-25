@@ -285,7 +285,11 @@ fn kept_groups_pmx_children() {
     let children = multi_group_pmx(&p1, &p2).expect("parents with groups must cross");
     assert_eq!(children.len(), 2);
     for child in &children {
-        assert_eq!(child.group_ranges(), p1.group_ranges(), "child lost its groups");
+        assert_eq!(
+            child.group_ranges(),
+            p1.group_ranges(),
+            "child lost its groups"
+        );
         assert_eq!(child.dna().len(), p1.dna().len());
         assert!(child.fitness().is_nan(), "child must start unevaluated");
         assert_eq!(child.age(), 0, "child must start at age 0");
@@ -325,4 +329,78 @@ fn kept_groups_wrong_dna_length() {
         matches!(result, Err(GaError::ConfigurationError(_))),
         "expected ConfigurationError for DNA shorter than its groups"
     );
+}
+
+/// The two alphabets of `kept_groups_full_run`.
+fn two_alphabets() -> (Vec<i32>, Vec<i32>) {
+    ((0..5).collect(), (10..15).collect())
+}
+
+/// Runs a `Ga` over two groups with the template and checks that every individual keeps
+/// its groups and holds one valid permutation per group.
+fn assert_groups_kept_after_run(
+    crossover: Crossover,
+    mutation: Mutation,
+    mutation_probability: Option<f64>,
+) {
+    let (a0, a1) = two_alphabets();
+    let template = MultiUniqueChromosome::<i32>::new(vec![a0.clone(), a1.clone()]);
+    let expected_ranges = template.group_ranges();
+
+    let init = {
+        let (a0, a1) = (a0.clone(), a1.clone());
+        move |_n: usize, _: Option<&[UniqueGenotype<i32>]>| {
+            let mut dna = unique_random_initialization(&a0);
+            dna.extend(unique_random_initialization(&a1));
+            dna
+        }
+    };
+    let mut ga = Ga::new()
+        .with_population_size(20)
+        .with_chromosome_template(template)
+        .with_initialization_fn(init)
+        // Genes that sit on their own position of the group: an integer count.
+        .with_fitness_fn(|dna: &[UniqueGenotype<i32>]| {
+            dna.iter()
+                .enumerate()
+                .filter(|(i, g)| g.id as usize == i % 5)
+                .count() as f64
+        })
+        .with_selection_method(Selection::Random)
+        .with_crossover_method(crossover)
+        .with_mutation_method(mutation)
+        .with_survivor_method(Survivor::Fitness)
+        .with_problem_solving(ProblemSolving::Maximization)
+        .with_max_generations(15)
+        .with_rng_seed(42);
+    if let Some(p) = mutation_probability {
+        ga = ga.with_mutation_probability_max(p);
+    }
+    let mut ga = ga.build().expect("build() must accept the configuration");
+    let population = ga.run().expect("the run must reach the end");
+
+    let check = |c: &MultiUniqueChromosome<i32>, who: &str| {
+        assert_eq!(c.group_ranges(), expected_ranges, "{who} lost its groups");
+        assert_eq!(c.dna().len(), 10, "{who} has the wrong number of genes");
+        for (group, (start, end)) in expected_ranges.iter().enumerate() {
+            let mut values: Vec<i32> = c.dna()[*start..=*end].iter().map(|g| g.value).collect();
+            values.sort_unstable();
+            let alphabet = if group == 0 { &a0 } else { &a1 };
+            assert_eq!(
+                &values, alphabet,
+                "{who}: group {group} is not a permutation"
+            );
+        }
+    };
+    for (i, c) in population.chromosomes.iter().enumerate() {
+        check(c, &format!("individual {i}"));
+    }
+    check(&population.best_chromosome, "best_chromosome");
+}
+
+/// A run with a template and `MultiGroupPmx` keeps one valid permutation per group.
+#[test]
+fn kept_groups_full_run() {
+    // Swap still mixes groups until it becomes group-aware, so the mutation is off here.
+    assert_groups_kept_after_run(Crossover::MultiGroupPmx, Mutation::Swap, Some(0.0));
 }

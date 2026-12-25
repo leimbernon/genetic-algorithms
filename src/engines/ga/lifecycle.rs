@@ -77,7 +77,7 @@ where
 
         let chromosomes = match chromosome_length {
             crate::chromosomes::ChromosomeLength::Fixed(length) => {
-                crate::traits::initialize_chromosomes_par::<U>(
+                crate::traits::common::initialize_chromosomes_par_with_template::<U>(
                     population_size,
                     length,
                     if self.alleles.is_empty() {
@@ -88,6 +88,7 @@ where
                     init_fn,
                     fitness_fn,
                     0,
+                    self.chromosome_template.as_ref(),
                 )
             }
             crate::chromosomes::ChromosomeLength::Variable { min, max } => {
