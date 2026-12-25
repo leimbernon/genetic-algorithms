@@ -1,25 +1,47 @@
 //! Fitness-proportionate selection operators.
 //!
 //! Provides two classic selection methods where an individual's probability of
-//! being selected is proportional to its fitness:
+//! being selected is proportional to its weight:
 //!
 //! - [`roulette_wheel_selection`] — each parent is chosen independently by
 //!   spinning a roulette wheel weighted by fitness.
 //! - [`stochastic_universal_sampling`] — evenly spaced pointers on a single
 //!   spin of the wheel, producing a lower-variance set of parents.
+//!
+//! The weight is the fitness when no value is negative and the total is positive. In every
+//! other case (a negative fitness, a total that is zero or infinite) the weight is the distance
+//! to the worst individual, so any fitness works: the worst individual is never chosen and
+//! equal values weigh the same. Only an empty population or a NaN fitness returns no groups.
 
+use super::goal::scores_to_weights;
 use crate::traits::ChromosomeT;
 use rand::Rng;
 
+/// The weight of each individual of the population.
+///
+/// The fitness values themselves when none is negative and their total is positive and
+/// finite, so the populations that always worked choose the same parents as before. In every
+/// other case the distance to the worst individual (see `scores_to_weights`). A NaN stays NaN,
+/// and the caller returns no groups for it.
+fn weights<U: ChromosomeT>(chromosomes: &[U]) -> Vec<f64> {
+    let mut weights: Vec<f64> = chromosomes.iter().map(|ind| ind.fitness()).collect();
+    let total: f64 = weights.iter().sum();
+    if weights.iter().all(|&w| w >= 0.0) && total > 0.0 && total.is_finite() {
+        return weights;
+    }
+    scores_to_weights(&mut weights);
+    weights
+}
+
 /// Roulette-wheel selection (fitness-proportionate).
 ///
-/// Each individual's selection probability equals its fitness divided by the
-/// total population fitness. Parents are selected independently by generating
-/// a random spin in `[0, total_fitness)` and walking the cumulative
-/// distribution.
+/// Each individual's selection probability equals its weight divided by the
+/// total weight. The weight is the fitness when no value is negative and the
+/// total is positive; otherwise it is the distance to the worst individual, so
+/// any fitness works. Parents are selected independently by generating a random
+/// spin in `[0, total_weight)` and walking the cumulative distribution.
 ///
-/// Returns an empty vector when the total fitness is zero or negative
-/// (all individuals must have positive fitness for meaningful selection).
+/// Returns an empty vector for an empty population or when a fitness is NaN.
 ///
 /// # Arguments
 ///
@@ -43,25 +65,26 @@ pub fn roulette_wheel_selection<U: ChromosomeT>(
     let num_parents = num_parents.max(2);
     let mut mating = Vec::new();
 
-    //1- Calculate the sum of all fitnesses
+    //1- Calculate the weights and their sum
     crate::log_debug!(target="selection_events", method="roulette_wheel_selection"; "Starting the roulette wheel selection");
-    let total_fitness: f64 = chromosomes.iter().map(|ind| ind.fitness()).sum();
+    let weights = weights(chromosomes);
+    let total_fitness: f64 = weights.iter().sum();
 
     let mut rng = crate::rng::make_rng();
 
-    crate::log_trace!(target="selection_events", method="roulette_wheel_selection"; "Total fitness: {}", total_fitness);
+    crate::log_trace!(target="selection_events", method="roulette_wheel_selection"; "Total weight: {}", total_fitness);
 
-    // Guard against zero or negative total fitness
-    if total_fitness <= 0.0 {
+    // Only an empty population or a NaN fitness leaves no positive finite total
+    if !(total_fitness > 0.0 && total_fitness.is_finite()) {
         crate::log_debug!(target="selection_events", method="roulette_wheel_selection"; "Roulette wheel selection finished");
         return mating;
     }
 
-    //2- Build cumulative fitness array
+    //2- Build cumulative weight array
     let mut cumulative_fitness = Vec::with_capacity(chromosomes.len());
     let mut running_sum = 0.0;
-    for chromosome in chromosomes.iter() {
-        running_sum += chromosome.fitness();
+    for weight in weights.iter() {
+        running_sum += weight;
         cumulative_fitness.push(running_sum);
     }
 
@@ -98,6 +121,10 @@ pub fn roulette_wheel_selection<U: ChromosomeT>(
 /// roughly the expected number of times, reducing the sampling noise
 /// inherent in independent roulette spins.
 ///
+/// The weights are those of [`roulette_wheel_selection`]: the fitness when no value is
+/// negative and the total is positive, otherwise the distance to the worst individual.
+/// Returns an empty vector for an empty population, for no couples, or when a fitness is NaN.
+///
 /// # Arguments
 ///
 /// * `chromosomes` - Population to select from.
@@ -128,18 +155,20 @@ pub fn stochastic_universal_sampling<U: ChromosomeT>(
     let num_selections = couples * num_parents;
     crate::log_trace!(target="selection_events", method="stochastic_universal_sampling"; "Chromosome selections: {}", num_selections);
 
-    //1- Calculate total fitness and build cumulative fitness array
-    let total: f64 = chromosomes.iter().map(|gen| gen.fitness()).sum();
-    crate::log_trace!(target="selection_events", method="stochastic_universal_sampling"; "Total fitness: {}", total);
+    //1- Calculate the total weight and build the cumulative weight array
+    let weights = weights(chromosomes);
+    let total: f64 = weights.iter().sum();
+    crate::log_trace!(target="selection_events", method="stochastic_universal_sampling"; "Total weight: {}", total);
 
-    if total <= 0.0 {
+    // Only a NaN fitness leaves no positive finite total here
+    if !(total > 0.0 && total.is_finite()) {
         return mating;
     }
 
     let mut cumulative_fitness = Vec::with_capacity(chromosomes.len());
     let mut cumulative = 0.0;
-    for genotype in chromosomes {
-        cumulative += genotype.fitness();
+    for weight in weights.iter() {
+        cumulative += weight;
         cumulative_fitness.push(cumulative);
         crate::log_trace!(target="selection_events", method="stochastic_universal_sampling"; "Selection probability {}", cumulative / total);
     }

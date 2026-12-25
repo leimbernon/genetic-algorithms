@@ -976,3 +976,76 @@ fn second_lexicase_run_reports_its_own_termination_cause() {
         TerminationCause::GenerationLimitReached
     );
 }
+
+/// The template reaches every individual that either run loop creates: the random start
+/// (fixed and variable length) and the refill after an extension (Phase 98, DEF-01).
+///
+/// `MultiCaseChromosome` never reads its own fitness function, so the engine gets none.
+/// The template carries one that returns a mark; an individual that did not start from the
+/// template carries the default function, which returns zero. The crossover is off because
+/// the children of a crossover are built without the template by design.
+#[test]
+fn template_reaches_refilled_individuals() {
+    use genetic_algorithms::{
+        fitness::FitnessFnWrapper,
+        operations::Extension,
+        traits::{CrossoverConfig, ExtensionConfig},
+    };
+
+    const MARK: f64 = 777.0;
+    let alleles: Vec<Gene> = (1..=8).map(|id| Gene { id }).collect();
+
+    for lexicase in [false, true] {
+        for length in [
+            ChromosomeLength::Fixed(4),
+            ChromosomeLength::Variable { min: 2, max: 6 },
+        ] {
+            let template = MultiCaseChromosome {
+                fitness_fn: FitnessFnWrapper::new(|_| MARK),
+                ..Default::default()
+            };
+
+            let selection = if lexicase {
+                Selection::Lexicase
+            } else {
+                Selection::Tournament
+            };
+            let mut ga = Ga::<MultiCaseChromosome>::new()
+                .with_rng_seed(42)
+                .with_chromosome_template(template)
+                .with_selection_method(selection)
+                .with_number_of_couples(10)
+                .with_population_size(20)
+                .with_chromosome_length(length)
+                .with_alleles(alleles.clone())
+                .with_max_generations(3)
+                .with_crossover_probability_max(0.0)
+                .with_extension_method(Extension::MassExtinction)
+                .with_extension_diversity_threshold(1e9)
+                .with_extension_survival_rate(0.5)
+                .with_initialization_fn(
+                    genetic_algorithms::initializers::generic_random_initialization::<
+                        MultiCaseChromosome,
+                    >,
+                )
+                .build()
+                .expect("build");
+
+            let population = if lexicase {
+                ga.run_lexicase()
+            } else {
+                ga.run()
+            }
+            .expect("the run must finish");
+
+            for (i, c) in population.chromosomes.iter().enumerate() {
+                assert_eq!(
+                    c.fitness_fn.call(&[]),
+                    MARK,
+                    "individual {i} did not start from the template \
+                     (lexicase loop: {lexicase}, length: {length:?})"
+                );
+            }
+        }
+    }
+}

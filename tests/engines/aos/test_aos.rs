@@ -10,6 +10,7 @@ use genetic_algorithms::ga::Ga;
 use genetic_algorithms::genotypes::Range as RangeGene;
 use genetic_algorithms::initializers::range_random_initialization;
 use genetic_algorithms::operations::{Crossover, Mutation, Selection, Survivor};
+use genetic_algorithms::traits::{ChromosomeT, LinearChromosome};
 use genetic_algorithms::traits::{
     ConfigurationT, CrossoverConfig, MutationConfig, SelectionConfig, StoppingConfig,
 };
@@ -123,35 +124,67 @@ fn test_aos_record_rewards_batch_update() {
 // PM (Probability Matching) tests
 // ---------------------------------------------------------------------------
 
-#[test]
-fn test_aos_pm_update_changes_probabilities() {
+/// One update of two arms with the rewards 1.0 and 0.0 from the uniform start.
+fn pm_one_update(alpha: f64, learning_rate: f64) -> Vec<f64> {
     let mut state = AosState::new(
-        3,
+        2,
         AosStrategy::ProbabilityMatching {
-            alpha: 0.8,
-            learning_rate: 0.3,
+            alpha,
+            learning_rate,
         },
         10,
     );
-    // Give arm 0 very high rewards, arms 1-2 low rewards
-    for _ in 0..10 {
-        state.record_rewards(&[(0, 1.0), (1, -0.5), (2, -0.3)]);
-    }
+    state.record_rewards(&[(0, 1.0), (1, 0.0)]);
     state.update();
-    // Arm 0 should have higher probability after update (via sliding window mean)
-    // We verify update doesn't panic and state is internally consistent
+    state.probabilities().to_vec()
+}
+
+fn assert_probabilities(got: &[f64], want: &[f64]) {
+    assert_eq!(got.len(), want.len());
+    for (g, w) in got.iter().zip(want) {
+        assert!((g - w).abs() < 1e-12, "got {got:?}, want {want:?}");
+    }
+}
+
+#[test]
+fn pm_learning_rate_scales_the_step() {
+    // The step is alpha * learning_rate: 0.8 * 0.3 = 0.24 with the defaults.
+    assert_probabilities(&pm_one_update(0.8, 0.3), &[0.62, 0.38]);
+
+    // learning_rate 1.0 gives the step alpha = 0.8. Arm 1 would fall to 0.1 and is
+    // clamped to p_min = 1 / (2 * 1.5), then both are normalized.
+    let p_min = 1.0 / 3.0;
+    let total = 0.9 + p_min;
+    assert_probabilities(&pm_one_update(0.8, 1.0), &[0.9 / total, p_min / total]);
+
+    // learning_rate 0.0 is no step: the probabilities stay where they are.
+    assert_probabilities(&pm_one_update(0.8, 0.0), &[0.5, 0.5]);
 }
 
 // ---------------------------------------------------------------------------
 // AP (Adaptive Pursuit) tests
 // ---------------------------------------------------------------------------
 
-#[test]
-fn test_aos_ap_update() {
-    let mut state = AosState::new(2, AosStrategy::AdaptivePursuit { beta: 0.5, c: 1.5 }, 10);
-    state.record_rewards(&[(0, 1.0), (1, -1.0)]);
+/// One update of two arms with the rewards 1.0 and 0.0 from the uniform start.
+fn ap_one_update(beta: f64, c: f64) -> Vec<f64> {
+    let mut state = AosState::new(2, AosStrategy::AdaptivePursuit { beta, c }, 10);
+    state.record_rewards(&[(0, 1.0), (1, 0.0)]);
     state.update();
-    // Verify no panic
+    state.probabilities().to_vec()
+}
+
+#[test]
+fn ap_c_scales_the_pursuit() {
+    // The step is min(beta * c, 1.0): 0.5 * 1.5 = 0.75 with the defaults.
+    assert_probabilities(&ap_one_update(0.5, 1.5), &[0.8, 0.2]);
+
+    // c 1.0 gives the step beta = 0.5.
+    assert_probabilities(&ap_one_update(0.5, 1.0), &[0.7, 0.3]);
+
+    // beta * c above 1.0 moves an arm exactly to its target, never past it, so
+    // c of 2.0 and c of 4.0 give the same result.
+    assert_probabilities(&ap_one_update(0.5, 2.0), &[0.9, 0.1]);
+    assert_probabilities(&ap_one_update(0.5, 4.0), &[0.9, 0.1]);
 }
 
 // ---------------------------------------------------------------------------
@@ -464,6 +497,115 @@ fn test_aos_ga_with_adaptive_ga_coexists() {
 }
 
 // ---------------------------------------------------------------------------
+// Seeded run pins (Phase 98, DEF-05, #306)
+// ---------------------------------------------------------------------------
+
+/// FNV-1a step used by the run fingerprint.
+fn fnv1a(h: u64, x: u64) -> u64 {
+    (h ^ x).wrapping_mul(0x0000_0100_0000_01b3)
+}
+
+/// Fingerprint of a seeded `Ga` over `Range<i32>` (8 genes, population 30, 30
+/// generations, reward window 10, a crossover portfolio of Uniform, SinglePoint and
+/// Clone, Value mutation, seed 42) with the given strategy. The fitness is an integer
+/// and no libm function runs, so the value holds on every platform.
+fn aos_seeded_run(strategy: AosStrategy) -> u64 {
+    let alleles = vec![RangeGene::new(0, vec![(0_i32, 100_i32)], 0)];
+    let alleles_clone = alleles.clone();
+    let mut ga: Ga<RangeChromosome<i32>> = Ga::new()
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(8))
+        .with_population_size(30)
+        .with_initialization_fn(move |genes_per_chromosome, _| {
+            range_random_initialization(genes_per_chromosome, Some(&alleles_clone))
+        })
+        .with_fitness_fn(|dna: &[RangeGene<i32>]| dna.iter().map(|g| g.value() as f64).sum())
+        .with_selection_method(Selection::Tournament)
+        .with_crossover_portfolio(vec![
+            Crossover::Uniform,
+            Crossover::SinglePoint,
+            Crossover::Clone,
+        ])
+        .with_mutation_method(Mutation::Value)
+        .with_aos_strategy(strategy)
+        .with_reward_window(10)
+        .with_problem_solving(ProblemSolving::Minimization)
+        .with_survivor_method(Survivor::Fitness)
+        .with_max_generations(30)
+        .with_alleles(alleles)
+        .with_rng_seed(42)
+        .build()
+        .expect("seeded AOS GA should build");
+    let pop = ga.run().expect("seeded AOS GA should run");
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for c in &pop.chromosomes {
+        for g in c.dna() {
+            h = fnv1a(h, g.value() as i64 as u64);
+        }
+        h = fnv1a(h, c.fitness().to_bits());
+    }
+    for g in pop.best_chromosome.dna() {
+        h = fnv1a(h, g.value() as i64 as u64);
+    }
+    fnv1a(h, pop.best_chromosome.fitness().to_bits())
+}
+
+/// The fingerprints of `aos_seeded_run`. See the notes on each row.
+#[cfg(target_pointer_width = "64")]
+const AOS_RUN_PINS: [(&str, AosStrategy, u64); 4] = [
+    // The value `pm_default()` gave before learning_rate was used (step alpha alone).
+    (
+        "pm alpha 0.8, learning_rate 1.0",
+        AosStrategy::ProbabilityMatching {
+            alpha: 0.8,
+            learning_rate: 1.0,
+        },
+        0xcd36dc0488027928,
+    ),
+    // The new value of `pm_default()` (step 0.24). Changed on purpose, D-13.
+    (
+        "pm_default",
+        AosStrategy::ProbabilityMatching {
+            alpha: 0.8,
+            learning_rate: 0.3,
+        },
+        0x4a5b182463d0c8da,
+    ),
+    // The value `ap_default()` gave before c was used (step beta alone).
+    (
+        "ap beta 0.5, c 1.0",
+        AosStrategy::AdaptivePursuit { beta: 0.5, c: 1.0 },
+        0xba0c7b460c5e2cb6,
+    ),
+    // The new value of `ap_default()` (step 0.75). Changed on purpose, D-13.
+    (
+        "ap_default",
+        AosStrategy::AdaptivePursuit { beta: 0.5, c: 1.5 },
+        0x5e85a8ae6d56fc3b,
+    ),
+];
+
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn aos_run_pins() {
+    let mut failures = Vec::new();
+    for (label, strategy, pin) in AOS_RUN_PINS {
+        let got = aos_seeded_run(strategy);
+        if got != pin {
+            failures.push(format!("{label}: got {got:#018x}, pin {pin:#018x}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+
+    // The change of the default is real: the restore settings and the defaults differ.
+    let pins: Vec<u64> = AOS_RUN_PINS.iter().map(|row| row.2).collect();
+    for (i, a) in pins.iter().enumerate() {
+        for b in &pins[i + 1..] {
+            assert_ne!(a, b, "two rows of AOS_RUN_PINS have the same pin");
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Serde round-trip tests (behind #[cfg(feature = "serde")])
 // ---------------------------------------------------------------------------
 
@@ -504,4 +646,24 @@ fn test_aos_serde_state_roundtrip() {
         op < 3,
         "Deserialized state select_operator returns valid index"
     );
+}
+
+#[test]
+fn aos_non_finite_parameters_do_not_panic() {
+    for bad in [f64::NAN, f64::INFINITY] {
+        for strategy in [
+            AosStrategy::ProbabilityMatching {
+                alpha: 0.8,
+                learning_rate: bad,
+            },
+            AosStrategy::AdaptivePursuit { beta: 0.5, c: bad },
+        ] {
+            let mut state = AosState::new(2, strategy, 10);
+            // The rewards equal the probabilities: an infinite step times 0 is NaN.
+            state.record_rewards(&[(0, 0.5), (1, 0.5)]);
+            state.update();
+            let mut rng = make_rng();
+            assert!(state.select_operator(&mut rng, 100) < 2);
+        }
+    }
 }

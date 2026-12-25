@@ -1,11 +1,18 @@
-//! Multi-case fitness trait for lexicase selection.
+//! Multi-case fitness trait (deprecated since 3.2.0).
+//!
+//! No engine or operator uses [`MultiCaseFitness`]. The lexicase selections
+//! read the per-case scores through
+//! [`VectorFitness`](crate::traits::VectorFitness). The trait stays in the
+//! public API until the next major release.
 
 use crate::traits::ChromosomeT;
 
-/// Opt-in trait enabling `Selection::Lexicase` and `Selection::EpsilonLexicase`.
+/// Per-case fitness scores held by a chromosome.
 ///
-/// Implement alongside [`ChromosomeT`]. Call `set_case_fitness` inside your
-/// `calculate_fitness()` implementation.
+/// Deprecated since 3.2.0: no engine or operator uses this trait, and
+/// implementing it does not enable `Selection::Lexicase` or
+/// `Selection::EpsilonLexicase`. Those read the scores through
+/// [`VectorFitness`](crate::traits::VectorFitness).
 ///
 /// # Examples
 ///
@@ -23,6 +30,10 @@ use crate::traits::ChromosomeT;
 /// // Implement it on a custom type that holds per-case scores:
 /// struct MyCaseChromosome { cases: Vec<f64> }
 /// ```
+#[deprecated(
+    since = "3.2.0",
+    note = "no engine or operator uses this trait; use `VectorFitness` for the per-case scores of the lexicase selections"
+)]
 pub trait MultiCaseFitness: ChromosomeT {
     /// Returns the per-case fitness scores set during `calculate_fitness`.
     fn case_fitness(&self) -> &[f64];

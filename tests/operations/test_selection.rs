@@ -471,44 +471,6 @@ fn test_roulette_wheel_returns_correct_pair_count() {
 }
 
 #[test]
-fn test_roulette_wheel_zero_total_fitness() {
-    // All fitness = 0.0 => total = 0 => guard returns empty
-    let chromosomes: Vec<Chromosome> = (0..4)
-        .map(|i| Chromosome {
-            dna: vec![Gene { id: i }],
-            fitness: 0.0,
-            age: 0,
-            fitness_fn: FitnessFnWrapper::default(),
-            fitness_values: vec![],
-        })
-        .collect();
-    let pairs = fitness_proportionate::roulette_wheel_selection(&chromosomes, 2, 2);
-    assert!(
-        pairs.is_empty(),
-        "Roulette wheel should return empty for zero total fitness"
-    );
-}
-
-#[test]
-fn test_roulette_wheel_negative_fitness() {
-    // Negative fitness => total < 0 => guard returns empty
-    let chromosomes: Vec<Chromosome> = (0..3)
-        .map(|i| Chromosome {
-            dna: vec![Gene { id: i }],
-            fitness: -10.0,
-            age: 0,
-            fitness_fn: FitnessFnWrapper::default(),
-            fitness_values: vec![],
-        })
-        .collect();
-    let pairs = fitness_proportionate::roulette_wheel_selection(&chromosomes, 2, 2);
-    assert!(
-        pairs.is_empty(),
-        "Roulette wheel should return empty for negative total fitness"
-    );
-}
-
-#[test]
 fn test_roulette_wheel_all_equal_fitness() {
     // All equal fitness => uniform selection, should still return valid pairs
     let chromosomes: Vec<Chromosome> = (0..6)
@@ -594,24 +556,6 @@ fn test_sus_zero_couples() {
         .collect();
     let pairs = fitness_proportionate::stochastic_universal_sampling(&chromosomes, 0, 2);
     assert!(pairs.is_empty());
-}
-
-#[test]
-fn test_sus_zero_fitness_population() {
-    let chromosomes: Vec<Chromosome> = (0..5)
-        .map(|i| Chromosome {
-            dna: vec![Gene { id: i }],
-            fitness: 0.0,
-            age: 0,
-            fitness_fn: FitnessFnWrapper::default(),
-            fitness_values: vec![],
-        })
-        .collect();
-    let pairs = fitness_proportionate::stochastic_universal_sampling(&chromosomes, 3, 2);
-    assert!(
-        pairs.is_empty(),
-        "SUS should return empty for zero total fitness"
-    );
 }
 
 #[test]
@@ -1062,24 +1006,6 @@ fn test_sus_single_chromosome() {
     );
 }
 
-#[test]
-fn test_sus_negative_fitness() {
-    let chromosomes: Vec<Chromosome> = (0..4)
-        .map(|i| Chromosome {
-            dna: vec![Gene { id: i }],
-            fitness: -10.0,
-            age: 0,
-            fitness_fn: FitnessFnWrapper::default(),
-            fitness_values: vec![],
-        })
-        .collect();
-    let pairs = fitness_proportionate::stochastic_universal_sampling(&chromosomes, 2, 2);
-    assert!(
-        pairs.is_empty(),
-        "SUS should return empty for negative total fitness"
-    );
-}
-
 // --- Rank selection edge cases ---
 
 #[test]
@@ -1257,4 +1183,240 @@ fn test_epsilon_lexicase_selection_via_trait_returns_error() {
         "Selection::EpsilonLexicase via trait should return SelectionError, got {:?}",
         result
     );
+}
+
+// --- Fitness-proportionate selection: any fitness works (Phase 98, DEF-03) ---
+
+/// The operators that weigh by fitness.
+const PROPORTIONATE: [Selection; 2] = [
+    Selection::RouletteWheel,
+    Selection::StochasticUniversalSampling,
+];
+
+/// A seeded OneMax run over `Binary`: 24 genes, population 20, 10 generations. `shift` is
+/// added to the fitness, so that `-24.0` makes every value 0 or less. Returns the
+/// fingerprint of the final population and how often the fitness function was called.
+fn proportionate_run(method: Selection, shift: f64) -> (u64, usize) {
+    use genetic_algorithms::chromosomes::Binary as BinaryChromosome;
+    use genetic_algorithms::configuration::ProblemSolving;
+    use genetic_algorithms::ga::Ga;
+    use genetic_algorithms::genotypes::Binary as BinaryGene;
+    use genetic_algorithms::initializers::binary_random_initialization;
+    use genetic_algorithms::operations::{Crossover, Mutation};
+    use genetic_algorithms::traits::{
+        ChromosomeT, ConfigurationT, CrossoverConfig, LinearChromosome, MutationConfig,
+        SelectionConfig, StoppingConfig,
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&calls);
+    let mut ga: Ga<BinaryChromosome> = Ga::new()
+        .with_population_size(20)
+        .with_number_of_couples(10)
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(24))
+        .with_max_generations(10)
+        .with_problem_solving(ProblemSolving::Maximization)
+        .with_selection_method(method)
+        .with_crossover_method(Crossover::SinglePoint)
+        .with_mutation_method(Mutation::BitFlip)
+        .with_initialization_fn(binary_random_initialization)
+        .with_fitness_fn(move |genes: &[BinaryGene]| {
+            counter.fetch_add(1, Ordering::Relaxed);
+            genes.iter().filter(|g| g.value).count() as f64 + shift
+        })
+        .with_rng_seed(7)
+        .build()
+        .expect("GA build should succeed");
+    let population = ga.run().expect("GA run should succeed");
+    let step = |h: u64, x: u64| (h ^ x).wrapping_mul(0x100000001b3);
+    let mut h = 0xcbf29ce484222325u64;
+    for c in population
+        .chromosomes
+        .iter()
+        .chain(std::iter::once(&population.best_chromosome))
+    {
+        for g in c.dna() {
+            h = step(h, u64::from(g.value));
+        }
+        h = step(h, c.fitness().to_bits());
+    }
+    (h, calls.load(Ordering::Relaxed))
+}
+
+/// The fingerprints of `proportionate_run` with a positive fitness, recorded before the
+/// weights changed (Phase 98, D-03 and D-15): a population with no negative fitness and a
+/// positive total must choose the same parents as before. The run has an integer fitness
+/// and no libm function, so the values hold on every platform.
+#[cfg(target_pointer_width = "64")]
+const PROPORTIONATE_PINS: [(&str, Selection, u64); 2] = [
+    (
+        "RouletteWheel",
+        Selection::RouletteWheel,
+        0x62d7ff5cef7d50b0,
+    ),
+    (
+        "StochasticUniversalSampling",
+        Selection::StochasticUniversalSampling,
+        0xc6c26bc3b16e8301,
+    ),
+];
+
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn proportionate_positive_pins() {
+    let mut failures = Vec::new();
+    for (name, method, pin) in PROPORTIONATE_PINS {
+        let (got, _) = proportionate_run(method, 0.0);
+        if got != pin {
+            failures.push(format!("{name}: got {got:#018x}, pin {pin:#018x}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A population with the given fitness values.
+fn proportionate_population(fitness: &[f64]) -> Vec<Chromosome> {
+    fitness
+        .iter()
+        .enumerate()
+        .map(|(i, &fitness)| Chromosome {
+            dna: vec![Gene { id: i as i32 }],
+            fitness,
+            age: 0,
+            fitness_fn: FitnessFnWrapper::default(),
+            fitness_values: vec![],
+        })
+        .collect()
+}
+
+/// A direct call of the operator, with no factory in between.
+fn proportionate_select(
+    method: Selection,
+    population: &[Chromosome],
+    couples: usize,
+) -> Vec<Vec<usize>> {
+    match method {
+        Selection::RouletteWheel => {
+            fitness_proportionate::roulette_wheel_selection(population, couples, 2)
+        }
+        Selection::StochasticUniversalSampling => {
+            fitness_proportionate::stochastic_universal_sampling(population, couples, 2)
+        }
+        other => panic!("{other:?} does not weigh by fitness"),
+    }
+}
+
+/// How often each individual is chosen in `couples` groups of two.
+fn proportionate_counts(method: Selection, fitness: &[f64], couples: usize) -> Vec<usize> {
+    let groups = proportionate_select(method, &proportionate_population(fitness), couples);
+    assert_eq!(
+        groups.len(),
+        couples,
+        "{method:?} {fitness:?} should return every group"
+    );
+    let mut counts = vec![0; fitness.len()];
+    for i in groups.concat() {
+        counts[i] += 1;
+    }
+    counts
+}
+
+#[test]
+fn proportionate_ga_run_with_negative_fitness() {
+    // The positive run evaluates the offspring too, so it is the comparison.
+    for method in PROPORTIONATE {
+        let (_, positive) = proportionate_run(method, 0.0);
+        assert!(
+            positive > 20,
+            "{method:?}: positive run made {positive} calls"
+        );
+        // Every fitness is 0 or less: before the fix no group came back and no offspring
+        // was evaluated, so the only calls were the 20 of the initial population.
+        let (_, negative) = proportionate_run(method, -24.0);
+        assert!(
+            negative > 20,
+            "{method:?}: a run with a negative fitness evaluated only {negative} individuals"
+        );
+    }
+}
+
+#[test]
+fn proportionate_weighs_by_distance_to_the_worst() {
+    for method in PROPORTIONATE {
+        // The worst one is never chosen and the best one most often.
+        let counts = proportionate_counts(method, &[-1.0, -2.0, -3.0, -4.0], 1500);
+        assert_eq!(counts[3], 0, "{method:?}: {counts:?}");
+        assert!(counts[0] > counts[2], "{method:?}: {counts:?}");
+        // With some values negative and a positive total, the worst one is still never chosen.
+        let counts = proportionate_counts(method, &[-1.0, 3.0, 4.0], 15_000);
+        assert_eq!(counts[0], 0, "{method:?}: {counts:?}");
+        assert!(counts[2] > counts[1], "{method:?}: {counts:?}");
+    }
+}
+
+#[test]
+fn proportionate_equal_fitness_weighs_the_same() {
+    for method in PROPORTIONATE {
+        for value in [0.0, -10.0] {
+            let counts = proportionate_counts(method, &[value; 4], 1500);
+            assert!(
+                counts.iter().all(|&n| n > 0),
+                "{method:?} {value}: every individual should be chosen: {counts:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn proportionate_non_finite_fitness() {
+    for method in PROPORTIONATE {
+        // An infinite total no longer panics.
+        let groups =
+            proportionate_select(method, &proportionate_population(&[1.0, f64::INFINITY]), 2);
+        assert_eq!(groups.len(), 2, "{method:?}");
+        // NaN returns no groups, and the factory still reports it.
+        let nan = proportionate_population(&[1.0, f64::NAN]);
+        assert!(
+            proportionate_select(method, &nan, 2).is_empty(),
+            "{method:?}"
+        );
+        let configuration = SelectionConfiguration {
+            method,
+            number_of_couples: 2,
+            ..Default::default()
+        };
+        assert!(
+            selection::factory(&nan, configuration, 1, 2).is_err(),
+            "{method:?}: the factory should reject NaN"
+        );
+    }
+}
+
+#[test]
+fn proportionate_empty_and_single_population() {
+    for method in PROPORTIONATE {
+        assert!(
+            proportionate_select(method, &[], 3).is_empty(),
+            "{method:?}"
+        );
+        // One individual is chosen every time, whatever its fitness.
+        for fitness in [5.0, 0.0, -5.0] {
+            let counts = proportionate_counts(method, &[fitness], 10);
+            assert_eq!(counts, vec![20], "{method:?} {fitness}");
+        }
+    }
+}
+
+#[test]
+fn proportionate_sus_equal_fitness_chooses_each_once() {
+    // Four equal individuals and two groups of two: the four pointers sit one weight apart.
+    for value in [1.0, 0.0, -10.0] {
+        let population = proportionate_population(&[value; 4]);
+        let groups = proportionate_select(Selection::StochasticUniversalSampling, &population, 2);
+        let mut chosen = groups.concat();
+        chosen.sort_unstable();
+        assert_eq!(chosen, vec![0, 1, 2, 3], "{value}: {groups:?}");
+    }
 }

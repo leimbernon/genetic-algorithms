@@ -288,8 +288,9 @@ fn check_operators_multi_unique_rejects_scramble() {
     );
 }
 
-/// `MultiGroupPmx` with `Swap` is valid. The method is called directly: this type
-/// cannot run in an engine (docs/chromosomes.md).
+/// `MultiGroupPmx` with `Swap` is valid. The method is called directly: only `Ga` runs
+/// this type, with a template, and the other engines do not support chromosomes with
+/// groups (docs/chromosomes.md).
 #[test]
 fn check_operators_multi_unique_accepts_its_valid_operators() {
     use genetic_algorithms::traits::MutationConfig;

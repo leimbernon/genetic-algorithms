@@ -139,7 +139,7 @@ The `indicators` module provides pure functions for evaluating Pareto front qual
 
 | Function | Description | Lower Bound | Direction |
 |----------|-------------|-------------|-----------|
-| `hypervolume(points, reference_point)` | Dominated hypervolume (S-metric). Two objectives only. | 0 | Higher is better |
+| `hypervolume(points, reference_point)` | Dominated hypervolume (S-metric), exact for two or more objectives. | 0 | Higher is better |
 | `generational_distance(front, true_front, power)` | GD — average distance from each point to the nearest true Pareto point. | 0 | Lower is better |
 | `inverted_generational_distance(front, true_front, power)` | IGD — average distance from each true Pareto point to the nearest found point. | 0 | Lower is better |
 | `spread(front, extreme_points)` | Spread (Delta) — measures the spread of the front. | 0 | Lower is better |
@@ -147,6 +147,8 @@ The `indicators` module provides pure functions for evaluating Pareto front qual
 ### Hypervolume
 
 The dominated hypervolume (or S-metric) measures the volume of objective space that is dominated by a set of points with respect to a reference point. It is the only unary quality indicator that is strictly monotonic with respect to Pareto dominance: if front A dominates front B, A's hypervolume is larger.
+
+The value is exact for two or more objectives: it is never sampled or approximated, and the number of objectives has no limit. The cost is O(n^(d-1) log n) for n points and d objectives, so each further objective multiplies the time by about the number of points. With many objectives or many points a call can take a long time without any error; for more than 4 or 5 objectives prefer [NSGA-III](nsga3.md) or [MOEA/D](moead.md), which do not compute it. `SmsEmoaGa` calls it in every generation, see [SMS-EMOA](sms_emoa.md).
 
 Available via `genetic_algorithms::multi_objective::indicators::hypervolume`.
 

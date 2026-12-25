@@ -180,8 +180,8 @@ Enum for crossover operators.
 | `Clone` | Direct parent copy (mutation-only strategies) |
 | `Rejuvenate` | Clone + age reset to zero |
 | `VariableLength(AlignmentStrategy)` | Crossover for variable-length parents |
-| `MultiGroupPmx` | PMX inside each group of a `MultiUniqueChromosome` |
-| `MultiGroupOx` | OX inside each group of a `MultiUniqueChromosome` |
+| `MultiGroupPmx` | PMX inside each group of a `MultiUniqueChromosome`; needs `Ga::with_chromosome_template`; the children equal the parents |
+| `MultiGroupOx` | OX inside each group of a `MultiUniqueChromosome`; needs `Ga::with_chromosome_template` |
 | `Undx { num_parents }` | Unimodal normal distribution crossover, 3+ parents (`Range<T>`) |
 | `Spx { num_parents }` | Simplex crossover, 3+ parents (`Range<T>`) |
 | `Pcx { num_parents }` | Parent-centric crossover, 3+ parents (`Range<T>`) |

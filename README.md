@@ -256,7 +256,7 @@ Start from your problem, not from the algorithm. Pick the first row that matches
 | `MoeaDGa<U>` | `moead` | 2+ | MOEA/D — decomposition-based scalarization (Tchebycheff, PBI) |
 | `Spea2Ga<U>` | `spea2` | 2+ | SPEA2 — strength-Pareto archive with k-nearest density estimation |
 | `IslandNsga2Ga<U>` | `island::nsga2` | 2+ | NSGA-II in several islands with migration |
-| `SmsEmoaGa<U>` | `sms_emoa` | 2 | Steady-state, by hypervolume contribution |
+| `SmsEmoaGa<U>` | `sms_emoa` | 2+ | Steady-state, by hypervolume contribution |
 | `IbeaGa<U>` | `ibea` | 2+ | Selection by the epsilon indicator |
 
 ### Variable-Length Chromosomes

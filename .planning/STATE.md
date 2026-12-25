@@ -2,20 +2,20 @@
 gsd_state_version: "1.0"
 milestone: v3.2.0
 milestone_name: Run Control, Reproducibility & Constraint Fixes
-current_phase: 98
-current_phase_name: Pre-Release Audit Defects
-status: executing
-stopped_at: Phase 98 context gathered
-last_updated: "2026-12-25T13:32:27.368Z"
+current_phase: 99
+current_phase_name: Multi-Objective Fitness as Closures
+status: planning
+stopped_at: Phase 98 complete, ready to plan Phase 99
+last_updated: "2026-12-25T16:14:50.217Z"
 last_activity: 2026-12-25
-last_activity_desc: Phase 97 complete, transitioned to Phase 98
-state_head: 901db81fa583524de1f1c1cc9f00ee4fb2cd3264
+last_activity_desc: Phase 98 complete, transitioned to Phase 99
+state_head: b9f8d99f53fd768026b635844225dba3c9c0511a
 progress:
   total_phases: 16
-  completed_phases: 9
+  completed_phases: 10
   total_plans: 33
-  completed_plans: 25
-  percent: 56
+  completed_plans: 33
+  percent: 63
 ---
 
 # Project State
@@ -25,16 +25,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-25)
 
 **Core value:** Users can solve complex optimization problems with composable, performant genetic algorithms — without fighting the library
-**Current focus:** Phase 98 — Pre-Release Audit Defects
+**Current focus:** Phase 99 — Multi-Objective Fitness as Closures
 
 ## Current Position
 
-Phase: 98 (Pre-Release Audit Defects) — READY TO EXECUTE
+Phase: 99 — Multi-Objective Fitness as Closures
 Plan: Not started
-Status: Ready to execute
-Last activity: 2026-12-25 — Phase 97 complete, transitioned to Phase 98
+Status: Ready to plan
+Last activity: 2026-12-25 — Phase 98 complete, transitioned to Phase 99
 
-Progress: [██████░░░░] 56%
+Progress: [██████░░░░] 63%
 
 ## Accumulated Context
 
@@ -102,7 +102,7 @@ None yet.
   - Phase 91: `process_constraints_population` is called only with generation 0 today; parents already hold adjusted fitness, so per-generation processing must not double-apply penalties. `apply_feasibility_rules` computes `worst_feasible` direction-blind; Adaptive window picks "best" with a max-fitness fold regardless of `ProblemSolving`
   - Phase 92: no `on_run_end` call site found in `src/engines/island/` or `src/engines/nsga2/` — confirm run-end notification before wiring RUN-07
   - [Phase 93] Done and UAT-verified 2026-12-24. Open info item: CHANGELOG had to mention that legacy `rng::set_seed` values >= 2^63 now seed instead of falling back to entropy — checked in the milestone docs audit
-  - [Audit 2026-12-24] Full pre-PR audit of code, docs and tests done; its fixes are in CHANGELOG `[3.2.0]`. Known and not fixed: `MultiUniqueChromosome` works in no engine; `CmaObserver` / `PsoObserver` / `EdaObserver` are never called; roulette selection gives no couples when the total fitness is not positive; `SmsEmoaGa` works with 2 objectives only; `learning_rate` and `c` of `AosStrategy` have no effect; `MultiCaseFitness` and `GroupAware` are used by no engine (all → Phase 98, #306)
+  - [Audit 2026-12-24] Full pre-PR audit of code, docs and tests done; its fixes are in CHANGELOG `[3.2.0]`. Fixed in Phase 98 (#306): `MultiUniqueChromosome` works in no engine; `CmaObserver` / `PsoObserver` / `EdaObserver` are never called; roulette selection gives no couples when the total fitness is not positive; `SmsEmoaGa` works with 2 objectives only; `learning_rate` and `c` of `AosStrategy` have no effect; `MultiCaseFitness` and `GroupAware` are used by no engine; the last two traits are deprecated
   - [Phase 93] Two pre-existing flaky tests under `--all-features` (see 93 deferred-items.md)
   - [Phase 96] Flaky test `adaptive_prices_the_refined_objective_on_the_own_violation` (1-2 % of runs, older than Phase 96) fails the unit test job of PR #302 now and then; the test was at fault, not the engine; fixed and merged in Phase 96.1 (#313)
 - `.planning/config.json` is absent: `phase_id_convention` defaults to `sequential`; granularity assumed standard (5 phases)
@@ -119,11 +119,11 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-25T12:39:31.349Z
-Stopped at: Phase 98 context gathered
-Resume file: .planning/phases/98-pre-release-audit-defects/98-CONTEXT.md
+Last session: 2026-12-25T14:44:15.009Z
+Stopped at: Phase 98 complete, ready to plan Phase 99
+Resume file: None
 
-Next: `/gsd-plan-phase 98`
+Next: `/gsd-verify-work 98`, then `/gsd-discuss-phase 99`
 
 ## Performance Metrics
 
@@ -154,6 +154,14 @@ Next: `/gsd-plan-phase 98`
 | Phase 96 P02 | 13 min | 2 tasks | 6 files |
 | Phase 97 P01 | 5 min | 3 tasks | 4 files |
 | Phase 97 P02 | 10 min | 2 tasks | 4 files |
+| Phase 98 P03 | 55 min | 3 tasks | 9 files |
+| Phase 98 P01 | 35 min | 3 tasks | 9 files |
+| Phase 98 P04 | 25 min | 2 tasks | 5 files |
+| Phase 98 P05 | 20 min | 2 tasks | 9 files |
+| Phase 98 P06 | 15min | 2 tasks | 3 files |
+| Phase 98 P02 | 25min | 2 tasks | 9 files |
+| Phase 98 P08 | 20min | 2 tasks | 5 files |
+| Phase 98 P07 | 75 min | 3 tasks | 6 files |
 
 ## Decisions
 
@@ -194,3 +202,13 @@ Next: `/gsd-plan-phase 98`
 - [Phase 97]: 97-01: migration pins use a binary fixture (4 islands, FullyConnected), captured before the D-08 refactor; PIN_ISLAND_NSGA2_NOISY added so the refactor is guarded by a pin that reaches island/nsga2.rs
 - [Phase 97]: 97-01: zdt1 golden compares the count line and 10 sampled front points to 4 decimals (10 of 100 points); limit stated in the file comment
 - [Phase 97]: WR-01 is closed by documentation: rayon gives the engine no way to set the context of a job it did not create; the workaround is a separate rayon pool for the other make_rng() work
+- [Phase 98]: CmaEngine, PsoEngine, EdaEngine and EdaRealEngine take their specific observer in a second slot (with_cma_observer, with_pso_observer, with_eda_observer); AllObserver unchanged (98-03, D-18)
+- [Phase 98]: CMA condition number is (d_max/d_min)^2 from the last decomposition; eigendecomposition hook not called on wasm32 (98-03, D-19)
+- [Phase 98]: PSO hook order per generation: personal bests in the sweep, velocity once, global best before on_new_best (98-03)
+- [Phase 98]: 98-01: template builder on Ga is named with_chromosome_template (user selection); missing template reported by MultiGroupPmx with a text naming the builder
+- [Phase 98]: 98-04: roulette and SUS keep the fitness as weight when none is negative and the total is positive and finite; otherwise the distance to the worst individual (D-14, D-15)
+- [Phase 98]: 98-05: hypervolume is exact for 2+ objectives with no limit; cost O(n^(d-1) log n) documented, not capped (D-16)
+- [Phase 98]: Rejuvenate clones the parent only when it has groups; other types keep U::new() plus the DNA so their results do not change
+- [Phase 98]: Mutation::Insertion removed from MultiUniqueChromosome valid_mutations; only Ga runs the type, with a template
+- [Phase 98]: 98-07: cargo semver-checks not installed; public API diff against v3.1.0 (only additions) is the binding check
+- [Phase 98]: 98-07: MultiCaseFitness and GroupAware deprecated since 3.2.0, lint allowed on the two re-exports only

@@ -471,7 +471,10 @@ pub trait IbeaObserver<U: ChromosomeT>: Send + Sync {
 ///
 /// `AllObserver<U>` does NOT include `CmaObserver<U>` — adding it would be a
 /// breaking change for existing `AllObserver` implementors. Attach a
-/// `CmaObserver` independently to a `CmaEngine` if your build wires it through.
+/// `CmaObserver` independently to a `CmaEngine` with
+/// [`CmaEngine::with_cma_observer`](crate::cma::CmaEngine::with_cma_observer). It can be
+/// attached next to a [`GaObserver`] given to `with_observer`; both are notified in the
+/// same run, and neither changes a seeded result.
 ///
 /// # Examples
 ///
@@ -484,11 +487,26 @@ pub trait IbeaObserver<U: ChromosomeT>: Send + Sync {
 /// ```
 pub trait CmaObserver<U: ChromosomeT>: Send + Sync {
     /// Called after the global step size `sigma` is updated for the current generation.
+    ///
+    /// `sigma` is the value after the clamp to `[1e-20, 1e20]`. It fires once per
+    /// generation, before the eigendecomposition and covariance hooks of that generation.
     fn on_sigma_updated(&self, _generation: usize, _sigma: f64) {}
     /// Called after the covariance matrix is updated for the current generation.
+    ///
+    /// `condition_number` is the largest over the smallest eigenvalue of the
+    /// covariance matrix, taken from the last eigendecomposition, so it can be up to
+    /// `t_eigen - 1` generations older than the matrix (`t_eigen` is about
+    /// `10 n^1.5 / lambda`). Eigenvalues are floored at `1e-10` times the largest, so
+    /// the value is always finite, at least `1.0` and at most `1e10`. It fires once per
+    /// generation, after the eigendecomposition hook of that generation.
     fn on_covariance_updated(&self, _generation: usize, _condition_number: f64) {}
     /// Called when eigendecomposition completes for the current generation,
     /// carrying the wall-clock duration in milliseconds.
+    ///
+    /// It fires only in the generations that decompose (every `t_eigen` generations),
+    /// not for the first decomposition before the loop, and only when a
+    /// `CmaObserver` is attached, since the clock is read only then. It is **not
+    /// called on `wasm32`**, which has no clock.
     fn on_eigendecomposition_complete(&self, _generation: usize, _duration_ms: f64) {}
 }
 
@@ -501,7 +519,17 @@ pub trait CmaObserver<U: ChromosomeT>: Send + Sync {
 ///
 /// `AllObserver<U>` does NOT include `PsoObserver<U>` — adding it would be a
 /// breaking change for existing `AllObserver` implementors. Attach a
-/// `PsoObserver` independently to a `PsoEngine` if your build wires it through.
+/// `PsoObserver` independently to a `PsoEngine` with
+/// [`PsoEngine::with_pso_observer`](crate::pso::PsoEngine::with_pso_observer). It can be
+/// attached next to a [`GaObserver`] given to `with_observer`; both are notified in the
+/// same run, and neither changes a seeded result.
+///
+/// # Order of the hooks
+///
+/// Inside one generation the personal best hooks come first, one for each particle that
+/// improves, during the sweep over the swarm; then `on_velocity_updated`, once, after the
+/// sweep; then `on_global_best_updated`. In a generation where nothing improves neither
+/// the personal best nor the global best hook is called.
 ///
 /// # Examples
 ///
@@ -514,10 +542,22 @@ pub trait CmaObserver<U: ChromosomeT>: Send + Sync {
 /// ```
 pub trait PsoObserver<U: ChromosomeT>: Send + Sync {
     /// Called after velocities are updated for the current generation.
+    ///
+    /// It fires once per generation, after the sweep over all particles, with the
+    /// number of particles.
     fn on_velocity_updated(&self, _generation: usize, _population_size: usize) {}
     /// Called after a particle's personal best is improved.
+    ///
+    /// It fires inside the sweep, once for each particle whose new position is strictly
+    /// better than its personal best, with the index of the particle and the new
+    /// fitness. It is not called for a particle that does not improve.
     fn on_personal_best_updated(&self, _generation: usize, _particle_index: usize, _fitness: f64) {}
     /// Called after the swarm's global (or neighborhood) best is updated.
+    ///
+    /// It fires at most once per generation, and only when the best of the whole swarm
+    /// improves, with the new fitness. With a ring topology the best of the whole swarm
+    /// is still the one reported here, not the best of a neighbourhood. It fires just
+    /// before `on_new_best` of the [`GaObserver`] for the same improvement.
     fn on_global_best_updated(&self, _generation: usize, _fitness: f64) {}
 }
 
@@ -530,7 +570,11 @@ pub trait PsoObserver<U: ChromosomeT>: Send + Sync {
 ///
 /// `AllObserver<U>` does NOT include `EdaObserver<U>` — adding it would be a
 /// breaking change for existing `AllObserver` implementors. Attach an
-/// `EdaObserver` independently if your build wires it through.
+/// `EdaObserver` independently with
+/// [`EdaEngine::with_eda_observer`](crate::eda::EdaEngine::with_eda_observer) or
+/// [`EdaRealEngine::with_eda_observer`](crate::eda::EdaRealEngine::with_eda_observer).
+/// It can be attached next to a [`GaObserver`] given to `with_observer`; both are
+/// notified in the same run, and neither changes a seeded result.
 ///
 /// # Examples
 ///
@@ -544,8 +588,14 @@ pub trait PsoObserver<U: ChromosomeT>: Send + Sync {
 pub trait EdaObserver<U: ChromosomeT>: Send + Sync {
     /// Called after the probabilistic model is re-estimated from the selected
     /// parents for the current generation.
+    ///
+    /// `selected_count` is the number of selected parents the model was estimated from.
+    /// It fires once per generation, before `on_offspring_sampled`.
     fn on_model_updated(&self, _generation: usize, _selected_count: usize) {}
     /// Called after offspring are sampled from the current model.
+    ///
+    /// `offspring_count` is the size of the new population. It fires once per
+    /// generation, before the fitness of the new population is evaluated.
     fn on_offspring_sampled(&self, _generation: usize, _offspring_count: usize) {}
 }
 

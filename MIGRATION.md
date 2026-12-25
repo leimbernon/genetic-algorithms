@@ -957,9 +957,9 @@ The operators that the built-in permutation types accept:
 | Type | Crossovers | Mutations |
 |------|------------|-----------|
 | `UniqueChromosome` | `Pmx`, `Order`, `Cycle`, `EdgeRecombination`, `Clone`, `Rejuvenate` | `Swap`, `Inversion`, `Scramble`, `PermutationInsert` |
-| `MultiUniqueChromosome` | `MultiGroupPmx`, `MultiGroupOx`, `Clone`, `Rejuvenate` | `Insertion`, `Swap`, `Inversion` |
+| `MultiUniqueChromosome` | `MultiGroupPmx`, `MultiGroupOx`, `Clone`, `Rejuvenate` | `Swap`, `Inversion` |
 
-`MultiUniqueChromosome` cannot be used in an engine, because the engines create chromosomes without groups; its operators are listed for reference.
+Of the engines only `Ga` supports `MultiUniqueChromosome`, with a template that gives it its groups; see [`MultiUniqueChromosome` runs in `Ga`](#multiuniquechromosome-runs-in-ga). `Insertion` is not valid for it any more.
 
 **What to choose for `UniqueChromosome`:** call `with_crossover_method(Crossover::Order)` or `with_crossover_method(Crossover::Pmx)`, and keep `Swap`, or pick `Inversion`, `Scramble` or `PermutationInsert`, for the mutation. `Mutation::Insertion` adds a gene and breaks the permutation, so use `Mutation::PermutationInsert`.
 
@@ -984,3 +984,76 @@ What to check after upgrading:
 - Permutation runs on `IslandGa`, `Nsga2Ga` or `IslandNsga2Ga` that never called `with_crossover_method`: set `Crossover::Order` or `Crossover::Pmx`.
 - Runs that used `Mutation::Insertion` or another mutation that is not in the table: choose one from the table.
 - Custom permutation types that implement `OperatorCompat`: add the `check_operators` override above if you want these engines to check them too.
+
+## Runs with an operator portfolio give other results
+
+**Who is affected:** `Ga` runs with `with_crossover_portfolio` or `with_mutation_portfolio`, unless they choose the bandit (`AosStrategy::MultiArmedBandit`). A portfolio that sets no strategy uses Probability Matching, so it is affected too. Runs without a portfolio are not. No code change is needed to compile.
+
+What changes (GitHub #306):
+
+- **`learning_rate` and `c` now do what their names say.** In 3.1 and in the earlier builds of 3.2 both were ignored: the Probability Matching step was `alpha` and the Adaptive Pursuit step was `beta`. Now the Probability Matching step is `alpha * learning_rate` and the Adaptive Pursuit step is `min(beta * c, 1.0)`.
+- **The default steps move.** `AosStrategy::pm_default()` (alpha 0.8, learning_rate 0.3) goes from a step of 0.8 to 0.24. `AosStrategy::ap_default()` (beta 0.5, c 1.5) goes from 0.5 to 0.75. The change shows once the exploration phase (half the reward window) is over, so seeded and unseeded runs choose other operators from then on.
+- **A resumed checkpoint** uses the new step with the parameters it saved.
+
+To get the old results back, set the factor to 1.0:
+
+```rust,ignore
+use genetic_algorithms::aos::AosStrategy;
+
+// The old pm_default() run
+.with_aos_strategy(AosStrategy::ProbabilityMatching { alpha: 0.8, learning_rate: 1.0 })
+// The old ap_default() run
+.with_aos_strategy(AosStrategy::AdaptivePursuit { beta: 0.5, c: 1.0 })
+```
+
+For a portfolio that never set a strategy, the first line gives the old run. The parameters are described in [docs/aos.md](docs/aos.md).
+
+## Roulette selection works with a negative fitness
+
+**Who is affected:** maximising runs with `Selection::RouletteWheel` or `Selection::StochasticUniversalSampling` and at least one negative fitness, and code that calls `roulette_wheel_selection` or `stochastic_universal_sampling` directly. Runs whose fitness is never negative are not affected, and neither are `Minimization` and `FixedFitness` runs.
+
+What changes (GitHub #306):
+
+- **When a fitness is negative, or the total of the fitness values is not positive, the two selections weigh an individual by its distance to the worst one.** Before, a `Maximization` run whose fitness values were all 0 or less got no parents and evaluated only its initial population, with no error. Now it makes offspring.
+- **A population with some negative values and a positive total chooses other parents,** so its seeded results change. Populations without negative values keep their results.
+- **Direct calls** return groups for any fitness without NaN, and an infinite total no longer panics.
+
+A user who shifted the fitness to be positive can keep doing it. Nothing else has to change.
+
+## `MultiUniqueChromosome` runs in `Ga`
+
+**Who is affected:** code that uses `MultiUniqueChromosome` in `Ga`, and configurations that set `Mutation::Insertion` for it. Other engines are not affected: they do not support the type.
+
+What changes (GitHub #306):
+
+- **Give `Ga` a template with `with_chromosome_template`.** The engine clones it for every individual it creates, so every individual keeps the groups of the template:
+
+  ```rust,ignore
+  let template = MultiUniqueChromosome::<i32>::new(vec![first.clone(), second.clone()]);
+
+  let mut ga = Ga::new()
+      .with_chromosome_template(template)
+      .with_initialization_fn(move |_n, _| {
+          let mut dna = unique_random_initialization(&first);
+          dna.extend(unique_random_initialization(&second));
+          dna
+      })
+      // fitness, selection, MultiGroupOx, Mutation::Swap, ...
+      .build()?;
+  ```
+
+  The initialization function returns the whole DNA of one individual: one permutation per group, one after the other. A DNA that does not have as many genes as the groups cover is a `ConfigurationError`. Without the template `MultiGroupPmx` and `MultiGroupOx` return a `ConfigurationError` that names `with_chromosome_template`; `Clone` and `Rejuvenate` give no error, and the individuals then have no groups.
+- **`Mutation::Insertion` is now an error.** An insertion adds a gene and breaks the groups, so `Ga::build()` returns a `ConfigurationError` that names it. Use `Mutation::Swap` or `Mutation::Inversion`, which stay inside one group.
+- **Recommended crossover: `MultiGroupOx`.** The children of `MultiGroupPmx` equal their parents, because its cut covers the whole group; only `MultiGroupOx` mixes them.
+- **Seeded results of everything else do not change.** `Swap` and `Inversion` on a chromosome without groups draw as before, and a run without a template creates its individuals as before.
+
+The full example is in [docs/chromosomes.md](docs/chromosomes.md#multiuniquechromosome-in-ga).
+
+## `MultiCaseFitness` and `GroupAware` are deprecated
+
+`traits::MultiCaseFitness` and `traits::GroupAware` are deprecated since 3.2.0. No engine or operator uses them, so nothing in a run depends on them. Both stay in the public API until the next major release.
+
+- Replace `MultiCaseFitness` by `VectorFitness`, which is what the lexicase selections read.
+- Replace `GroupAware` by `LinearChromosome::group_ranges()`, which the multi-group crossovers and mutations call.
+
+The compiler warns where your code names either trait. A build that denies warnings has to move to the replacement, or allow the lint with `#[allow(deprecated)]`.

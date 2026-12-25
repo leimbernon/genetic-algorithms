@@ -63,6 +63,7 @@
 //! | `niching` | `Option<NichingConfiguration>` | No | `None` | Fitness sharing / diversity preservation |
 //! | `extension` | `Option<ExtensionConfiguration>` | No | `None` | Diversity re-introduction strategy |
 //! | `rng_seed` | `Option<u64>` | No | `None` | Reproducible RNG seed |
+//! | `chromosome_template` | `Option<U>` | No | `None` | Chromosome that new individuals are cloned from; needed by `MultiUniqueChromosome` |
 //!
 //! ## Complete Example
 //!
@@ -407,6 +408,11 @@ where
     /// initialization is used. Zero overhead when None.
     seeds: Option<Vec<U>>,
 
+    /// Optional template that new individuals are cloned from (see
+    /// [`Ga::with_chromosome_template`]). When `None` (default), every new
+    /// individual comes from `U::new()`, as before.
+    chromosome_template: Option<U>,
+
     /// Optional checkpoint file path for resuming a previous GA run.
     /// When `Some(path)`, the checkpoint is loaded at build-time and restores
     /// population, generation counter, and accumulated stats. The user's
@@ -480,6 +486,7 @@ where
             repricings: (0.0, 0.0),
             hall_of_fame: None,
             seeds: None,
+            chromosome_template: None,
             checkpoint_path: None,
             aos_crossover: None,
             aos_mutation: None,
@@ -1233,6 +1240,39 @@ where
         self
     }
 
+    /// Gives the engine a chromosome to clone wherever it creates an individual.
+    ///
+    /// Without a template the engine builds each new individual with `U::new()`.
+    /// That is enough for most types, but a type such as
+    /// [`MultiUniqueChromosome`](crate::chromosomes::MultiUniqueChromosome) keeps
+    /// its groups in the chromosome itself, and its constructor knows none. With a
+    /// template, the engine clones it for every new individual: the random start,
+    /// the places that [`with_seeds`](Ga::with_seeds) leaves free, and the refills
+    /// of an extension strategy. The clone never keeps the fitness, age or DNA of
+    /// the template; it keeps only what the type stores beside them, such as the
+    /// groups.
+    ///
+    /// The initialization function must return the whole DNA of one individual.
+    /// For `MultiUniqueChromosome` that is one permutation per group, concatenated
+    /// in the order of the groups.
+    ///
+    /// ```rust,no_run
+    /// use genetic_algorithms::chromosomes::MultiUniqueChromosome;
+    /// use genetic_algorithms::ga::Ga;
+    /// use genetic_algorithms::traits::ConfigurationT;
+    ///
+    /// // Two groups: the values 0..5 and the values 10..14.
+    /// let template = MultiUniqueChromosome::<i32>::new(vec![(0..5).collect(), (10..14).collect()]);
+    /// let _ga = Ga::<MultiUniqueChromosome<i32>>::new().with_chromosome_template(template);
+    /// ```
+    ///
+    /// Without a template nothing changes, including seeded results. Only `Ga`
+    /// takes a template; the other engines do not support chromosomes with groups.
+    pub fn with_chromosome_template(mut self, template: U) -> Self {
+        self.chromosome_template = Some(template);
+        self
+    }
+
     /// Resumes a GA run from a previously saved checkpoint file.
     ///
     /// The checkpoint is loaded at build time, restoring the population,
@@ -1939,6 +1979,8 @@ where
                                 Some(self.alleles.as_slice())
                             };
                             let ff = self.fitness_fn.as_ref().map(Arc::clone);
+                            // Regrown individuals start as blank clones of the template, when there is one.
+                            let template = self.chromosome_template.as_ref();
 
                             // For variable-length chromosomes, sample regrowth lengths from
                             // [min_observed, max_observed] of the surviving population.
@@ -1978,7 +2020,8 @@ where
                                         rng.random_range(min_obs..=max_obs)
                                     };
                                     let genes = init_fn(len, alleles_ref);
-                                    let mut new_chromosome = U::new();
+                                    let mut new_chromosome =
+                                        crate::traits::common::blank_chromosome(template);
                                     new_chromosome.set_dna(std::borrow::Cow::Owned(genes));
                                     if let Some(ref ff) = ff {
                                         let ff_clone = Arc::clone(ff);
@@ -2000,7 +2043,8 @@ where
                                         rng.random_range(min_obs..=max_obs)
                                     };
                                     let genes = init_fn(len, alleles_ref);
-                                    let mut new_chromosome = U::new();
+                                    let mut new_chromosome =
+                                        crate::traits::common::blank_chromosome(template);
                                     new_chromosome.set_dna(std::borrow::Cow::Owned(genes));
                                     if let Some(ref ff) = ff {
                                         let ff_clone = Arc::clone(ff);
@@ -2896,6 +2940,8 @@ where
                                 Some(self.alleles.as_slice())
                             };
                             let ff = self.fitness_fn.as_ref().map(Arc::clone);
+                            // Regrown individuals start as blank clones of the template, when there is one.
+                            let template = self.chromosome_template.as_ref();
 
                             // For variable-length chromosomes, sample regrowth lengths from
                             // [min_observed, max_observed] of the surviving population.
@@ -2935,7 +2981,8 @@ where
                                         rng.random_range(min_obs..=max_obs)
                                     };
                                     let genes = init_fn(len, alleles_ref);
-                                    let mut new_chromosome = U::new();
+                                    let mut new_chromosome =
+                                        crate::traits::common::blank_chromosome(template);
                                     new_chromosome.set_dna(std::borrow::Cow::Owned(genes));
                                     if let Some(ref ff) = ff {
                                         let ff_clone = Arc::clone(ff);
@@ -2957,7 +3004,8 @@ where
                                         rng.random_range(min_obs..=max_obs)
                                     };
                                     let genes = init_fn(len, alleles_ref);
-                                    let mut new_chromosome = U::new();
+                                    let mut new_chromosome =
+                                        crate::traits::common::blank_chromosome(template);
                                     new_chromosome.set_dna(std::borrow::Cow::Owned(genes));
                                     if let Some(ref ff) = ff {
                                         let ff_clone = Arc::clone(ff);

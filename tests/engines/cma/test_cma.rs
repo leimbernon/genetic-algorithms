@@ -14,7 +14,7 @@ use genetic_algorithms::configuration::ProblemSolving;
 use genetic_algorithms::error::GaError;
 use genetic_algorithms::ga::TerminationCause;
 use genetic_algorithms::genotypes::Range as RangeGene;
-use genetic_algorithms::observer::GaObserver;
+use genetic_algorithms::observer::{CmaObserver, GaObserver};
 use genetic_algorithms::rng;
 use genetic_algorithms::stats::GenerationStats;
 use genetic_algorithms::traits::{ChromosomeT, GeneT, LinearChromosome, RealGene};
@@ -879,5 +879,121 @@ mod batch_and_cache_tests {
             result.generations >= 3,
             "Engine should complete 3 generations (D-07)"
         );
+    }
+}
+
+// ─── DEF-02: CmaObserver hooks ────────────────────────────────────────────────
+
+/// One event, in the order the engine raised it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum CmaEvent {
+    GenerationEnd(usize),
+    Sigma(usize, f64),
+    Decomposition(usize, f64),
+    Covariance(usize, f64),
+}
+
+/// Records the general and the specific events of one run in a single list.
+#[derive(Default)]
+struct CmaRecorder {
+    events: Mutex<Vec<CmaEvent>>,
+}
+
+impl GaObserver<RangeChromosome<f64>> for CmaRecorder {
+    fn on_generation_end(&self, stats: &GenerationStats) {
+        self.events
+            .lock()
+            .unwrap()
+            .push(CmaEvent::GenerationEnd(stats.generation));
+    }
+}
+
+impl CmaObserver<RangeChromosome<f64>> for CmaRecorder {
+    fn on_sigma_updated(&self, generation: usize, sigma: f64) {
+        self.events
+            .lock()
+            .unwrap()
+            .push(CmaEvent::Sigma(generation, sigma));
+    }
+    fn on_eigendecomposition_complete(&self, generation: usize, duration_ms: f64) {
+        self.events
+            .lock()
+            .unwrap()
+            .push(CmaEvent::Decomposition(generation, duration_ms));
+    }
+    fn on_covariance_updated(&self, generation: usize, condition_number: f64) {
+        self.events
+            .lock()
+            .unwrap()
+            .push(CmaEvent::Covariance(generation, condition_number));
+    }
+}
+
+/// DEF-02: the three hooks of `CmaObserver` fire during a run, at the documented
+/// moments, together with a general observer on the same engine.
+#[test]
+fn test_cma_specific_observer_hooks() {
+    let config = CmaConfiguration::default_for_dim(3).with_max_generations(40);
+    let recorder = Arc::new(CmaRecorder::default());
+
+    let mut engine = CmaEngine::new(config, |n| random_pop(n, 3, -1.0, 1.0, 55), sphere)
+        .with_observer(recorder.clone())
+        .with_cma_observer(recorder.clone());
+    let result = engine.run().expect("engine run should succeed");
+
+    let events = recorder.events.lock().unwrap().clone();
+    let ended: Vec<usize> = events
+        .iter()
+        .filter_map(|e| match e {
+            CmaEvent::GenerationEnd(g) => Some(*g),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ended.len(), result.generations, "general observer attached");
+    assert!(!ended.is_empty());
+
+    let mut decomposed = 0;
+    for &g in &ended {
+        let position = |pick: &dyn Fn(&CmaEvent) -> bool| -> Vec<usize> {
+            events
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| pick(e))
+                .map(|(i, _)| i)
+                .collect()
+        };
+        let sigma = position(&|e| matches!(e, CmaEvent::Sigma(x, _) if *x == g));
+        let cov = position(&|e| matches!(e, CmaEvent::Covariance(x, _) if *x == g));
+        let dec = position(&|e| matches!(e, CmaEvent::Decomposition(x, _) if *x == g));
+        let end = position(&|e| matches!(e, CmaEvent::GenerationEnd(x) if *x == g));
+        assert_eq!(sigma.len(), 1, "one sigma event in generation {g}");
+        assert_eq!(cov.len(), 1, "one covariance event in generation {g}");
+        assert_eq!(end.len(), 1);
+        assert!(
+            sigma[0] < cov[0] && cov[0] < end[0],
+            "order in generation {g}"
+        );
+        assert!(
+            dec.len() <= 1,
+            "at most one decomposition in generation {g}"
+        );
+        if let Some(&d) = dec.first() {
+            decomposed += 1;
+            assert!(sigma[0] < d && d < cov[0], "order in generation {g}");
+        }
+    }
+    assert!(decomposed >= 1, "at least one scheduled decomposition");
+    assert!(
+        decomposed < ended.len(),
+        "the decomposition hook fires only in the generations that decompose"
+    );
+
+    for e in &events {
+        match *e {
+            CmaEvent::Sigma(_, s) => assert!(s.is_finite() && s > 0.0, "sigma {s}"),
+            CmaEvent::Covariance(_, c) => assert!(c.is_finite() && c >= 1.0, "condition {c}"),
+            CmaEvent::Decomposition(_, ms) => assert!(ms >= 0.0, "duration {ms}"),
+            CmaEvent::GenerationEnd(_) => {}
+        }
     }
 }

@@ -16,18 +16,25 @@
 //! - Phase 94, RNG-03 and RNG-04: `concurrent_engine_runs_isolated`,
 //!   `unseeded_engine_runs_differ`, `engine_second_run_same_keys`,
 //!   `no_context_leak_after_engine_runs`
+//! - Phase 98, DEF-02 and D-19: `specific_observers_do_not_change_seeded_runs`
 
+use genetic_algorithms::chromosomes::Binary as BinaryChromosome;
 use genetic_algorithms::chromosomes::Range as RangeChromosome;
+use genetic_algorithms::cma::{CmaConfiguration, CmaEngine};
 use genetic_algorithms::configuration::{LocalSearchConfiguration, ProblemSolving};
+use genetic_algorithms::eda::{EdaConfiguration, EdaEngine, EdaRealEngine};
 use genetic_algorithms::ga::Ga;
+use genetic_algorithms::genotypes::Binary as BinaryGene;
 use genetic_algorithms::genotypes::Range as RangeGene;
 use genetic_algorithms::island::configuration::MigrationPolicy;
 use genetic_algorithms::island::topology::MigrationTopology;
+use genetic_algorithms::observer::{CmaObserver, EdaObserver, PsoObserver};
 use genetic_algorithms::operations::{
     Crossover, GaussianParams, LocalSearch, LocalSearchApplicationStrategy, LocalSearchMode,
     Mutation, Selection, Survivor,
 };
 use genetic_algorithms::population::Population;
+use genetic_algorithms::pso::{PsoConfiguration, PsoEngine};
 use genetic_algorithms::rng;
 use genetic_algorithms::traits::{
     ChromosomeT, ConfigurationT, CrossoverConfig, LinearChromosome, LocalSearchConfig,
@@ -820,4 +827,193 @@ fn island_observer_draws_do_not_leak_between_islands() {
     for _ in 0..19 {
         assert_eq!(on_pool(4, run), first, "seeded IslandGa run changed");
     }
+}
+
+// ─── Phase 98, DEF-02: specific observers and seeded results ─────────────────
+
+/// Counts every hook of the specific observers, so a test can tell that the
+/// observer was in fact called.
+#[derive(Default)]
+struct Hits(AtomicUsize);
+
+impl Hits {
+    fn count(&self) -> usize {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+impl CmaObserver<RangeChromosome<f64>> for Hits {
+    fn on_sigma_updated(&self, _: usize, _: f64) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+    fn on_covariance_updated(&self, _: usize, _: f64) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+    fn on_eigendecomposition_complete(&self, _: usize, _: f64) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+impl PsoObserver<RangeChromosome<f64>> for Hits {
+    fn on_velocity_updated(&self, _: usize, _: usize) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+    fn on_personal_best_updated(&self, _: usize, _: usize, _: f64) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+    fn on_global_best_updated(&self, _: usize, _: f64) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+impl EdaObserver<RangeChromosome<f64>> for Hits {
+    fn on_model_updated(&self, _: usize, _: usize) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+    fn on_offspring_sampled(&self, _: usize, _: usize) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+impl EdaObserver<BinaryChromosome> for Hits {
+    fn on_model_updated(&self, _: usize, _: usize) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+    fn on_offspring_sampled(&self, _: usize, _: usize) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+/// A fixed starting population that draws nothing from the random generator.
+fn fixed_range_pop(n: usize, dim: usize) -> Vec<RangeChromosome<f64>> {
+    (0..n)
+        .map(|i| {
+            let dna: Vec<RangeGene<f64>> = (0..dim)
+                .map(|j| {
+                    let v = ((i * 7 + j * 3) % 11) as f64 / 11.0 - 0.5;
+                    RangeGene::new(j as i32, vec![(-1.0, 1.0)], v)
+                })
+                .collect();
+            let mut c = <RangeChromosome<f64> as Default>::default();
+            c.set_dna(std::borrow::Cow::Owned(dna));
+            c
+        })
+        .collect()
+}
+
+/// The bits of the best chromosome: its genes, then its fitness.
+fn best_bits<U: LinearChromosome>(best: &U, gene_bits: impl Fn(&U::Gene) -> u64) -> Vec<u64> {
+    let mut bits: Vec<u64> = best.dna().iter().map(gene_bits).collect();
+    bits.push(best.fitness().to_bits());
+    bits
+}
+
+fn cma_best(observer: Option<Arc<Hits>>) -> Vec<u64> {
+    rng::set_seed(Some(42));
+    let config = CmaConfiguration::default_for_dim(3).with_max_generations(30);
+    let mut engine = CmaEngine::new(config, |n| fixed_range_pop(n, 3), sphere);
+    if let Some(obs) = observer {
+        engine = engine.with_cma_observer(obs);
+    }
+    let result = engine.run().expect("cma run");
+    best_bits(&result.best, range_bits)
+}
+
+fn pso_best(observer: Option<Arc<Hits>>) -> Vec<u64> {
+    rng::set_seed(Some(42));
+    let config = PsoConfiguration::default()
+        .with_max_generations(30)
+        .with_population_size(10)
+        .with_problem_solving(ProblemSolving::Minimization);
+    let mut engine = PsoEngine::new(config, |n| fixed_range_pop(n, 3), sphere);
+    if let Some(obs) = observer {
+        engine = engine.with_pso_observer(obs);
+    }
+    let result = engine.run().expect("pso run");
+    best_bits(&result.best, range_bits)
+}
+
+/// A fixed binary starting population that draws nothing from the random generator.
+fn fixed_binary_pop(n: usize, len: usize) -> Vec<BinaryChromosome> {
+    (0..n)
+        .map(|i| {
+            let dna: Vec<BinaryGene> = (0..len)
+                .map(|j| {
+                    let on = (i * 5 + j * 3) % 7 < 3;
+                    BinaryGene {
+                        id: i32::from(on),
+                        value: on,
+                    }
+                })
+                .collect();
+            let mut c = BinaryChromosome::default();
+            c.set_dna(std::borrow::Cow::Owned(dna));
+            c
+        })
+        .collect()
+}
+
+fn eda_config() -> EdaConfiguration {
+    EdaConfiguration::default()
+        .with_population_size(20)
+        .with_max_generations(15)
+        .with_problem_solving(ProblemSolving::Minimization)
+}
+
+fn eda_best(observer: Option<Arc<Hits>>) -> Vec<u64> {
+    rng::set_seed(Some(42));
+    let ones = |dna: &[BinaryGene]| dna.iter().filter(|g| g.id == 1).count() as f64;
+    let mut engine = EdaEngine::new(eda_config(), |n| fixed_binary_pop(n, 16), ones);
+    if let Some(obs) = observer {
+        engine = engine.with_eda_observer(obs);
+    }
+    let result = engine.run().expect("eda run");
+    best_bits(&result.best, |g| g.id as u64)
+}
+
+fn eda_real_best(observer: Option<Arc<Hits>>) -> Vec<u64> {
+    rng::set_seed(Some(42));
+    let mut engine = EdaRealEngine::new(eda_config(), |n| fixed_range_pop(n, 3), sphere);
+    if let Some(obs) = observer {
+        engine = engine.with_eda_observer(obs);
+    }
+    let result = engine.run().expect("eda real run");
+    best_bits(&result.best, range_bits)
+}
+
+/// D-19: observing never changes a seeded result. Each engine runs twice under
+/// the same global seed, once without and once with its specific observer; the
+/// best chromosome must agree bit for bit.
+#[test]
+fn specific_observers_do_not_change_seeded_runs() {
+    let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+    let hits = Arc::new(Hits::default());
+    let plain = cma_best(None);
+    let observed = cma_best(Some(Arc::clone(&hits)));
+    assert_eq!(plain, observed, "CmaEngine result changed by its observer");
+    assert!(hits.count() > 0, "the CMA observer was not called");
+
+    let hits = Arc::new(Hits::default());
+    let plain = pso_best(None);
+    let observed = pso_best(Some(Arc::clone(&hits)));
+    assert_eq!(plain, observed, "PsoEngine result changed by its observer");
+    assert!(hits.count() > 0, "the PSO observer was not called");
+
+    let hits = Arc::new(Hits::default());
+    let plain = eda_best(None);
+    let observed = eda_best(Some(Arc::clone(&hits)));
+    assert_eq!(plain, observed, "EdaEngine result changed by its observer");
+    assert!(hits.count() > 0, "the EDA observer was not called");
+
+    let hits = Arc::new(Hits::default());
+    let plain = eda_real_best(None);
+    let observed = eda_real_best(Some(Arc::clone(&hits)));
+    assert_eq!(
+        plain, observed,
+        "EdaRealEngine result changed by its observer"
+    );
+    assert!(hits.count() > 0, "the EDA observer was not called");
+
+    rng::set_seed(None);
 }

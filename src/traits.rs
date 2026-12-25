@@ -59,8 +59,10 @@ pub use configuration::{
     MutationConfig, NichingConfig, SelectionConfig, StoppingConfig, SurvivorConfig,
 };
 pub use gene::GeneT;
+#[allow(deprecated)]
 pub use group_aware::GroupAware;
 pub use linear_chromosome::LinearChromosome;
+#[allow(deprecated)]
 pub use multi_case_fitness::MultiCaseFitness;
 pub use operator_compat::OperatorCompat;
 pub use operators::{

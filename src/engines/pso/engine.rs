@@ -20,7 +20,7 @@ use rand::Rng;
 use crate::configuration::{Goal, ProblemSolving};
 use crate::error::GaError;
 use crate::ga::TerminationCause;
-use crate::observer::GaObserver;
+use crate::observer::{GaObserver, PsoObserver};
 use crate::rng::make_rng;
 use crate::stats::GenerationStats;
 use crate::traits::{FitnessFn, LinearChromosome, RealGene};
@@ -180,6 +180,7 @@ where
     init_fn: Arc<dyn Fn(usize) -> Vec<U> + Send + Sync>,
     fitness_fn: Arc<FitnessFn<U::Gene>>,
     observer: Option<Arc<dyn GaObserver<U> + Send + Sync>>,
+    pso_observer: Option<Arc<dyn PsoObserver<U> + Send + Sync>>,
     fitness_cache: Option<Arc<Mutex<crate::fitness::cache::FitnessCache>>>,
 }
 
@@ -203,6 +204,7 @@ where
             init_fn: Arc::new(init_fn),
             fitness_fn: Arc::new(fitness_fn),
             observer: None,
+            pso_observer: None,
             fitness_cache: None,
         }
     }
@@ -213,10 +215,29 @@ where
         self
     }
 
+    /// Attach an observer for the events of PSO itself (see [`PsoObserver`]):
+    /// velocity updates, personal bests and global bests.
+    ///
+    /// It is a second slot: it can be attached together with the observer of
+    /// [`with_observer`](Self::with_observer), and both are notified in the same run.
+    /// Attaching it does not change a seeded result.
+    pub fn with_pso_observer(mut self, obs: Arc<dyn PsoObserver<U> + Send + Sync>) -> Self {
+        self.pso_observer = Some(obs);
+        self
+    }
+
     /// Dispatches an observer hook if an observer is attached. No-op otherwise.
     #[inline]
     fn notify<F: FnOnce(&dyn GaObserver<U>)>(&self, f: F) {
         if let Some(ref obs) = self.observer {
+            f(obs.as_ref());
+        }
+    }
+
+    /// Dispatches a [`PsoObserver`] hook if one is attached. No-op otherwise.
+    #[inline]
+    fn notify_pso<F: FnOnce(&dyn PsoObserver<U>)>(&self, f: F) {
+        if let Some(ref obs) = self.pso_observer {
             f(obs.as_ref());
         }
     }
@@ -453,8 +474,12 @@ where
                 if self.is_better(new_fit, state.pbest_fitness[i]) {
                     state.pbest_fitness[i] = new_fit;
                     state.pbest_positions[i] = new_positions.clone();
+                    self.notify_pso(|obs| obs.on_personal_best_updated(gen, i, new_fit));
                 }
             }
+
+            // All velocities of the swarm are updated once the sweep ends.
+            self.notify_pso(|obs| obs.on_velocity_updated(gen, pop.len()));
 
             // ── Synchronous gbest update (after full particle sweep — Pitfall #4) ──
             for j in 0..state.n_particles {
@@ -480,6 +505,7 @@ where
                 best = pop[owner].clone();
                 best.set_dna(Cow::Owned(new_dna));
                 best.set_fitness(state.gbest_fitness);
+                self.notify_pso(|obs| obs.on_global_best_updated(gen, state.gbest_fitness));
                 self.notify(|obs| obs.on_new_best(gen, &best));
             }
 

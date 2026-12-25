@@ -191,7 +191,7 @@ Full archive: `.planning/milestones/v3.1.0-ROADMAP.md`
 - [x] **Phase 96: Clippy Gate Without Default Features** — clippy clean with `--no-default-features` and enforced by CI (#304); `test_suite_s` report-only in `build-perf-gate` (completed 2026-12-24)
 - [x] **Phase 96.1: Fix the Flaky Baldwinian Penalty Test** (INSERTED) — the test that failed in 1-2 % of runs passes every time, with its cause known (#313) (completed 2026-12-25)
 - [x] **Phase 97: Close the Per-Run RNG Review Findings** — the five open Phase 94 findings fixed, or documented with the reason (#305) (completed 2026-12-25)
-- [ ] **Phase 98: Pre-Release Audit Defects** — the six defects recorded by the v3.2.0 audit reproduced and fixed without breaking the API (#306)
+- [x] **Phase 98: Pre-Release Audit Defects** — the six defects recorded by the v3.2.0 audit reproduced and fixed without breaking the API (#306) (completed 2026-12-25)
 - [ ] **Phase 99: Multi-Objective Fitness as Closures** — objective closures on `Nsga2Ga` and `IslandNsga2Ga`, with the built-in chromosomes (#309)
 - [ ] **Phase 100: Stagnation and Convergence Stopping for IslandGa** — `IslandGa` honours the stagnation limit and the convergence threshold (#310)
 - [ ] **Phase 101: Warm Start for Island and NSGA-II Engines** — `with_seeds` on `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` (#311)
@@ -572,24 +572,24 @@ Plans:
   - The standard and lexicase run loops are still separate here (merged in Phase 102): a fix in the `Ga` run loop goes into both, with a pin for each path.
   - Verifying this phase closes #306.
 
-**Plans**: 0/8 plans executed
+**Plans**: 8/8 plans executed
 
 Plans:
 **Wave 1**
-- [ ] 98-01-PLAN.md — Tracer: `Ga` runs `MultiUniqueChromosome` with a template, from the random start and with `MultiGroupPmx`; Swap and Inversion stay inside a group (DEF-01, starts with a decision about the builder name)
-- [ ] 98-03-PLAN.md — `CmaObserver`, `PsoObserver` and `EdaObserver` called by their engines (DEF-02)
-- [ ] 98-04-PLAN.md — Roulette and stochastic universal sampling with zero or negative fitness (DEF-03)
-- [ ] 98-05-PLAN.md — Exact hypervolume for 2 or more objectives and `SmsEmoaGa` with 3 (DEF-04)
-- [ ] 98-06-PLAN.md — `learning_rate` and `c` of `AosStrategy` scale the step (DEF-05)
+- [x] 98-01-PLAN.md — Tracer: `Ga` runs `MultiUniqueChromosome` with a template, from the random start and with `MultiGroupPmx`; Swap and Inversion stay inside a group (DEF-01, starts with a decision about the builder name)
+- [x] 98-03-PLAN.md — `CmaObserver`, `PsoObserver` and `EdaObserver` called by their engines (DEF-02)
+- [x] 98-04-PLAN.md — Roulette and stochastic universal sampling with zero or negative fitness (DEF-03)
+- [x] 98-05-PLAN.md — Exact hypervolume for 2 or more objectives and `SmsEmoaGa` with 3 (DEF-04)
+- [x] 98-06-PLAN.md — `learning_rate` and `c` of `AosStrategy` scale the step (DEF-05)
 
 **Wave 2** *(blocked on 98-01)*
-- [ ] 98-02-PLAN.md — The template at every creation site of both run loops, `MultiGroupOx` and `Rejuvenate`, `Insertion` rejected (DEF-01)
+- [x] 98-02-PLAN.md — The template at every creation site of both run loops, `MultiGroupOx` and `Rejuvenate`, `Insertion` rejected (DEF-01)
 
 **Wave 3** *(blocked on 98-01 and 98-02)*
-- [ ] 98-08-PLAN.md — Guides for `MultiUniqueChromosome` in `Ga`: runnable example, operators, limits (DEF-01)
+- [x] 98-08-PLAN.md — Guides for `MultiUniqueChromosome` in `Ga`: runnable example, operators, limits (DEF-01)
 
 **Wave 4** *(blocked on Waves 1 to 3)*
-- [ ] 98-07-PLAN.md — Deprecate `MultiCaseFitness` and `GroupAware`, CHANGELOG, MIGRATION, phase gate and public API check (DEF-01 to DEF-05)
+- [x] 98-07-PLAN.md — Deprecate `MultiCaseFitness` and `GroupAware`, CHANGELOG, MIGRATION, phase gate and public API check (DEF-01 to DEF-05)
 
 ### Phase 99: Multi-Objective Fitness as Closures
 
@@ -740,7 +740,7 @@ Phases execute in numeric order (90 → 91 → 92 → 93 → 94 → 95 → 96 �
 | 96. Clippy Gate Without Default Features | 2/2 | Complete | 2026-12-24 |
 | 96.1. Fix the Flaky Baldwinian Penalty Test (INSERTED) | 0/0 | Complete | 2026-12-25 |
 | 97. Close the Per-Run RNG Review Findings | 2/2 | Complete | 2026-12-25 |
-| 98. Pre-Release Audit Defects | 0/0 | Not started | - |
+| 98. Pre-Release Audit Defects | 8/8 | Complete | 2026-12-25 |
 | 99. Multi-Objective Fitness as Closures | 0/0 | Not started | - |
 | 100. Stagnation and Convergence Stopping for IslandGa | 0/0 | Not started | - |
 | 101. Warm Start for Island and NSGA-II Engines | 0/0 | Not started | - |
