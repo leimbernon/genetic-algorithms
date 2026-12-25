@@ -4,17 +4,17 @@ milestone: v3.2.0
 milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 97
 current_phase_name: Close the Per-Run RNG Review Findings
-status: executing
-stopped_at: Completed 97-01-PLAN.md
-last_updated: "2026-12-25T11:56:06.064Z"
+status: verifying
+stopped_at: Completed 97-02-PLAN.md
+last_updated: "2026-12-25T12:09:11.919Z"
 last_activity: 2026-12-25
 last_activity_desc: Phase 97 execution started
-state_head: 24496262bd838c27db4dbf9c5a3b8e286767ed16
+state_head: 5d9d579677eb9e64eabdf232fb93579036e4043f
 progress:
   total_phases: 16
   completed_phases: 8
   total_plans: 25
-  completed_plans: 24
+  completed_plans: 25
   percent: 50
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-24)
 
 Phase: 97 (Close the Per-Run RNG Review Findings) — EXECUTING
 Plan: 2 of 2
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-12-25 — Phase 97 execution started
 
 Progress: [█████░░░░░] 50%
@@ -119,8 +119,8 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-25T11:56:05.854Z
-Stopped at: Completed 97-01-PLAN.md
+Last session: 2026-12-25T12:09:11.694Z
+Stopped at: Completed 97-02-PLAN.md
 Resume file: None
 
 Next: `/gsd-plan-phase 97`
@@ -153,6 +153,7 @@ Next: `/gsd-plan-phase 97`
 | Phase 96 P01 | 6 min | 2 tasks | 5 files |
 | Phase 96 P02 | 13 min | 2 tasks | 6 files |
 | Phase 97 P01 | 5 min | 3 tasks | 4 files |
+| Phase 97 P02 | 10 min | 2 tasks | 4 files |
 
 ## Decisions
 
@@ -192,3 +193,4 @@ Next: `/gsd-plan-phase 97`
 - [Phase 96]: 96-02: CHANGELOG records Phase 96; MIGRATION.md untouched since nothing changes for upgrading users
 - [Phase 97]: 97-01: migration pins use a binary fixture (4 islands, FullyConnected), captured before the D-08 refactor; PIN_ISLAND_NSGA2_NOISY added so the refactor is guarded by a pin that reaches island/nsga2.rs
 - [Phase 97]: 97-01: zdt1 golden compares the count line and 10 sampled front points to 4 decimals (10 of 100 points); limit stated in the file comment
+- [Phase 97]: WR-01 is closed by documentation: rayon gives the engine no way to set the context of a job it did not create; the workaround is a separate rayon pool for the other make_rng() work
