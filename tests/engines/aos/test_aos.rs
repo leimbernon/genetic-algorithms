@@ -10,6 +10,7 @@ use genetic_algorithms::ga::Ga;
 use genetic_algorithms::genotypes::Range as RangeGene;
 use genetic_algorithms::initializers::range_random_initialization;
 use genetic_algorithms::operations::{Crossover, Mutation, Selection, Survivor};
+use genetic_algorithms::traits::{ChromosomeT, LinearChromosome};
 use genetic_algorithms::traits::{
     ConfigurationT, CrossoverConfig, MutationConfig, SelectionConfig, StoppingConfig,
 };
@@ -461,6 +462,90 @@ fn test_aos_ga_with_adaptive_ga_coexists() {
         result.is_ok(),
         "AOS + Adaptive GA should run without errors"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Seeded run pins (Phase 98, DEF-05, #306)
+// ---------------------------------------------------------------------------
+
+/// FNV-1a step used by the run fingerprint.
+fn fnv1a(h: u64, x: u64) -> u64 {
+    (h ^ x).wrapping_mul(0x0000_0100_0000_01b3)
+}
+
+/// Fingerprint of a seeded `Ga` over `Range<i32>` (8 genes, population 30, 30
+/// generations, reward window 10, a crossover portfolio of Uniform, SinglePoint and
+/// Clone, Value mutation, seed 42) with the given strategy. The fitness is an integer
+/// and no libm function runs, so the value holds on every platform.
+fn aos_seeded_run(strategy: AosStrategy) -> u64 {
+    let alleles = vec![RangeGene::new(0, vec![(0_i32, 100_i32)], 0)];
+    let alleles_clone = alleles.clone();
+    let mut ga: Ga<RangeChromosome<i32>> = Ga::new()
+        .with_chromosome_length(genetic_algorithms::ChromosomeLength::Fixed(8))
+        .with_population_size(30)
+        .with_initialization_fn(move |genes_per_chromosome, _| {
+            range_random_initialization(genes_per_chromosome, Some(&alleles_clone))
+        })
+        .with_fitness_fn(|dna: &[RangeGene<i32>]| dna.iter().map(|g| g.value() as f64).sum())
+        .with_selection_method(Selection::Tournament)
+        .with_crossover_portfolio(vec![
+            Crossover::Uniform,
+            Crossover::SinglePoint,
+            Crossover::Clone,
+        ])
+        .with_mutation_method(Mutation::Value)
+        .with_aos_strategy(strategy)
+        .with_reward_window(10)
+        .with_problem_solving(ProblemSolving::Minimization)
+        .with_survivor_method(Survivor::Fitness)
+        .with_max_generations(30)
+        .with_alleles(alleles)
+        .with_rng_seed(42)
+        .build()
+        .expect("seeded AOS GA should build");
+    let pop = ga.run().expect("seeded AOS GA should run");
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for c in &pop.chromosomes {
+        for g in c.dna() {
+            h = fnv1a(h, g.value() as i64 as u64);
+        }
+        h = fnv1a(h, c.fitness().to_bits());
+    }
+    for g in pop.best_chromosome.dna() {
+        h = fnv1a(h, g.value() as i64 as u64);
+    }
+    fnv1a(h, pop.best_chromosome.fitness().to_bits())
+}
+
+/// The fingerprints of `aos_seeded_run`. See the notes on each row.
+#[cfg(target_pointer_width = "64")]
+const AOS_RUN_PINS: [(&str, AosStrategy, u64); 2] = [
+    (
+        "pm_default",
+        AosStrategy::ProbabilityMatching {
+            alpha: 0.8,
+            learning_rate: 0.3,
+        },
+        0xcd36dc0488027928,
+    ),
+    (
+        "ap_default",
+        AosStrategy::AdaptivePursuit { beta: 0.5, c: 1.5 },
+        0xba0c7b460c5e2cb6,
+    ),
+];
+
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn aos_run_pins() {
+    let mut failures = Vec::new();
+    for (label, strategy, pin) in AOS_RUN_PINS {
+        let got = aos_seeded_run(strategy);
+        if got != pin {
+            failures.push(format!("{label}: got {got:#018x}, pin {pin:#018x}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 // ---------------------------------------------------------------------------
