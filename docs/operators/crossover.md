@@ -23,7 +23,7 @@ A crossover operator takes two parents and returns two offspring. `Undx`, `Spx` 
 | `Order` | permutation | Keeps a segment of one parent and the relative order of the other (OX) |
 | `Pmx` | permutation | Keeps a segment and maps the conflicts (PMX) |
 | `EdgeRecombination` | permutation | Keeps the neighbours of each gene |
-| `MultiGroupPmx`, `MultiGroupOx` | `MultiUniqueChromosome<T>` | PMX or OX inside each group |
+| [`MultiGroupPmx`, `MultiGroupOx`](#multigrouppmx-and-multigroupox) | `MultiUniqueChromosome<T>` | PMX or OX inside each group; read the section before you choose |
 | `VariableLength(AlignmentStrategy)` | any | Single point for parents of different lengths |
 | `Clone` | any | Copies the parents |
 | `Rejuvenate` | any | Copies the parents with age 0 |
@@ -106,7 +106,9 @@ They return valid permutations. Choose by what matters in the problem: the absol
 
 ### MultiGroupPmx and MultiGroupOx
 
-They work on `MultiUniqueChromosome<T>`, where the DNA holds several permutations. Genes never cross from one group to another. Call them with `crossover::factory` on chromosomes made with `MultiUniqueChromosome::new(groups)`. The engines create chromosomes without groups, so inside an engine they return an error.
+They work on `MultiUniqueChromosome<T>`, where the DNA holds several permutations. Genes never cross from one group to another. In `Ga` they work when you give the engine a template with `with_chromosome_template`, see the [example](../chromosomes.md#multiuniquechromosome-in-ga). Without a template, or in another engine, they return a `ConfigurationError`, because the chromosomes have no groups. You can also call them with `crossover::factory` on chromosomes made with `MultiUniqueChromosome::new(groups)`.
+
+The two do not mix the parents alike. `MultiGroupPmx` keeps each group of one parent whole, so its children equal the parents and only the mutation changes the order of the genes. `MultiGroupOx` mixes the two parents in every group of four or more genes, so prefer it.
 
 ### VariableLength
 

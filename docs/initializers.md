@@ -103,6 +103,8 @@ assert_eq!(sparse(8, None).len(), 8);
 | `with_population(population)` | the population you give |
 | `with_checkpoint(path)` | the one of a saved run; needs the `serde` feature. See [Checkpointing](configuration.md#checkpointing-saveprogressconfiguration) |
 
+`with_chromosome_template` is not a start population. It can be combined with `with_seeds`, and it gives the structure of the chromosomes that the engine creates, for example the groups of a `MultiUniqueChromosome`. See the [example](chromosomes.md#multiuniquechromosome-in-ga).
+
 ## See Also
 
 - [Genotypes](genotypes.md) and [Chromosomes](chromosomes.md)

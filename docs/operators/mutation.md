@@ -93,6 +93,8 @@ assert_eq!(c.phenotype().matches('1').count(), 1);
 
 They change the order of the genes and never their values. On `Range` or `Binary` chromosomes the population can only recombine the values it started with, so prefer an operator of the next groups there. For a tour, `Inversion` changes the fewest neighbours. `Swap` is the smallest change when the position matters, and `Scramble` the strongest.
 
+On a `MultiUniqueChromosome`, `Swap` and `Inversion` stay inside one group, and they are the only valid mutations of the type: `Insertion` is not valid, because it adds a gene and breaks the groups. See [Chromosome Types](../chromosomes.md#multiuniquechromosome-in-ga).
+
 ### Creep, Gaussian, Cauchy, LevyFlight and Polynomial
 
 They add noise to one gene. `Gaussian` is a good default. `Cauchy` and `LevyFlight` make some large steps, which helps to leave local optima. A larger `eta` in `Polynomial` makes smaller changes.
