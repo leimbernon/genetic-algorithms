@@ -410,3 +410,68 @@ fn kept_groups_full_run() {
         }
     }
 }
+
+/// The seed fill and the refills after an extension start from the template, so every
+/// individual keeps the groups and holds one valid permutation per group.
+#[test]
+fn kept_groups_seeds_and_refills() {
+    use genetic_algorithms::operations::Extension;
+    use genetic_algorithms::traits::ExtensionConfig;
+
+    let (a0, a1) = two_alphabets();
+    let groups = vec![a0.clone(), a1.clone()];
+    let template = MultiUniqueChromosome::<i32>::new(groups.clone());
+    let expected_ranges = template.group_ranges();
+    let seed = grouped_parent(&groups, &[vec![0, 1, 2, 3, 4], vec![4, 3, 2, 1, 0]], 3.0, 0);
+
+    let init = {
+        let (a0, a1) = (a0.clone(), a1.clone());
+        move |_n: usize, _: Option<&[UniqueGenotype<i32>]>| {
+            let mut dna = unique_random_initialization(&a0);
+            dna.extend(unique_random_initialization(&a1));
+            dna
+        }
+    };
+    let mut ga = Ga::new()
+        .with_population_size(20)
+        .with_chromosome_template(template)
+        .with_seeds(vec![seed])
+        .with_initialization_fn(init)
+        .with_fitness_fn(|dna: &[UniqueGenotype<i32>]| {
+            dna.iter()
+                .enumerate()
+                .filter(|(i, g)| g.id as usize == i % 5)
+                .count() as f64
+        })
+        .with_selection_method(Selection::Random)
+        .with_crossover_method(Crossover::MultiGroupPmx)
+        .with_mutation_method(Mutation::Swap)
+        .with_survivor_method(Survivor::Fitness)
+        .with_problem_solving(ProblemSolving::Maximization)
+        .with_extension_method(Extension::MassExtinction)
+        .with_extension_diversity_threshold(1e9)
+        .with_extension_survival_rate(0.5)
+        .with_max_generations(8)
+        .with_rng_seed(42)
+        .build()
+        .expect("build() must accept the configuration");
+    let population = ga.run().expect("the run must reach the end");
+
+    let check = |c: &MultiUniqueChromosome<i32>, who: &str| {
+        assert_eq!(c.group_ranges(), expected_ranges, "{who} lost its groups");
+        assert_eq!(c.dna().len(), 10, "{who} has the wrong number of genes");
+        for (group, (start, end)) in expected_ranges.iter().enumerate() {
+            let mut values: Vec<i32> = c.dna()[*start..=*end].iter().map(|g| g.value).collect();
+            values.sort_unstable();
+            let alphabet = if group == 0 { &a0 } else { &a1 };
+            assert_eq!(
+                &values, alphabet,
+                "{who}: group {group} is not a permutation"
+            );
+        }
+    };
+    for (i, c) in population.chromosomes.iter().enumerate() {
+        check(c, &format!("individual {i}"));
+    }
+    check(&population.best_chromosome, "best_chromosome");
+}
