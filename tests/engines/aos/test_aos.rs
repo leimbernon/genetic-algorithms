@@ -124,23 +124,41 @@ fn test_aos_record_rewards_batch_update() {
 // PM (Probability Matching) tests
 // ---------------------------------------------------------------------------
 
-#[test]
-fn test_aos_pm_update_changes_probabilities() {
+/// One update of two arms with the rewards 1.0 and 0.0 from the uniform start.
+fn pm_one_update(alpha: f64, learning_rate: f64) -> Vec<f64> {
     let mut state = AosState::new(
-        3,
+        2,
         AosStrategy::ProbabilityMatching {
-            alpha: 0.8,
-            learning_rate: 0.3,
+            alpha,
+            learning_rate,
         },
         10,
     );
-    // Give arm 0 very high rewards, arms 1-2 low rewards
-    for _ in 0..10 {
-        state.record_rewards(&[(0, 1.0), (1, -0.5), (2, -0.3)]);
-    }
+    state.record_rewards(&[(0, 1.0), (1, 0.0)]);
     state.update();
-    // Arm 0 should have higher probability after update (via sliding window mean)
-    // We verify update doesn't panic and state is internally consistent
+    state.probabilities().to_vec()
+}
+
+fn assert_probabilities(got: &[f64], want: &[f64]) {
+    assert_eq!(got.len(), want.len());
+    for (g, w) in got.iter().zip(want) {
+        assert!((g - w).abs() < 1e-12, "got {got:?}, want {want:?}");
+    }
+}
+
+#[test]
+fn pm_learning_rate_scales_the_step() {
+    // The step is alpha * learning_rate: 0.8 * 0.3 = 0.24 with the defaults.
+    assert_probabilities(&pm_one_update(0.8, 0.3), &[0.62, 0.38]);
+
+    // learning_rate 1.0 gives the step alpha = 0.8. Arm 1 would fall to 0.1 and is
+    // clamped to p_min = 1 / (2 * 1.5), then both are normalized.
+    let p_min = 1.0 / 3.0;
+    let total = 0.9 + p_min;
+    assert_probabilities(&pm_one_update(0.8, 1.0), &[0.9 / total, p_min / total]);
+
+    // learning_rate 0.0 is no step: the probabilities stay where they are.
+    assert_probabilities(&pm_one_update(0.8, 0.0), &[0.5, 0.5]);
 }
 
 // ---------------------------------------------------------------------------
