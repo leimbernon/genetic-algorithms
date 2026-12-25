@@ -559,24 +559,6 @@ fn test_sus_zero_couples() {
 }
 
 #[test]
-fn test_sus_zero_fitness_population() {
-    let chromosomes: Vec<Chromosome> = (0..5)
-        .map(|i| Chromosome {
-            dna: vec![Gene { id: i }],
-            fitness: 0.0,
-            age: 0,
-            fitness_fn: FitnessFnWrapper::default(),
-            fitness_values: vec![],
-        })
-        .collect();
-    let pairs = fitness_proportionate::stochastic_universal_sampling(&chromosomes, 3, 2);
-    assert!(
-        pairs.is_empty(),
-        "SUS should return empty for zero total fitness"
-    );
-}
-
-#[test]
 fn test_sus_all_equal_fitness() {
     // All equal fitness => SUS should distribute evenly
     let chromosomes: Vec<Chromosome> = (0..6)
@@ -1024,24 +1006,6 @@ fn test_sus_single_chromosome() {
     );
 }
 
-#[test]
-fn test_sus_negative_fitness() {
-    let chromosomes: Vec<Chromosome> = (0..4)
-        .map(|i| Chromosome {
-            dna: vec![Gene { id: i }],
-            fitness: -10.0,
-            age: 0,
-            fitness_fn: FitnessFnWrapper::default(),
-            fitness_values: vec![],
-        })
-        .collect();
-    let pairs = fitness_proportionate::stochastic_universal_sampling(&chromosomes, 2, 2);
-    assert!(
-        pairs.is_empty(),
-        "SUS should return empty for negative total fitness"
-    );
-}
-
 // --- Rank selection edge cases ---
 
 #[test]
@@ -1224,7 +1188,10 @@ fn test_epsilon_lexicase_selection_via_trait_returns_error() {
 // --- Fitness-proportionate selection: any fitness works (Phase 98, DEF-03) ---
 
 /// The operators that weigh by fitness.
-const PROPORTIONATE: [Selection; 1] = [Selection::RouletteWheel];
+const PROPORTIONATE: [Selection; 2] = [
+    Selection::RouletteWheel,
+    Selection::StochasticUniversalSampling,
+];
 
 /// A seeded OneMax run over `Binary`: 24 genes, population 20, 10 generations. `shift` is
 /// added to the fitness, so that `-24.0` makes every value 0 or less. Returns the
@@ -1439,5 +1406,17 @@ fn proportionate_empty_and_single_population() {
             let counts = proportionate_counts(method, &[fitness], 10);
             assert_eq!(counts, vec![20], "{method:?} {fitness}");
         }
+    }
+}
+
+#[test]
+fn proportionate_sus_equal_fitness_chooses_each_once() {
+    // Four equal individuals and two groups of two: the four pointers sit one weight apart.
+    for value in [1.0, 0.0, -10.0] {
+        let population = proportionate_population(&[value; 4]);
+        let groups = proportionate_select(Selection::StochasticUniversalSampling, &population, 2);
+        let mut chosen = groups.concat();
+        chosen.sort_unstable();
+        assert_eq!(chosen, vec![0, 1, 2, 3], "{value}: {groups:?}");
     }
 }
