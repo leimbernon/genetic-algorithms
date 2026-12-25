@@ -189,6 +189,7 @@ Full archive: `.planning/milestones/v3.1.0-ROADMAP.md`
 - [x] **Phase 94: Per-Run RNG for Island and NSGA-II Engines** — Per-island and migration streams; `Nsga2Ga` and island NSGA-II on the per-run context; thread-count independent seeded runs (#300, part 3 of 3) (completed 2026-12-24)
 - [x] **Phase 95: Operator Compatibility Checks for Island and NSGA-II** — `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` reject operators that are invalid for the chromosome at `build()` (#308) (completed 2026-12-24)
 - [x] **Phase 96: Clippy Gate Without Default Features** — clippy clean with `--no-default-features` and enforced by CI (#304); `test_suite_s` report-only in `build-perf-gate` (completed 2026-12-24)
+- [ ] **Phase 96.1: Fix the Flaky Baldwinian Penalty Test** (INSERTED) — the test that failed in 1-2 % of runs passes every time, with its cause known (#313)
 - [ ] **Phase 97: Close the Per-Run RNG Review Findings** — the five open Phase 94 findings fixed, or documented with the reason (#305)
 - [ ] **Phase 98: Pre-Release Audit Defects** — the six defects recorded by the v3.2.0 audit reproduced and fixed without breaking the API (#306)
 - [ ] **Phase 99: Multi-Objective Fitness as Closures** — objective closures on `Nsga2Ga` and `IslandNsga2Ga`, with the built-in chromosomes (#309)
@@ -204,7 +205,7 @@ Full archive: `.planning/milestones/v3.1.0-ROADMAP.md`
 - **After 90, Phases 91 and 92 may run in parallel.** 91 edits `src/engines/ga/mod.rs` and `src/constraints.rs`; 92 edits `src/engines/island/` and `src/engines/nsga2/`. They share no source files.
 - **Phase 93 follows Phase 91** because both edit the two Ga run loops in `src/engines/ga/mod.rs` (standard and lexicase). 93 shares no files with Phase 92, so 92 and 93 may run in parallel.
 - **Phase 94 follows both 92 and 93.** It needs 93's RNG context, and it edits the same island / NSGA-II run loops as Phase 92 (`island/mod.rs`, `island/nsga2.rs`, `nsga2/mod.rs`).
-- **Phases 95-104 follow 94, in order** (user decision, 2026-12-24): bugs and CI (95-98), new API (99-101 and 103), refactor (102), close-out (104). 97 comes before 102 so the migration draws are pinned before the engine refactor. 102 comes before 103 because `Ga` evaluates fitness inside both run loops, so the counter is written once. 98 comes before 102, so its fixes in the `Ga` run loops are written twice. 104 goes last so the baseline is measured with all the code in.
+- **Phases 95-104 follow 94, in order** (user decision, 2026-12-24): bugs and CI (95-98), new API (99-101 and 103), refactor (102), close-out (104). 97 comes before 102 so the migration draws are pinned before the engine refactor. 102 comes before 103 because `Ga` evaluates fitness inside both run loops, so the counter is written once. 98 comes before 102, so its fixes in the `Ga` run loops are written twice. 104 goes last so the baseline is measured with all the code in. 96.1 was inserted on 2026-12-25 for #313, before 97 so the later phases run on a unit test job that does not fail by chance.
 - Strict chains: 90 → 91 → 93 → 94, 90 → 92 → 94 and 94 → 95 → … → 104. Numeric order (90 → 104) is always valid.
 
 | Phase | Primary files |
@@ -216,6 +217,7 @@ Full archive: `.planning/milestones/v3.1.0-ROADMAP.md`
 | 94 | `src/engines/island/{mod,migration,nsga2}.rs`, `src/engines/nsga2/mod.rs` |
 | 95 | `src/engines/island/{mod,nsga2}.rs`, `src/engines/nsga2/mod.rs`, `src/validators/generic_validator.rs` |
 | 96 | `.github/workflows/{rust-clippy,build-perf-gate}.yml`, `src/lib.rs` (`log_*!` macros), lint fixes in `src/` |
+| 96.1 | `tests/test_constraints.rs` |
 | 97 | `src/rng.rs`, `src/engines/island/{mod,nsga2}.rs`, `tests/test_rng_isolation.rs`, `tests/golden/`, `docs/configuration.md` |
 | 98 | `src/types/chromosomes/multi_unique.rs`, `src/engines/{cma,pso,eda,sms_emoa}/`, `src/observe/observer/`, `src/operations/selection/`, `src/aos.rs`, `src/engines/ga/mod.rs`, `src/traits/{multi_case_fitness,group_aware}.rs` |
 | 99 | `src/engines/nsga2/mod.rs`, `src/engines/island/nsga2.rs` |
@@ -258,9 +260,9 @@ Full archive: `.planning/milestones/v3.1.0-ROADMAP.md`
 - What the `run_with_callback` closure receives for `Nsga2Ga` and island NSGA-II (population / front / stats) — Phase 92 planning. Settled: the generation index and the current first front.
 - Whether `on_run_end` (or an equivalent run-end notification) fires today for the island / NSGA-II sub-trait observers — Phase 92 planning. Settled: no run-end hook with a cause existed; Phase 92 D-07 added one per sub-trait (`on_island_run_terminated`, `on_nsga2_run_terminated`).
 
-**GitHub issue sync:** #299 → Phase 90, #297 → Phase 91. #300 spans Phases 92, 93 and 94 — close it only after Phase 94 is verified, not after Phase 92 or 93. #308 → Phase 95, #304 → Phase 96, #305 → Phase 97, #306 → Phase 98, #309 → Phase 99, #310 → Phase 100, #311 → Phase 101, #307 → Phase 102, #312 → Phase 103, #303 → Phase 104. #301 (run control for the other MO engines) stays open.
+**GitHub issue sync:** #299 → Phase 90, #297 → Phase 91. #300 spans Phases 92, 93 and 94 — close it only after Phase 94 is verified, not after Phase 92 or 93. #308 → Phase 95, #304 → Phase 96, #313 → Phase 96.1, #305 → Phase 97, #306 → Phase 98, #309 → Phase 99, #310 → Phase 100, #311 → Phase 101, #307 → Phase 102, #312 → Phase 103, #303 → Phase 104. #301 (run control for the other MO engines) stays open.
 
-**Requirement coverage:** 48/48 mapped, each to exactly one phase.
+**Requirement coverage:** 49/49 mapped, each to exactly one phase.
 
 | Category | Requirements | Phase |
 |----------|--------------|-------|
@@ -271,6 +273,7 @@ Full archive: `.planning/milestones/v3.1.0-ROADMAP.md`
 | RNG | RNG-03, RNG-04 (2) | 94 |
 | OPC | OPC-01 … OPC-03 (3) | 95 |
 | GATE | GATE-03, GATE-04 (2) | 96 |
+| TEST | TEST-01 (1) | 96.1 |
 | REV | REV-01 … REV-05 (5) | 97 |
 | DEF | DEF-01 … DEF-05 (5) | 98 |
 | MOF | MOF-01, MOF-02 (2) | 99 |
@@ -501,10 +504,33 @@ Plans:
 **Wave 2** *(blocked on Wave 1 completion)*
 - [x] 96-02-PLAN.md — CHANGELOG, contributor docs and the phase gate (GATE-03, GATE-04)
 
+### Phase 96.1: Fix the Flaky Baldwinian Penalty Test (INSERTED)
+
+**Goal**: The unit test job of PR #302 no longer fails by chance: the cause of the flaky Baldwinian test is known and fixed where it is.
+**Depends on**: Phase 96
+**Requirements**: TEST-01
+**GitHub issue**: #313
+**Success Criteria** (what must be TRUE):
+  1. The cause of the failures of `adaptive_prices_the_refined_objective_on_the_own_violation` is known, and fixed in the library if the engine is at fault.
+  2. The test passes in at least 1000 runs in a row, without a wider tolerance, `#[ignore]` or retries.
+  3. A test that hits the failing case in every run covers it.
+  4. The fix is merged into `milestone/v3.2.0`.
+
+**Phase gate**: standard gate (see Milestone Notes).
+**Notes**:
+  - Already diagnosed and fixed with `/gsd-debug`: commit `3c66655` on local branch `fix/313`, not merged yet. The test was at fault, not the engine: it took the stored best of the initial population (a copy with age 0) for offspring. Only `tests/test_constraints.rs` changes. Record: `.planning/debug/313-flaky-baldwinian-adaptive.md` (local, not versioned).
+  - What is left is to review and merge that commit and verify the criteria; do not plan the fix again.
+  - Verifying this phase closes #313.
+
+**Plans**: 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 96.1 to break down)
+
 ### Phase 97: Close the Per-Run RNG Review Findings
 
 **Goal**: The reproducibility guarantee of seeded runs holds as documented, its remaining limits are written down, and a change in the migration draws fails a test.
-**Depends on**: Phase 96
+**Depends on**: Phase 96.1
 **Requirements**: REV-01, REV-02, REV-03, REV-04, REV-05
 **GitHub issue**: #305
 **Success Criteria** (what must be TRUE):
@@ -687,7 +713,7 @@ Plans:
 ## Progress
 
 **Execution Order:**
-Phases execute in numeric order (90 → 91 → 92 → 93 → 94 → 95 → … → 104). After Phase 90, Phases 91 and 92 may run in parallel, and Phase 93 may run in parallel with Phase 92 once Phase 91 is done; Phase 94 follows both 92 and 93. Phases 95-104 run one after another.
+Phases execute in numeric order (90 → 91 → 92 → 93 → 94 → 95 → 96 → 96.1 → 97 → … → 104). After Phase 90, Phases 91 and 92 may run in parallel, and Phase 93 may run in parallel with Phase 92 once Phase 91 is done; Phase 94 follows both 92 and 93. Phases 95-104 run one after another.
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
@@ -698,6 +724,7 @@ Phases execute in numeric order (90 → 91 → 92 → 93 → 94 → 95 → … �
 | 94. Per-Run RNG for Island and NSGA-II Engines | 4/4 | Complete | 2026-12-24 |
 | 95. Operator Compatibility Checks for Island and NSGA-II | 2/2 | Complete | 2026-12-24 |
 | 96. Clippy Gate Without Default Features | 2/2 | Complete | 2026-12-24 |
+| 96.1. Fix the Flaky Baldwinian Penalty Test (INSERTED) | 0/0 | Not started | - |
 | 97. Close the Per-Run RNG Review Findings | 0/0 | Not started | - |
 | 98. Pre-Release Audit Defects | 0/0 | Not started | - |
 | 99. Multi-Objective Fitness as Closures | 0/0 | Not started | - |

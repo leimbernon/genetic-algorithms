@@ -2,7 +2,7 @@
 
 **Defined:** 2026-12-20
 **Core Value:** Users can solve complex optimization problems with composable, performant genetic algorithms — without fighting the library
-**GitHub milestone:** https://github.com/leimbernon/genetic-algorithms/milestone/14 (#297, #299, #300, #303-#312)
+**GitHub milestone:** https://github.com/leimbernon/genetic-algorithms/milestone/14 (#297, #299, #300, #303-#313)
 
 Minor release — additive APIs only. `run()` signatures unchanged. Every item compiles for `wasm32-unknown-unknown` (time checks gated).
 
@@ -52,6 +52,10 @@ Minor release — additive APIs only. `run()` signatures unchanged. Every item c
 - [ ] **GATE-02**: `build-perf-gate` is green, by fixing the regression or by a baseline captured on the CI runner with the reason recorded
 - [x] **GATE-03**: `cargo clippy --all-targets --no-default-features -- -D warnings` passes and CI runs it
 - [x] **GATE-04**: `test_suite_s` is report-only in `build-perf-gate`: printed, never a failure
+
+### Flaky test (#313)
+
+- [ ] **TEST-01**: `adaptive_prices_the_refined_objective_on_the_own_violation` passes in at least 1000 runs in a row with its cause known and fixed, without a wider tolerance, `#[ignore]` or retries
 
 ### Per-run RNG review findings (#305)
 
@@ -145,6 +149,7 @@ Each one is reproduced first with a failing test and fixed without breaking the 
 | OPC-03 | Phase 95 | Complete |
 | GATE-03 | Phase 96 | Complete |
 | GATE-04 | Phase 96 | Complete |
+| TEST-01 | Phase 96.1 | Pending |
 | REV-01 | Phase 97 | Pending |
 | REV-02 | Phase 97 | Pending |
 | REV-03 | Phase 97 | Pending |
@@ -170,12 +175,12 @@ Each one is reproduced first with a failing test and fixed without breaking the 
 | REL-01 | Phase 104 | Pending |
 
 **Coverage:**
-- v1 requirements: 48 total (RUN 7, RNG 6, REV 5, DEF 5, CON 4, MSRV 3, GATE 4, OPC 3, STOP 3, MOF 2, WARM 2, EVAL 2, LOOP 1, REL 1)
-- Mapped to phases: 48
+- v1 requirements: 49 total (RUN 7, RNG 6, REV 5, DEF 5, CON 4, MSRV 3, GATE 4, OPC 3, STOP 3, MOF 2, WARM 2, EVAL 2, LOOP 1, REL 1, TEST 1)
+- Mapped to phases: 49
 - Unmapped: 0 ✓
 
 Phase 93 owns the per-run RNG context and the compatibility shim (RNG-01, RNG-02, RNG-05, RNG-06); Phase 94 extends it to `IslandGa`, `Nsga2Ga` and island NSGA-II (RNG-03, RNG-04) and re-checks cross-run isolation on those engines. RNG-06's CHANGELOG/MIGRATION entry is written in Phase 93 and extended in Phase 94.
 
 ---
 *Requirements defined: 2026-12-20*
-*Last updated: 2026-12-24 (28 requirements for Phases 95-104, 14 of them added with #308-#312 and the close-out)*
+*Last updated: 2026-12-25 (TEST-01 added for #313, Phase 96.1)*
