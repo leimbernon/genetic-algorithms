@@ -572,10 +572,24 @@ Plans:
   - The standard and lexicase run loops are still separate here (merged in Phase 102): a fix in the `Ga` run loop goes into both, with a pin for each path.
   - Verifying this phase closes #306.
 
-**Plans**: 0 plans
+**Plans**: 0/8 plans executed
 
 Plans:
-- [ ] TBD (run /gsd-plan-phase 98 to break down)
+**Wave 1**
+- [ ] 98-01-PLAN.md — Tracer: `Ga` runs `MultiUniqueChromosome` with a template, from the random start and with `MultiGroupPmx`; Swap and Inversion stay inside a group (DEF-01, starts with a decision about the builder name)
+- [ ] 98-03-PLAN.md — `CmaObserver`, `PsoObserver` and `EdaObserver` called by their engines (DEF-02)
+- [ ] 98-04-PLAN.md — Roulette and stochastic universal sampling with zero or negative fitness (DEF-03)
+- [ ] 98-05-PLAN.md — Exact hypervolume for 2 or more objectives and `SmsEmoaGa` with 3 (DEF-04)
+- [ ] 98-06-PLAN.md — `learning_rate` and `c` of `AosStrategy` scale the step (DEF-05)
+
+**Wave 2** *(blocked on 98-01)*
+- [ ] 98-02-PLAN.md — The template at every creation site of both run loops, `MultiGroupOx` and `Rejuvenate`, `Insertion` rejected (DEF-01)
+
+**Wave 3** *(blocked on 98-01 and 98-02)*
+- [ ] 98-08-PLAN.md — Guides for `MultiUniqueChromosome` in `Ga`: runnable example, operators, limits (DEF-01)
+
+**Wave 4** *(blocked on Waves 1 to 3)*
+- [ ] 98-07-PLAN.md — Deprecate `MultiCaseFitness` and `GroupAware`, CHANGELOG, MIGRATION, phase gate and public API check (DEF-01 to DEF-05)
 
 ### Phase 99: Multi-Objective Fitness as Closures
 
