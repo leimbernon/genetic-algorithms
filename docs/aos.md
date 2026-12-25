@@ -20,11 +20,13 @@ This module is pure data arithmetic — no `Instant`, no `rayon`, no `std::sync:
 
 | Variant | Parameters | Description |
 |---------|-----------|-------------|
-| `ProbabilityMatching { alpha, learning_rate }` | alpha=0.8, learning_rate=0.3 (default) | Moves probabilities towards the rewards at the rate `alpha`. `learning_rate` has no effect. |
-| `AdaptivePursuit { beta, c }` | beta=0.5, c=1.5 (default) | Pursues the best arm at the rate `beta`. Faster than PM. `c` has no effect. |
+| `ProbabilityMatching { alpha, learning_rate }` | alpha=0.8, learning_rate=0.3 (default) | Moves probabilities towards the rewards. `alpha` is the rate and `learning_rate` scales it: the step is `alpha * learning_rate`, `0.24` with the defaults. |
+| `AdaptivePursuit { beta, c }` | beta=0.5, c=1.5 (default) | Pursues the best arm at the rate `beta`. Faster than PM. `c` scales it: the step is `min(beta * c, 1.0)`, `0.75` with the defaults. A step of `1.0` moves an arm exactly to its target. |
 | `MultiArmedBandit { c, epsilon }` | c=1.0, epsilon=0.1 (default) | UCB1 with epsilon-greedy. Balances exploration via confidence bounds. |
 
 Convenience constructors: `AosStrategy::pm_default()`, `AosStrategy::ap_default()`, `AosStrategy::mab_default()`.
+
+> **Changed in 3.2.0.** Before 3.2.0 `learning_rate` and `c` were ignored: the step of PM was `alpha` and the step of AP was `beta`. From 3.2.0 on both are used, so seeded runs with a portfolio give other results once the exploration phase (half the reward window) is over. `pm_default()` is also the strategy of every portfolio that sets none, so those runs change too. Runs with `MultiArmedBandit` do not change. To get the old behaviour back, set `learning_rate = 1.0` for PM and `c = 1.0` for AP, for example `AosStrategy::ProbabilityMatching { alpha: 0.8, learning_rate: 1.0 }` and `AosStrategy::AdaptivePursuit { beta: 0.5, c: 1.0 }`.
 
 ### AosState
 

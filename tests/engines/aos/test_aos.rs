@@ -551,7 +551,7 @@ fn aos_seeded_run(strategy: AosStrategy) -> u64 {
 
 /// The fingerprints of `aos_seeded_run`. See the notes on each row.
 #[cfg(target_pointer_width = "64")]
-const AOS_RUN_PINS: [(&str, AosStrategy, u64); 3] = [
+const AOS_RUN_PINS: [(&str, AosStrategy, u64); 4] = [
     // The value `pm_default()` gave before learning_rate was used (step alpha alone).
     (
         "pm alpha 0.8, learning_rate 1.0",
@@ -570,10 +570,17 @@ const AOS_RUN_PINS: [(&str, AosStrategy, u64); 3] = [
         },
         0x4a5b182463d0c8da,
     ),
+    // The value `ap_default()` gave before c was used (step beta alone).
+    (
+        "ap beta 0.5, c 1.0",
+        AosStrategy::AdaptivePursuit { beta: 0.5, c: 1.0 },
+        0xba0c7b460c5e2cb6,
+    ),
+    // The new value of `ap_default()` (step 0.75). Changed on purpose, D-13.
     (
         "ap_default",
         AosStrategy::AdaptivePursuit { beta: 0.5, c: 1.5 },
-        0xba0c7b460c5e2cb6,
+        0x5e85a8ae6d56fc3b,
     ),
 ];
 

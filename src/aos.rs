@@ -45,7 +45,10 @@ pub enum AosStrategy {
     AdaptivePursuit {
         /// Pursuit rate.
         beta: f64,
-        /// Scaling factor.
+        /// Scales `beta`: the step of each update is `min(beta * c, 1.0)`
+        /// (`0.5 * 1.5 = 0.75` with the defaults). `1.0` gives the step `beta`
+        /// alone, which is what versions before 3.2.0 always did. A step of
+        /// `1.0` moves an arm exactly to its target, never past it.
         c: f64,
     },
     /// Multi-Armed Bandit with UCB1 and ε-greedy.
@@ -270,8 +273,8 @@ impl AosState {
     /// `[P_MIN, 1.0]` where `P_MIN = 1.0 / (num_arms * 1.5)`, then normalized.
     ///
     /// For **AP**: the best arm's probability is pursued toward 0.9; all other
-    /// arms are driven toward `0.1 / (num_arms - 1)`. Clamped to `[0.01, 0.99]`
-    /// then normalized.
+    /// arms are driven toward `0.1 / (num_arms - 1)`. Every arm moves by the step
+    /// `min(beta * c, 1.0)`. Clamped to `[0.01, 0.99]` then normalized.
     ///
     /// **MAB**: no probability update needed (UCB handles exploration).
     pub fn update(&mut self) {
@@ -282,8 +285,8 @@ impl AosState {
             } => {
                 self.update_pm(alpha * learning_rate);
             }
-            AosStrategy::AdaptivePursuit { beta, c: _ } => {
-                self.update_ap(beta);
+            AosStrategy::AdaptivePursuit { beta, c } => {
+                self.update_ap((beta * c).min(1.0));
             }
             AosStrategy::MultiArmedBandit { .. } => {
                 // MAB: UCB handles exploration naturally — no probability update needed
@@ -306,8 +309,8 @@ impl AosState {
         self.normalize_probabilities();
     }
 
-    /// AP probability update.
-    fn update_ap(&mut self, beta: f64) {
+    /// AP probability update with the given `step` (`min(beta * c, 1.0)`).
+    fn update_ap(&mut self, step: f64) {
         // Find the arm with the highest mean reward
         let best_idx = (0..self.num_arms)
             .max_by(|&a, &b| {
@@ -323,11 +326,11 @@ impl AosState {
             if i == best_idx {
                 let target = 0.9;
                 self.probabilities[i] =
-                    self.probabilities[i] + beta * (target - self.probabilities[i]);
+                    self.probabilities[i] + step * (target - self.probabilities[i]);
             } else {
                 let target = 0.1 / (n - 1.0);
                 self.probabilities[i] =
-                    self.probabilities[i] + beta * (target - self.probabilities[i]);
+                    self.probabilities[i] + step * (target - self.probabilities[i]);
             }
             self.probabilities[i] = self.probabilities[i].clamp(0.01, 0.99);
         }
