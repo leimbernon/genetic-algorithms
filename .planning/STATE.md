@@ -5,16 +5,16 @@ milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 98
 current_phase_name: Pre-Release Audit Defects
 status: executing
-stopped_at: Phase 98 context gathered
-last_updated: "2026-12-25T13:32:27.368Z"
+stopped_at: Completed 98-03-PLAN.md
+last_updated: "2026-12-25T13:44:37.343Z"
 last_activity: 2026-12-25
-last_activity_desc: Phase 97 complete, transitioned to Phase 98
-state_head: 901db81fa583524de1f1c1cc9f00ee4fb2cd3264
+last_activity_desc: Phase 98 execution started
+state_head: fa6e16cc63629cb6440071aa7b7eb3d51c43460b
 progress:
   total_phases: 16
   completed_phases: 9
   total_plans: 33
-  completed_plans: 25
+  completed_plans: 26
   percent: 56
 ---
 
@@ -29,10 +29,10 @@ See: .planning/PROJECT.md (updated 2026-12-25)
 
 ## Current Position
 
-Phase: 98 (Pre-Release Audit Defects) — READY TO EXECUTE
-Plan: Not started
+Phase: 98 (Pre-Release Audit Defects) — EXECUTING
+Plan: 2 of 8
 Status: Ready to execute
-Last activity: 2026-12-25 — Phase 97 complete, transitioned to Phase 98
+Last activity: 2026-12-25 — Phase 98 execution started
 
 Progress: [██████░░░░] 56%
 
@@ -119,9 +119,9 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-25T12:39:31.349Z
-Stopped at: Phase 98 context gathered
-Resume file: .planning/phases/98-pre-release-audit-defects/98-CONTEXT.md
+Last session: 2026-12-25T13:44:37.090Z
+Stopped at: Completed 98-03-PLAN.md
+Resume file: None
 
 Next: `/gsd-plan-phase 98`
 
@@ -154,6 +154,7 @@ Next: `/gsd-plan-phase 98`
 | Phase 96 P02 | 13 min | 2 tasks | 6 files |
 | Phase 97 P01 | 5 min | 3 tasks | 4 files |
 | Phase 97 P02 | 10 min | 2 tasks | 4 files |
+| Phase 98 P03 | 55 min | 3 tasks | 9 files |
 
 ## Decisions
 
@@ -194,3 +195,6 @@ Next: `/gsd-plan-phase 98`
 - [Phase 97]: 97-01: migration pins use a binary fixture (4 islands, FullyConnected), captured before the D-08 refactor; PIN_ISLAND_NSGA2_NOISY added so the refactor is guarded by a pin that reaches island/nsga2.rs
 - [Phase 97]: 97-01: zdt1 golden compares the count line and 10 sampled front points to 4 decimals (10 of 100 points); limit stated in the file comment
 - [Phase 97]: WR-01 is closed by documentation: rayon gives the engine no way to set the context of a job it did not create; the workaround is a separate rayon pool for the other make_rng() work
+- [Phase 98]: CmaEngine, PsoEngine, EdaEngine and EdaRealEngine take their specific observer in a second slot (with_cma_observer, with_pso_observer, with_eda_observer); AllObserver unchanged (98-03, D-18)
+- [Phase 98]: CMA condition number is (d_max/d_min)^2 from the last decomposition; eigendecomposition hook not called on wasm32 (98-03, D-19)
+- [Phase 98]: PSO hook order per generation: personal bests in the sweep, velocity once, global best before on_new_best (98-03)
