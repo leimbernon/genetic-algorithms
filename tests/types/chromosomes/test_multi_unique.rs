@@ -247,3 +247,82 @@ fn groups_is_arc_shared() {
         "Cloned chromosome should share the same Arc<[T]> allocation for groups"
     );
 }
+
+// -- Groups kept through a run (Phase 98, DEF-01) --
+
+/// Builds a parent with the given groups whose genes sit in the given order.
+/// `order[g]` lists, for group `g`, the indices into its alphabet in DNA order.
+fn grouped_parent(
+    groups: &[Vec<i32>],
+    order: &[Vec<usize>],
+    fitness: f64,
+    age: usize,
+) -> MultiUniqueChromosome<i32> {
+    let mut c = MultiUniqueChromosome::<i32>::new(groups.to_vec());
+    let dna: Vec<UniqueGenotype<i32>> = groups
+        .iter()
+        .zip(order)
+        .flat_map(|(alphabet, idx)| {
+            idx.iter()
+                .map(|&i| UniqueGenotype::new(i as i32, alphabet[i]))
+        })
+        .collect();
+    c.set_dna(Cow::Owned(dna));
+    c.set_fitness(fitness);
+    c.set_age(age);
+    c
+}
+
+/// The children of `multi_group_pmx` keep the groups of their parents, and start unevaluated.
+#[test]
+fn kept_groups_pmx_children() {
+    use genetic_algorithms::operations::crossover::multi_group_pmx::multi_group_pmx;
+
+    let groups = vec![vec![0, 1, 2], vec![10, 11, 12], vec![100, 200]];
+    let p1 = grouped_parent(&groups, &[vec![0, 1, 2], vec![2, 0, 1], vec![1, 0]], 5.0, 3);
+    let p2 = grouped_parent(&groups, &[vec![2, 1, 0], vec![0, 1, 2], vec![0, 1]], 5.0, 3);
+
+    let children = multi_group_pmx(&p1, &p2).expect("parents with groups must cross");
+    assert_eq!(children.len(), 2);
+    for child in &children {
+        assert_eq!(child.group_ranges(), p1.group_ranges(), "child lost its groups");
+        assert_eq!(child.dna().len(), p1.dna().len());
+        assert!(child.fitness().is_nan(), "child must start unevaluated");
+        assert_eq!(child.age(), 0, "child must start at age 0");
+    }
+}
+
+/// A run without a template fails with a `ConfigurationError` that names the builder.
+/// `build()` still accepts the configuration.
+#[test]
+fn kept_groups_missing_template_error() {
+    let mut ga = make_ga(Crossover::MultiGroupPmx, Mutation::Swap).expect("build() must accept it");
+    match ga.run() {
+        Err(GaError::ConfigurationError(msg)) => assert!(
+            msg.contains("with_chromosome_template"),
+            "the error must name the builder, got: {msg}"
+        ),
+        Err(other) => panic!("expected ConfigurationError, got {other:?}"),
+        Ok(_) => panic!("a run without groups must not succeed"),
+    }
+}
+
+/// DNA with fewer genes than the groups cover is an error, never a panic.
+#[test]
+fn kept_groups_wrong_dna_length() {
+    use genetic_algorithms::operations::crossover::multi_group_pmx::multi_group_pmx;
+
+    let groups = vec![vec![0, 1, 2], vec![10, 11, 12]];
+    let p1 = grouped_parent(&groups, &[vec![0, 1, 2], vec![2, 0, 1]], f64::NAN, 0);
+    let p2 = grouped_parent(&groups, &[vec![2, 1, 0], vec![0, 1, 2]], f64::NAN, 0);
+    let mut short_1 = p1.clone();
+    let mut short_2 = p2.clone();
+    short_1.set_dna(Cow::Owned(p1.dna()[..4].to_vec()));
+    short_2.set_dna(Cow::Owned(p2.dna()[..4].to_vec()));
+
+    let result = multi_group_pmx(&short_1, &short_2);
+    assert!(
+        matches!(result, Err(GaError::ConfigurationError(_))),
+        "expected ConfigurationError for DNA shorter than its groups"
+    );
+}
