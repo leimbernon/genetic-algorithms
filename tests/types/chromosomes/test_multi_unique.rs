@@ -398,9 +398,15 @@ fn assert_groups_kept_after_run(
     check(&population.best_chromosome, "best_chromosome");
 }
 
-/// A run with a template and `MultiGroupPmx` keeps one valid permutation per group.
+/// A run with a template keeps one valid permutation per group, for both crossovers that
+/// are valid for the type and both mutations, at the default mutation probability.
 #[test]
 fn kept_groups_full_run() {
-    // Swap still mixes groups until it becomes group-aware, so the mutation is off here.
-    assert_groups_kept_after_run(Crossover::MultiGroupPmx, Mutation::Swap, Some(0.0));
+    for crossover in [Crossover::MultiGroupPmx, Crossover::Clone] {
+        for mutation in [Mutation::Swap, Mutation::Inversion] {
+            assert_groups_kept_after_run(crossover, mutation, None);
+            // Every offspring mutates, so the mutation is certainly exercised.
+            assert_groups_kept_after_run(crossover, mutation, Some(1.0));
+        }
+    }
 }

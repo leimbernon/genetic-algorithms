@@ -703,7 +703,7 @@ fn groupless_mutation_pins() {
     let mut failures = Vec::new();
     for (label, mutation, pin) in GROUPLESS_MUTATION_PINS {
         for &n in &POOLS {
-            let got = on_pool(n, || swap_run(mutation.clone(), 42));
+            let got = on_pool(n, || swap_run(mutation, 42));
             if got != pin {
                 failures.push(format!(
                     "{label}: pool of {n}: got {got:#018x}, pin {pin:#018x}"
