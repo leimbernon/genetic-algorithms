@@ -26,14 +26,18 @@
 //!
 //! ## When to Use
 //!
-//! - **Problem type:** Multi-objective (2 objectives)
+//! - **Problem type:** Multi-objective (2 or more objectives)
 //! - **Variable type:** Continuous (real-valued), binary
 //! - **Population structure:** Single population, steady-state
 //! - **Key strength:** Hypervolume-based selection naturally balances
 //!   convergence and diversity without requiring additional diversity
 //!   preservation mechanisms.
-//! - **Key weakness:** The hypervolume is computed for 2 objectives only.
-//!   Needs a reference point worse than the solutions in every objective.
+//! - **Key weakness:** The exact hypervolume gets expensive as objectives are
+//!   added: its cost grows as O(n^(d-1) log n) for `n` points and `d`
+//!   objectives, and every generation computes it once for the worst front and
+//!   once more without each of that front's points. With more than 4 or 5
+//!   objectives, NSGA-III or MOEA/D suit better. Needs a reference point worse
+//!   than the solutions in every objective.
 //!
 //! ## Quick Reference
 //!
@@ -41,7 +45,7 @@
 //!
 //! | Parameter | Type | Default | Description |
 //! |-----------|------|---------|-------------|
-//! | `num_objectives` | `usize` | `2` | Number of objectives; only 2 works. |
+//! | `num_objectives` | `usize` | `2` | Number of objectives (2 or more). |
 //! | `population_size` | `usize` | `100` | Population size (≥ 2). |
 //! | `max_generations` | `usize` | `250` | Maximum generations. |
 //! | `init_fn` | `Fn` | — | Chromosome initialisation. |
@@ -92,7 +96,7 @@
 //! | Selection | Hypervolume contribution | I_eps+ indicator fitness |
 //! | Indicator | Hypervolume (quality metric) | Additive epsilon (dominance shift) |
 //! | Reference point | Required (auto or explicit) | Not needed |
-//! | Objectives | 2 | 2+ (pairwise O(N²)) |
+//! | Objectives | 2+ (cost grows quickly with each one) | 2+ (pairwise O(N²)) |
 //! | Environmental sel. | One removal per gen | Iterative removal + recalculation |
 //!
 //! ## References
