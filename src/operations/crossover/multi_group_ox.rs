@@ -4,11 +4,13 @@
 //! `parent.group_ranges()` (a default method on `LinearChromosome` that
 //! `MultiUniqueChromosome<T>` overrides). No gene ever crosses a group boundary
 //! in the produced children — each group's permutation is recombined in isolation.
+//! The children keep the groups of their parents.
 //!
 //! # Semantics
 //!
 //! Both parents must share the same group structure (equal `group_ranges()` results).
 //! If the groups are empty, an error is returned (no silent no-op — RESEARCH Pitfall 7).
+//! The DNA of both parents must have exactly as many genes as their groups cover.
 //!
 //! Random crossover point pairs are sampled independently per group — ensuring
 //! each group-level OX gets a locally valid pair of positions.
@@ -17,7 +19,6 @@ use crate::error::GaError;
 use crate::operations::crossover::order::ox_build_child;
 use crate::traits::LinearChromosome;
 use rand::Rng;
-use std::borrow::Cow;
 
 /// Multi-group Order Crossover (OX).
 ///
@@ -25,12 +26,14 @@ use std::borrow::Cow;
 /// `parent_1.group_ranges()`. For each group, two random crossover positions
 /// within the group's length are selected. Returns two children whose DNA is
 /// the concatenation of group-local OX results — no gene migrates across group
-/// boundaries.
+/// boundaries. Each child starts as a clone of its parent, so it keeps the groups,
+/// with NaN fitness and age 0.
 ///
 /// # Errors
 ///
 /// - `GaError::ConfigurationError` — if `parent_1.group_ranges()` is empty (chromosome
-///   has no groups) or if the two parents have different group structures.
+///   has no groups), if the two parents have different group structures, or if the DNA
+///   of a parent does not have as many genes as its groups cover.
 ///
 /// # Group size handling
 ///
@@ -57,8 +60,10 @@ pub fn multi_group_ox<U: LinearChromosome>(parent_1: &U, parent_2: &U) -> Result
 
     if groups.is_empty() {
         return Err(GaError::ConfigurationError(
-            "MultiUniqueChromosome must have at least one group for multi-group OX crossover. \
-             Check that group alphabets were supplied when constructing the chromosome."
+            "MultiGroupOx needs chromosomes with groups, but this chromosome has none. \
+             Call Ga::with_chromosome_template(MultiUniqueChromosome::new(groups)) so that \
+             every individual gets its groups. Only Ga supports chromosomes with groups; \
+             the other engines do not."
                 .to_string(),
         ));
     }
@@ -68,7 +73,9 @@ pub fn multi_group_ox<U: LinearChromosome>(parent_1: &U, parent_2: &U) -> Result
     if groups != p2_groups {
         return Err(GaError::ConfigurationError(format!(
             "MultiGroupOx: parents have different group structures. \
-             Parent 1 groups: {:?}, Parent 2 groups: {:?}",
+             Parent 1 groups: {:?}, Parent 2 groups: {:?}. \
+             Ga::with_chromosome_template gives the same groups to every individual; \
+             the other engines do not support chromosomes with groups.",
             groups, p2_groups
         )));
     }
@@ -76,8 +83,22 @@ pub fn multi_group_ox<U: LinearChromosome>(parent_1: &U, parent_2: &U) -> Result
     let p1_dna = parent_1.dna();
     let p2_dna = parent_2.dna();
 
-    let mut child_dna_1 = p1_dna.to_vec();
-    let mut child_dna_2 = p2_dna.to_vec();
+    // The groups cover DNA[0..=end of the last group]; a shorter or longer DNA would
+    // make the slices below fail (T-98-05).
+    let covered = groups.last().map_or(0, |&(_, end)| end + 1);
+    if p1_dna.len() != covered || p2_dna.len() != covered {
+        return Err(GaError::ConfigurationError(format!(
+            "MultiGroupOx: the groups cover {} genes, but parent 1 has {} and parent 2 has {}. \
+             The initialization function must return one permutation per group, concatenated.",
+            covered,
+            p1_dna.len(),
+            p2_dna.len()
+        )));
+    }
+
+    // Each child starts as a clone of its parent, so it keeps the groups.
+    let mut child_1 = parent_1.clone();
+    let mut child_2 = parent_2.clone();
 
     let mut rng = crate::rng::make_rng();
 
@@ -121,14 +142,14 @@ pub fn multi_group_ox<U: LinearChromosome>(parent_1: &U, parent_2: &U) -> Result
             p1_pos,
             p2_pos,
         )?;
-        child_dna_1[*start..=*end].clone_from_slice(&slice_1);
-        child_dna_2[*start..=*end].clone_from_slice(&slice_2);
+        child_1.dna_mut()[*start..=*end].clone_from_slice(&slice_1);
+        child_2.dna_mut()[*start..=*end].clone_from_slice(&slice_2);
     }
 
-    let mut child_1 = U::new();
-    let mut child_2 = U::new();
-    child_1.set_dna(Cow::Owned(child_dna_1));
-    child_2.set_dna(Cow::Owned(child_dna_2));
+    child_1.set_fitness(f64::NAN);
+    child_2.set_fitness(f64::NAN);
+    child_1.set_age(0);
+    child_2.set_age(0);
 
     Ok(vec![child_1, child_2])
 }

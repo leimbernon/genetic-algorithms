@@ -31,7 +31,17 @@
 //! | Category | Allowed |
 //! |----------|---------|
 //! | Crossover | `MultiGroupPmx`, `MultiGroupOx`, `Clone`, `Rejuvenate` |
-//! | Mutation | `Insertion`, `Swap`, `Inversion` |
+//! | Mutation | `Swap`, `Inversion` |
+//!
+//! `Insertion` is **not** valid: it adds a gene, which breaks the groups. `Swap` and
+//! `Inversion` stay inside one group of a chromosome with groups.
+//!
+//! # Engine support
+//!
+//! Only [`Ga`](crate::ga::Ga) runs this type, and it needs a template, because a
+//! chromosome created by `new()` has no groups: give it one with
+//! [`Ga::with_chromosome_template`](crate::ga::Ga::with_chromosome_template). No other
+//! engine (`IslandGa`, `Nsga2Ga`, `IslandNsga2Ga`) supports chromosomes with groups.
 
 use crate::configuration::GaConfiguration;
 use crate::error::GaError;
@@ -59,7 +69,14 @@ use std::sync::Arc;
 /// # OperatorCompat restriction
 ///
 /// Only `MultiGroupPmx`, `MultiGroupOx`, `Clone`, and `Rejuvenate` crossovers are
-/// valid. Standard `Pmx` and `Order` are rejected at `Ga::build()` time.
+/// valid, and only the `Swap` and `Inversion` mutations. Standard `Pmx` and `Order`, and
+/// `Insertion` (it adds a gene and breaks the groups), are rejected at `Ga::build()` time.
+///
+/// # Engine support
+///
+/// Only [`Ga`](crate::ga::Ga) runs this type, and it needs
+/// [`Ga::with_chromosome_template`](crate::ga::Ga::with_chromosome_template) with a
+/// chromosome that has its groups. No other engine supports chromosomes with groups.
 ///
 /// # Examples
 ///
@@ -202,7 +219,7 @@ impl<T: Sync + Send + Clone + Default + Debug + 'static> OperatorCompat
     }
 
     fn valid_mutations() -> Option<&'static [Mutation]> {
-        Some(&[Mutation::Insertion, Mutation::Swap, Mutation::Inversion])
+        Some(&[Mutation::Swap, Mutation::Inversion])
     }
 }
 
