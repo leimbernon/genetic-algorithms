@@ -59,12 +59,9 @@ pub(crate) fn factory_for<U: ChromosomeT>(
     num_parents: usize,
     goal: Goal,
 ) -> Result<Vec<Vec<usize>>, GaError> {
-    let mut scored: Vec<Scored> = chromosomes
+    let mut scores: Vec<f64> = chromosomes
         .iter()
-        .map(|c| Scored {
-            score: goal.score(c.fitness()),
-            cases: Vec::new(),
-        })
+        .map(|c| goal.score(c.fitness()))
         .collect();
     // These two need positive weights, and the scores of the other goals are negative.
     if goal.problem_solving != ProblemSolving::Maximization
@@ -73,8 +70,15 @@ pub(crate) fn factory_for<U: ChromosomeT>(
             Selection::RouletteWheel | Selection::StochasticUniversalSampling
         )
     {
-        scores_to_weights(&mut scored);
+        scores_to_weights(&mut scores);
     }
+    let scored: Vec<Scored> = scores
+        .into_iter()
+        .map(|score| Scored {
+            score,
+            cases: Vec::new(),
+        })
+        .collect();
     super::factory(&scored, configuration, number_of_threads, num_parents)
 }
 
@@ -100,16 +104,19 @@ pub(crate) fn factory_lexicase_for<U: VectorFitness>(
 /// Replaces each score by its distance to the worst finite one, as a fraction of the widest
 /// distance. The worst individual weighs 0. When all are equal, they all weigh the same.
 /// NaN is left alone, for the factory to report.
-fn scores_to_weights(scored: &mut [Scored]) {
-    let finite = || scored.iter().map(|s| s.score).filter(|s| s.is_finite());
+///
+/// The proportionate operators use it too, when a fitness is negative or the total is not
+/// positive.
+pub(super) fn scores_to_weights(scores: &mut [f64]) {
+    let finite = || scores.iter().copied().filter(|s| s.is_finite());
     let worst = finite().fold(f64::INFINITY, f64::min);
     let span = finite().fold(f64::NEG_INFINITY, f64::max) - worst;
     let uniform = !(span > 0.0 && span.is_finite());
-    for s in scored.iter_mut().filter(|s| !s.score.is_nan()) {
-        s.score = if uniform {
+    for s in scores.iter_mut().filter(|s| !s.is_nan()) {
+        *s = if uniform {
             1.0
         } else {
-            ((s.score - worst) / span).clamp(0.0, 1.0)
+            ((*s - worst) / span).clamp(0.0, 1.0)
         };
     }
 }
@@ -188,7 +195,18 @@ mod tests {
 
     #[test]
     fn roulette_copes_with_equal_infinite_and_huge_fitness() {
-        let goal = Goal::from(ProblemSolving::Minimization);
+        for goal in [
+            Goal::from(ProblemSolving::Minimization),
+            Goal {
+                problem_solving: ProblemSolving::FixedFitness,
+                target: Some(0.0),
+            },
+        ] {
+            roulette_copes_for(goal);
+        }
+    }
+
+    fn roulette_copes_for(goal: Goal) {
         for method in [
             Selection::RouletteWheel,
             Selection::StochasticUniversalSampling,
