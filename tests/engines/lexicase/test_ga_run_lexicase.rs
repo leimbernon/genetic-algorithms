@@ -1000,8 +1000,10 @@ fn template_reaches_refilled_individuals() {
             ChromosomeLength::Fixed(4),
             ChromosomeLength::Variable { min: 2, max: 6 },
         ] {
-            let mut template = MultiCaseChromosome::default();
-            template.fitness_fn = FitnessFnWrapper::new(|_| MARK);
+            let template = MultiCaseChromosome {
+                fitness_fn: FitnessFnWrapper::new(|_| MARK),
+                ..Default::default()
+            };
 
             let selection = if lexicase {
                 Selection::Lexicase
