@@ -210,8 +210,8 @@ impl AosState {
     /// Roulette-wheel selection over `self.probabilities`.
     fn roulette_wheel_select(&self, rng: &mut impl Rng) -> usize {
         let prob_sum: f64 = self.probabilities.iter().sum();
-        if prob_sum <= 0.0 {
-            // Degenerate case: uniform fallback
+        if !(prob_sum > 0.0 && prob_sum.is_finite()) {
+            // Degenerate case: uniform fallback. A non-finite parameter or reward makes the sum NaN.
             return rng.random_range(0..self.num_arms);
         }
         let r = rng.random_range(0.0..prob_sum);

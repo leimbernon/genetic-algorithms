@@ -647,3 +647,23 @@ fn test_aos_serde_state_roundtrip() {
         "Deserialized state select_operator returns valid index"
     );
 }
+
+#[test]
+fn aos_non_finite_parameters_do_not_panic() {
+    for bad in [f64::NAN, f64::INFINITY] {
+        for strategy in [
+            AosStrategy::ProbabilityMatching {
+                alpha: 0.8,
+                learning_rate: bad,
+            },
+            AosStrategy::AdaptivePursuit { beta: 0.5, c: bad },
+        ] {
+            let mut state = AosState::new(2, strategy, 10);
+            // The rewards equal the probabilities: an infinite step times 0 is NaN.
+            state.record_rewards(&[(0, 0.5), (1, 0.5)]);
+            state.update();
+            let mut rng = make_rng();
+            assert!(state.select_operator(&mut rng, 100) < 2);
+        }
+    }
+}

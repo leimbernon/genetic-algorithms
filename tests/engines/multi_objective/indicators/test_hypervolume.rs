@@ -170,3 +170,17 @@ fn test_hypervolume_dimension_mismatch() {
         Err(GaError::InvalidIndicatorConfiguration(_))
     ));
 }
+
+#[test]
+fn test_hypervolume_rejects_nan() {
+    for (points, reference) in [
+        (vec![vec![1.0, f64::NAN]], vec![2.0, 2.0]),
+        (vec![vec![1.0, 1.0, f64::NAN]], vec![2.0, 2.0, 2.0]),
+        (vec![vec![1.0, 1.0]], vec![2.0, f64::NAN]),
+    ] {
+        assert!(matches!(
+            hypervolume(&points, &reference),
+            Err(GaError::InvalidIndicatorConfiguration(_))
+        ));
+    }
+}

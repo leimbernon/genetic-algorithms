@@ -332,6 +332,23 @@ fn kept_groups_wrong_dna_length() {
     );
 }
 
+#[test]
+fn kept_groups_pmx_rejects_groups_with_other_ids() {
+    use genetic_algorithms::operations::crossover::multi_group_pmx::multi_group_pmx;
+
+    let gene = |id: i32| UniqueGenotype::new(id, id);
+    let mut p1 = MultiUniqueChromosome::<i32>::new(vec![vec![0, 1, 2]]);
+    let mut p2 = p1.clone();
+    p1.set_dna(Cow::Owned(vec![gene(0), gene(1), gene(2)]));
+    // Id 7 is not in the first parent, so the parents are no permutations of each other.
+    p2.set_dna(Cow::Owned(vec![gene(0), gene(1), gene(7)]));
+
+    assert!(matches!(
+        multi_group_pmx(&p1, &p2),
+        Err(GaError::CrossoverError(_))
+    ));
+}
+
 /// The two alphabets of `kept_groups_full_run`.
 fn two_alphabets() -> (Vec<i32>, Vec<i32>) {
     ((0..5).collect(), (10..15).collect())

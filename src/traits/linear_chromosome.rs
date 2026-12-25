@@ -119,6 +119,9 @@ pub trait LinearChromosome: ChromosomeT {
     /// Default implementation returns an empty `Vec`, meaning the chromosome has
     /// no group structure. Override this method in group-aware chromosome types
     /// (e.g., `MultiUniqueChromosome<T>`) to return the actual group boundaries.
+    /// The ranges are inclusive, in ascending order, do not overlap and cover the
+    /// whole DNA; the multi-group crossovers return an error for a DNA of any other
+    /// length.
     ///
     /// Used by `Crossover::MultiGroupPmx` and `Crossover::MultiGroupOx` to apply
     /// PMX/OX independently within each group slice, and by `Mutation::Swap` and

@@ -20,7 +20,7 @@
 
 use crate::error::GaError;
 use crate::operations::crossover::pmx::pmx_build_child;
-use crate::traits::LinearChromosome;
+use crate::traits::{GeneT, LinearChromosome};
 
 /// Multi-group Partially Mapped Crossover (PMX).
 ///
@@ -34,11 +34,8 @@ use crate::traits::LinearChromosome;
 /// - `GaError::ConfigurationError` — if `parent_1.group_ranges()` is empty (chromosome
 ///   has no groups), if the two parents have different group structures, or if the DNA
 ///   of a parent does not have as many genes as its groups cover.
-///
-/// # Panics
-///
-/// `pmx_build_child` panics if a gene ID in a parent slice does not appear in the
-/// other parent's slice (parents must be permutations within each group).
+/// - `GaError::CrossoverError` — if a group does not hold the same gene IDs in both
+///   parents (parents must be permutations within each group).
 ///
 /// # Examples
 ///
@@ -85,6 +82,23 @@ pub fn multi_group_pmx<U: LinearChromosome>(parent_1: &U, parent_2: &U) -> Resul
              The initialization function must return one permutation per group, concatenated.",
             covered, p1_len, p2_len
         )));
+    }
+
+    // `pmx_build_child` panics or never ends when an ID is missing in one of the parents.
+    let sorted_ids = |parent: &U, start: usize, end: usize| {
+        let mut ids: Vec<i32> = parent.dna()[start..=end].iter().map(|g| g.id()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    };
+    for &(start, end) in &groups {
+        if sorted_ids(parent_1, start, end) != sorted_ids(parent_2, start, end) {
+            return Err(GaError::CrossoverError(format!(
+                "MultiGroupPmx: the group at genes {}..={} does not hold the same gene IDs in \
+                 both parents. The initialization function must return one permutation per group.",
+                start, end
+            )));
+        }
     }
 
     // Each child starts as a clone of its parent, so it keeps the groups.

@@ -35,7 +35,7 @@ use std::cmp::Ordering;
 /// - Points have fewer than 2 objectives, or do not all have the same number
 /// - `reference_point` has a different number of objectives than the points
 /// - Any point is not strictly dominated by the reference point
-///   (i.e., for each dimension i: point\[i\] < reference_point\[i\])
+///   (i.e., for each dimension i: point\[i\] < reference_point\[i\]); a NaN never is
 ///
 /// # Panics
 ///
@@ -56,7 +56,7 @@ pub fn hypervolume(points: &[Vec<f64>], reference_point: &[f64]) -> Result<f64, 
         if point
             .iter()
             .zip(reference_point)
-            .any(|(value, bound)| value >= bound)
+            .any(|(value, bound)| value.is_nan() || bound.is_nan() || value >= bound)
         {
             return Err(GaError::InvalidIndicatorConfiguration(format!(
                 "Point {} {:?} must be strictly dominated by reference point {:?}",

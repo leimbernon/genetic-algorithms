@@ -34,6 +34,7 @@ use rand::Rng;
 /// - `GaError::ConfigurationError` — if `parent_1.group_ranges()` is empty (chromosome
 ///   has no groups), if the two parents have different group structures, or if the DNA
 ///   of a parent does not have as many genes as its groups cover.
+/// - `GaError::CrossoverError` — if gene IDs are not unique within a group slice.
 ///
 /// # Group size handling
 ///
@@ -50,11 +51,6 @@ use rand::Rng;
 /// let parent2 = Binary::new();
 /// let _ = multi_group_ox(&parent1, &parent2);
 /// ```
-///
-/// # Errors
-///
-/// `ox_build_child` returns `Err(GaError::CrossoverError)` if gene IDs are not
-/// unique within a group slice; this error is propagated to the caller.
 pub fn multi_group_ox<U: LinearChromosome>(parent_1: &U, parent_2: &U) -> Result<Vec<U>, GaError> {
     let groups = parent_1.group_ranges();
 

@@ -1350,7 +1350,7 @@ fn proportionate_weighs_by_distance_to_the_worst() {
         assert_eq!(counts[3], 0, "{method:?}: {counts:?}");
         assert!(counts[0] > counts[2], "{method:?}: {counts:?}");
         // With some values negative and a positive total, the worst one is still never chosen.
-        let counts = proportionate_counts(method, &[-1.0, 3.0, 4.0], 1500);
+        let counts = proportionate_counts(method, &[-1.0, 3.0, 4.0], 15_000);
         assert_eq!(counts[0], 0, "{method:?}: {counts:?}");
         assert!(counts[2] > counts[1], "{method:?}: {counts:?}");
     }

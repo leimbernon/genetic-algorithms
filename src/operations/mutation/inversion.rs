@@ -21,7 +21,8 @@ use rand::Rng;
 /// the group, so a group is chosen in proportion to its size, and the second index
 /// is drawn inside that group: the reversed range never leaves the group. A group
 /// of one gene stays as it is. Chromosomes without groups draw both indices over the
-/// whole DNA, exactly as before. A group that ends beyond the DNA is ignored.
+/// whole DNA, exactly as before. A group that ends beyond the DNA is cut at the last
+/// gene, and a gene beyond every group does not move.
 ///
 /// # Examples
 ///
@@ -48,8 +49,11 @@ pub fn inversion<U: LinearChromosome>(individual: &mut U) {
         .iter()
         .find(|(start, end)| (*start..=*end).contains(&index_1))
     {
-        Some(&(start, end)) if end < len => rng.random_range(start..=end),
-        _ => rng.random_range(0..len),
+        // A group that ends beyond the DNA is cut at the last gene.
+        Some(&(start, end)) => rng.random_range(start..=end.min(len - 1)),
+        None if ranges.is_empty() => rng.random_range(0..len),
+        // A gene beyond every group stays where it is.
+        None => index_1,
     };
     let (lower_index, higher_index) = if index_1 < index_2 {
         (index_1, index_2)

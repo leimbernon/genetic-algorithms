@@ -763,6 +763,8 @@ fn swap_and_inversion_group_short_dna() {
             let mut values: Vec<i32> = c.dna().iter().map(|g| g.value).collect();
             values.sort_unstable();
             assert_eq!(values, vec![0, 1, 2, 3], "{name} changed the set of genes");
+            // Position 3 is all there is of the second group, so its gene stays there.
+            assert_eq!(c.dna()[3].value, 3, "{name} moved a gene to another group");
         }
     }
 }
