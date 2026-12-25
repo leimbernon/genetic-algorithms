@@ -103,6 +103,8 @@ where
                 };
                 // In batch mode fitness_fn is None; ff_opt carries the optional reference
                 let ff = fitness_fn.cloned();
+                // Every individual starts as a blank clone of the template, when there is one.
+                let template = self.chromosome_template.as_ref();
 
                 // One stream per individual, keyed by its index (the length draw, `init_fn` and
                 // the fitness all draw from it). Outside a seeded run the fork is a no-op.
@@ -118,7 +120,7 @@ where
                             rng.random_range(min..=max)
                         };
                         let genes = init_fn(len, alleles_ref);
-                        let mut c = U::new();
+                        let mut c = crate::traits::common::blank_chromosome(template);
                         c.set_dna(std::borrow::Cow::Owned(genes));
                         if let Some(ref ff_arc) = ff {
                             let ff_clone = std::sync::Arc::clone(ff_arc);
@@ -138,7 +140,7 @@ where
                             rng.random_range(min..=max)
                         };
                         let genes = init_fn(len, alleles_ref);
-                        let mut c = U::new();
+                        let mut c = crate::traits::common::blank_chromosome(template);
                         c.set_dna(std::borrow::Cow::Owned(genes));
                         if let Some(ref ff_arc) = ff {
                             let ff_clone = std::sync::Arc::clone(ff_arc);
@@ -223,7 +225,8 @@ where
                     Some(&self.alleles)
                 },
             );
-            let mut new_chromosome = U::new();
+            let mut new_chromosome =
+                crate::traits::common::blank_chromosome(self.chromosome_template.as_ref());
             new_chromosome.set_dna(std::borrow::Cow::Owned(genes));
 
             // Check genotypic uniqueness against seed DNAs.

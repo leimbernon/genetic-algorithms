@@ -1979,6 +1979,8 @@ where
                                 Some(self.alleles.as_slice())
                             };
                             let ff = self.fitness_fn.as_ref().map(Arc::clone);
+                            // Regrown individuals start as blank clones of the template, when there is one.
+                            let template = self.chromosome_template.as_ref();
 
                             // For variable-length chromosomes, sample regrowth lengths from
                             // [min_observed, max_observed] of the surviving population.
@@ -2018,7 +2020,8 @@ where
                                         rng.random_range(min_obs..=max_obs)
                                     };
                                     let genes = init_fn(len, alleles_ref);
-                                    let mut new_chromosome = U::new();
+                                    let mut new_chromosome =
+                                        crate::traits::common::blank_chromosome(template);
                                     new_chromosome.set_dna(std::borrow::Cow::Owned(genes));
                                     if let Some(ref ff) = ff {
                                         let ff_clone = Arc::clone(ff);
@@ -2040,7 +2043,8 @@ where
                                         rng.random_range(min_obs..=max_obs)
                                     };
                                     let genes = init_fn(len, alleles_ref);
-                                    let mut new_chromosome = U::new();
+                                    let mut new_chromosome =
+                                        crate::traits::common::blank_chromosome(template);
                                     new_chromosome.set_dna(std::borrow::Cow::Owned(genes));
                                     if let Some(ref ff) = ff {
                                         let ff_clone = Arc::clone(ff);
@@ -2936,6 +2940,8 @@ where
                                 Some(self.alleles.as_slice())
                             };
                             let ff = self.fitness_fn.as_ref().map(Arc::clone);
+                            // Regrown individuals start as blank clones of the template, when there is one.
+                            let template = self.chromosome_template.as_ref();
 
                             // For variable-length chromosomes, sample regrowth lengths from
                             // [min_observed, max_observed] of the surviving population.
@@ -2975,7 +2981,8 @@ where
                                         rng.random_range(min_obs..=max_obs)
                                     };
                                     let genes = init_fn(len, alleles_ref);
-                                    let mut new_chromosome = U::new();
+                                    let mut new_chromosome =
+                                        crate::traits::common::blank_chromosome(template);
                                     new_chromosome.set_dna(std::borrow::Cow::Owned(genes));
                                     if let Some(ref ff) = ff {
                                         let ff_clone = Arc::clone(ff);
@@ -2997,7 +3004,8 @@ where
                                         rng.random_range(min_obs..=max_obs)
                                     };
                                     let genes = init_fn(len, alleles_ref);
-                                    let mut new_chromosome = U::new();
+                                    let mut new_chromosome =
+                                        crate::traits::common::blank_chromosome(template);
                                     new_chromosome.set_dna(std::borrow::Cow::Owned(genes));
                                     if let Some(ref ff) = ff {
                                         let ff_clone = Arc::clone(ff);
