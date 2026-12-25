@@ -1,25 +1,25 @@
-//! Group-aware chromosome trait for multi-group crossover dispatch.
+//! Group-aware chromosome trait (deprecated since 3.2.0).
 //!
 //! The [`GroupAware`] trait exposes a `group_ranges()` method that returns
 //! `(start, end)` index pairs for each independent permutation group in a
-//! chromosome's DNA. This trait enables [`multi_group_pmx`] and
-//! [`multi_group_ox`] crossover operators to apply PMX/OX within each group
-//! independently, without crossing group boundaries.
+//! chromosome's DNA.
+//!
+//! # Deprecated
+//!
+//! Nothing in the crate uses this trait. The multi-group crossovers
+//! ([`multi_group_pmx`] and [`multi_group_ox`]) and the group-aware `Swap` and
+//! `Inversion` mutations call
+//! [`LinearChromosome::group_ranges()`](crate::traits::LinearChromosome::group_ranges),
+//! so a chromosome needs no implementation of `GroupAware`. The trait stays in
+//! the public API until the next major release.
 //!
 //! [`multi_group_pmx`]: crate::operations::crossover::multi_group_pmx
 //! [`multi_group_ox`]: crate::operations::crossover::multi_group_ox
-//!
-//! # Design note
-//!
-//! This trait exists to enable generic dispatch in the crossover operator layer.
-//! The `CrossoverOperator` trait is generic over `U: LinearChromosome`; to call
-//! `group_ranges()` from a dispatch arm, the bound `U: LinearChromosome + GroupAware`
-//! is added to the `multi_group_pmx` and `multi_group_ox` functions. Existing
-//! chromosomes do NOT implement `GroupAware`, so they cannot accidentally invoke
-//! the multi-group crossovers — `OperatorCompat` also guards against this at
-//! `Ga::build()` time.
 
-/// A chromosome that exposes its group boundaries for multi-group crossover.
+/// A chromosome that exposes its group boundaries.
+///
+/// Deprecated since 3.2.0: no engine or operator uses this trait. Use
+/// [`LinearChromosome::group_ranges()`](crate::traits::LinearChromosome::group_ranges).
 ///
 /// Implement this trait on any chromosome type where the DNA is the concatenation
 /// of independent permutations over disjoint groups. `group_ranges()` returns
@@ -41,6 +41,10 @@
 /// let ranges = c.group_ranges();
 /// assert_eq!(ranges, vec![(0, 2), (3, 5)]);
 /// ```
+#[deprecated(
+    since = "3.2.0",
+    note = "no engine or operator uses this trait; use `LinearChromosome::group_ranges()` instead"
+)]
 pub trait GroupAware {
     /// Returns `(start, end)` index pairs (inclusive) for each permutation group.
     ///
