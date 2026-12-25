@@ -5,16 +5,16 @@ milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 98
 current_phase_name: Pre-Release Audit Defects
 status: executing
-stopped_at: Completed 98-06-PLAN.md
-last_updated: "2026-12-25T14:11:56.377Z"
+stopped_at: Completed 98-02-PLAN.md
+last_updated: "2026-12-25T14:23:31.289Z"
 last_activity: 2026-12-25
 last_activity_desc: Phase 98 execution started
-state_head: 9c2525bc3be3268a25cae143231eb6335da5c9c3
+state_head: 2decabb9a82deb4c7b09b3539e4237ee65b19e5a
 progress:
   total_phases: 16
   completed_phases: 9
   total_plans: 33
-  completed_plans: 30
+  completed_plans: 31
   percent: 56
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-25)
 ## Current Position
 
 Phase: 98 (Pre-Release Audit Defects) — EXECUTING
-Plan: 3 of 8
+Plan: 7 of 8
 Status: Ready to execute
 Last activity: 2026-12-25 — Phase 98 execution started
 
@@ -119,8 +119,8 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-25T14:11:56.055Z
-Stopped at: Completed 98-06-PLAN.md
+Last session: 2026-12-25T14:23:30.997Z
+Stopped at: Completed 98-02-PLAN.md
 Resume file: None
 
 Next: `/gsd-plan-phase 98`
@@ -159,6 +159,7 @@ Next: `/gsd-plan-phase 98`
 | Phase 98 P04 | 25 min | 2 tasks | 5 files |
 | Phase 98 P05 | 20 min | 2 tasks | 9 files |
 | Phase 98 P06 | 15min | 2 tasks | 3 files |
+| Phase 98 P02 | 25min | 2 tasks | 9 files |
 
 ## Decisions
 
@@ -205,3 +206,5 @@ Next: `/gsd-plan-phase 98`
 - [Phase 98]: 98-01: template builder on Ga is named with_chromosome_template (user selection); missing template reported by MultiGroupPmx with a text naming the builder
 - [Phase 98]: 98-04: roulette and SUS keep the fitness as weight when none is negative and the total is positive and finite; otherwise the distance to the worst individual (D-14, D-15)
 - [Phase 98]: 98-05: hypervolume is exact for 2+ objectives with no limit; cost O(n^(d-1) log n) documented, not capped (D-16)
+- [Phase 98]: Rejuvenate clones the parent only when it has groups; other types keep U::new() plus the DNA so their results do not change
+- [Phase 98]: Mutation::Insertion removed from MultiUniqueChromosome valid_mutations; only Ga runs the type, with a template
