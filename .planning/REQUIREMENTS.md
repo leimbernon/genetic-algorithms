@@ -75,7 +75,7 @@ Each one is fixed, or documented with the reason for not fixing it.
 
 Each one is reproduced first with a failing test and fixed without breaking the public API.
 
-- [ ] **DEF-01**: `MultiUniqueChromosome` works in an engine, and `MultiCaseFitness` and `GroupAware` are used by one
+- [ ] **DEF-01**: `MultiUniqueChromosome` works in an engine, and `MultiCaseFitness` and `GroupAware`, which no engine uses, are deprecated in favour of `VectorFitness` and `LinearChromosome::group_ranges()` (reworded 2026-12-25, Phase 98 D-10)
 - [ ] **DEF-02**: `CmaObserver`, `PsoObserver` and `EdaObserver` are called by their engines
 - [ ] **DEF-03**: Roulette selection gives couples when the total fitness is not positive
 - [ ] **DEF-04**: `SmsEmoaGa` works with more than 2 objectives

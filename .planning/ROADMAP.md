@@ -559,7 +559,7 @@ Plans:
 **GitHub issue**: #306
 **Success Criteria** (what must be TRUE):
   1. Each defect in #306 has been reproduced, with a test that failed before its fix; any that no longer reproduces is recorded as already solved, with a test that proves it.
-  2. `MultiUniqueChromosome` runs in an engine, and `MultiCaseFitness` and `GroupAware` are used by one.
+  2. `MultiUniqueChromosome` runs in an engine, and `MultiCaseFitness` and `GroupAware` are deprecated and point to `VectorFitness` and `LinearChromosome::group_ranges()` (reworded 2026-12-25, D-10).
   3. `CmaObserver`, `PsoObserver` and `EdaObserver` are notified during runs of their engines.
   4. Roulette selection returns couples when the total fitness is not positive; `SmsEmoaGa` works with more than 2 objectives; `learning_rate` and `c` of `AosStrategy` change the result.
   5. The public API is not broken (`cargo semver-checks`), and the user-visible changes are in CHANGELOG, MIGRATION and `docs/`.
