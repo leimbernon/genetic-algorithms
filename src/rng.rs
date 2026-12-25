@@ -32,6 +32,8 @@
 //! while the closure waits, its thread can pick up such a job, which then draws from
 //! the stream of the item. rayon gives the engine no way to set the context of a job
 //! it did not create. Run the other [`make_rng`] work in a rayon pool of its own.
+//! That does not help draws inside the closure's own rayon work: keep that work
+//! sequential, or give each of its jobs a generator from [`make_rng_stream`].
 //!
 //! # Reproducibility
 //!

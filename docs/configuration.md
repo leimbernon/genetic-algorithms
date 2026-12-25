@@ -366,7 +366,9 @@ Limits of the guarantee:
   thread that is not inside the item. Drawing later is enough to be affected too, when other
   `make_rng()` work shares the pool: while the closure waits, its thread can pick up such a job,
   which then draws from the stream of the item. rayon gives the engine no way to set the context of
-  a job it did not create. Run the other `make_rng()` work in a rayon pool of its own.
+  a job it did not create. Run the other `make_rng()` work in a rayon pool of its own. That does not
+  help draws inside the closure's own rayon work: keep that work sequential, or give each of its jobs
+  a generator from `make_rng_stream`.
 - `IslandGa` and `IslandNsga2Ga` apply the configured seed before they build their populations, so
   a seed set only with `rng::set_seed` does not seed them. Use `with_rng_seed`.
 

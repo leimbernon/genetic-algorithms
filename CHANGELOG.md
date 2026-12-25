@@ -76,7 +76,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `build-perf-gate` prints the time of the test suite (`test_suite_s`) with its baseline and difference but no longer fails because of it, since adding tests is not a regression. The other metrics still fail the job.
 
 ### Changed — Limit of seeded runs documented (GitHub #305, Phase 97)
-- `docs/configuration.md` and the `rng` module docs now say that a closure which starts its own rayon work inside a work item (fitness, repair, batch evaluator, local search or custom operator) is not covered by the reproducibility guarantee, even if it draws only afterwards, and give the workaround: run the other `make_rng()` work in a rayon pool of its own. `MIGRATION.md` carries the same statement.
+- `docs/configuration.md` and the `rng` module docs now say that a closure which starts its own rayon work inside a work item (fitness, repair, batch evaluator, local search or custom operator) is not covered by the reproducibility guarantee, even if it draws only afterwards while other `make_rng()` work shares the pool. They give the workaround for each case, and `MIGRATION.md` links to it.
 - No public API and no seeded result changes.
 
 ### Fixed — Mutations that need engine state
