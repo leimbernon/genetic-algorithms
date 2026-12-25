@@ -5,16 +5,16 @@ milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 98
 current_phase_name: Pre-Release Audit Defects
 status: executing
-stopped_at: Completed 98-04-PLAN.md
-last_updated: "2026-12-25T14:03:05.572Z"
+stopped_at: Completed 98-05-PLAN.md
+last_updated: "2026-12-25T14:06:32.338Z"
 last_activity: 2026-12-25
 last_activity_desc: Phase 98 execution started
-state_head: 19754518d143b92ca558d73b18bca757ee676b94
+state_head: af8981b9a3f1154f9990de5a5f722d47ceb1cc4c
 progress:
   total_phases: 16
   completed_phases: 9
   total_plans: 33
-  completed_plans: 28
+  completed_plans: 29
   percent: 56
 ---
 
@@ -119,8 +119,8 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-25T14:03:05.283Z
-Stopped at: Completed 98-04-PLAN.md
+Last session: 2026-12-25T14:06:32.071Z
+Stopped at: Completed 98-05-PLAN.md
 Resume file: None
 
 Next: `/gsd-plan-phase 98`
@@ -157,6 +157,7 @@ Next: `/gsd-plan-phase 98`
 | Phase 98 P03 | 55 min | 3 tasks | 9 files |
 | Phase 98 P01 | 35 min | 3 tasks | 9 files |
 | Phase 98 P04 | 25 min | 2 tasks | 5 files |
+| Phase 98 P05 | 20 min | 2 tasks | 9 files |
 
 ## Decisions
 
@@ -202,3 +203,4 @@ Next: `/gsd-plan-phase 98`
 - [Phase 98]: PSO hook order per generation: personal bests in the sweep, velocity once, global best before on_new_best (98-03)
 - [Phase 98]: 98-01: template builder on Ga is named with_chromosome_template (user selection); missing template reported by MultiGroupPmx with a text naming the builder
 - [Phase 98]: 98-04: roulette and SUS keep the fitness as weight when none is negative and the total is positive and finite; otherwise the distance to the worst individual (D-14, D-15)
+- [Phase 98]: 98-05: hypervolume is exact for 2+ objectives with no limit; cost O(n^(d-1) log n) documented, not capped (D-16)
