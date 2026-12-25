@@ -2045,6 +2045,24 @@ mod baldwinian {
         .with_local_search_operator(Arc::new(MapGenes(map)))
     }
 
+    /// The stored best, with the age the population gave to the member it was copied from.
+    ///
+    /// The stored best is a copy and its age stopped when the copy was made. Still the best
+    /// of the initial population, it was copied before generation 0 aged anybody: it has age
+    /// 0, like an offspring, although it was never refined (#313). The member it was copied
+    /// from has the same DNA and the same fitness, and has aged with the others.
+    fn aged_with_population(population: &Population<Chrom>) -> Chrom {
+        let mut best = population.best_chromosome.clone();
+        let twin = population.chromosomes.iter().find(|c| {
+            c.dna() == best.dna()
+                && (c.fitness() - best.fitness()).abs() <= best.fitness().abs() * 1e-9
+        });
+        if let Some(twin) = twin {
+            best.set_age(twin.age());
+        }
+        best
+    }
+
     /// Runs `ga` and checks everyone, the stored best included, after every generation with
     /// `check(generation index, chromosome)`, which returns the expected fitness.
     fn run_checked(ga: Ga<Chrom>, check: impl Fn(usize, &Chrom) -> Option<f64>) -> Ga<Chrom> {
@@ -2058,8 +2076,9 @@ mod baldwinian {
             if *cause != TerminationCause::NotTerminated {
                 return ControlFlow::Continue(());
             }
+            let best = aged_with_population(population);
             let everyone = population.chromosomes.iter();
-            for c in everyone.chain(std::iter::once(&population.best_chromosome)) {
+            for c in everyone.chain(std::iter::once(&best)) {
                 let Some(want) = check(*index, c) else {
                     continue;
                 };
@@ -2091,6 +2110,25 @@ mod baldwinian {
         }
     }
 
+    /// The fitness an individual has under `adaptive(4.0, 2)` and `always_violated`: the
+    /// refined objective (the initial population was never refined) plus the penalty of
+    /// the individual's own DNA, on the current coefficient.
+    fn adaptive_fitness(
+        problem_solving: ProblemSolving,
+        fitness: Objective,
+        map: fn(f64) -> f64,
+    ) -> impl Fn(usize, &Chrom) -> Option<f64> {
+        move |index, c| {
+            let raw = if is_initial(index, c) {
+                fitness(c.dna())
+            } else {
+                fitness(&mapped(c.dna(), map))
+            };
+            let penalty = raised(4.0, 2, index + 1) * always_violated(c.dna());
+            Some(raw + sign(problem_solving) * penalty)
+        }
+    }
+
     /// The refined objective carries the penalty of the individual's own DNA, on
     /// the current coefficient, in every generation and through every window.
     #[test]
@@ -2100,17 +2138,34 @@ mod baldwinian {
                 let ga = builder(problem_solving, 9, fitness)
                     .with_constraint_fns(vec![always_violated])
                     .with_penalty_strategy(adaptive(4.0, 2));
-                run_checked(with_baldwinian(ga, map), |index, c| {
-                    // Individuals of the initial population were never refined.
-                    let raw = if is_initial(index, c) {
-                        fitness(c.dna())
-                    } else {
-                        fitness(&mapped(c.dna(), map))
-                    };
-                    let penalty = raised(4.0, 2, index + 1) * always_violated(c.dna());
-                    Some(raw + sign(problem_solving) * penalty)
-                });
+                run_checked(
+                    with_baldwinian(ga, map),
+                    adaptive_fitness(problem_solving, fitness, map),
+                );
             }
+        }
+    }
+
+    /// The stored best is a copy and its age stopped when the copy was made. While nothing
+    /// beats the best of the initial population, that copy is the one made before generation
+    /// 0 aged anybody: it has age 0, like an offspring, but it was never refined (#313).
+    ///
+    /// Without crossover nothing is ever born, so in every run the stored best is still the
+    /// best of the initial population, which the reported failure reached only now and then.
+    #[test]
+    fn adaptive_prices_the_stored_best_of_the_initial_population_as_initial() {
+        for (problem_solving, fitness) in cases() {
+            let halve: fn(f64) -> f64 = |v| v * 0.5;
+            let ga = builder(problem_solving, 3, fitness)
+                .with_constraint_fns(vec![always_violated])
+                .with_penalty_strategy(adaptive(4.0, 2))
+                .with_crossover_probability_max(0.0);
+            let ga = run_checked(
+                with_baldwinian(ga, halve),
+                adaptive_fitness(problem_solving, fitness, halve),
+            );
+            // Three generations have passed and everybody is from the initial population.
+            assert!(ga.population.chromosomes.iter().all(|c| c.age() == 3));
         }
     }
 
