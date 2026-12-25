@@ -471,7 +471,10 @@ pub trait IbeaObserver<U: ChromosomeT>: Send + Sync {
 ///
 /// `AllObserver<U>` does NOT include `CmaObserver<U>` — adding it would be a
 /// breaking change for existing `AllObserver` implementors. Attach a
-/// `CmaObserver` independently to a `CmaEngine` if your build wires it through.
+/// `CmaObserver` independently to a `CmaEngine` with
+/// [`CmaEngine::with_cma_observer`](crate::cma::CmaEngine::with_cma_observer). It can be
+/// attached next to a [`GaObserver`] given to `with_observer`; both are notified in the
+/// same run, and neither changes a seeded result.
 ///
 /// # Examples
 ///
@@ -484,11 +487,26 @@ pub trait IbeaObserver<U: ChromosomeT>: Send + Sync {
 /// ```
 pub trait CmaObserver<U: ChromosomeT>: Send + Sync {
     /// Called after the global step size `sigma` is updated for the current generation.
+    ///
+    /// `sigma` is the value after the clamp to `[1e-20, 1e20]`. It fires once per
+    /// generation, before the eigendecomposition and covariance hooks of that generation.
     fn on_sigma_updated(&self, _generation: usize, _sigma: f64) {}
     /// Called after the covariance matrix is updated for the current generation.
+    ///
+    /// `condition_number` is the largest over the smallest eigenvalue of the
+    /// covariance matrix, taken from the last eigendecomposition, so it can be up to
+    /// `t_eigen - 1` generations older than the matrix (`t_eigen` is about
+    /// `10 n^1.5 / lambda`). Eigenvalues are floored at `1e-10` times the largest, so
+    /// the value is always finite, at least `1.0` and at most `1e10`. It fires once per
+    /// generation, after the eigendecomposition hook of that generation.
     fn on_covariance_updated(&self, _generation: usize, _condition_number: f64) {}
     /// Called when eigendecomposition completes for the current generation,
     /// carrying the wall-clock duration in milliseconds.
+    ///
+    /// It fires only in the generations that decompose (every `t_eigen` generations),
+    /// not for the first decomposition before the loop, and only when a
+    /// `CmaObserver` is attached, since the clock is read only then. It is **not
+    /// called on `wasm32`**, which has no clock.
     fn on_eigendecomposition_complete(&self, _generation: usize, _duration_ms: f64) {}
 }
 

@@ -16,13 +16,16 @@
 //! - Phase 94, RNG-03 and RNG-04: `concurrent_engine_runs_isolated`,
 //!   `unseeded_engine_runs_differ`, `engine_second_run_same_keys`,
 //!   `no_context_leak_after_engine_runs`
+//! - Phase 98, DEF-02 and D-19: `specific_observers_do_not_change_seeded_runs`
 
 use genetic_algorithms::chromosomes::Range as RangeChromosome;
+use genetic_algorithms::cma::{CmaConfiguration, CmaEngine};
 use genetic_algorithms::configuration::{LocalSearchConfiguration, ProblemSolving};
 use genetic_algorithms::ga::Ga;
 use genetic_algorithms::genotypes::Range as RangeGene;
 use genetic_algorithms::island::configuration::MigrationPolicy;
 use genetic_algorithms::island::topology::MigrationTopology;
+use genetic_algorithms::observer::CmaObserver;
 use genetic_algorithms::operations::{
     Crossover, GaussianParams, LocalSearch, LocalSearchApplicationStrategy, LocalSearchMode,
     Mutation, Selection, Survivor,
@@ -820,4 +823,80 @@ fn island_observer_draws_do_not_leak_between_islands() {
     for _ in 0..19 {
         assert_eq!(on_pool(4, run), first, "seeded IslandGa run changed");
     }
+}
+
+// ─── Phase 98, DEF-02: specific observers and seeded results ─────────────────
+
+/// Counts every hook of the specific observers, so a test can tell that the
+/// observer was in fact called.
+#[derive(Default)]
+struct Hits(AtomicUsize);
+
+impl Hits {
+    fn count(&self) -> usize {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+impl CmaObserver<RangeChromosome<f64>> for Hits {
+    fn on_sigma_updated(&self, _: usize, _: f64) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+    fn on_covariance_updated(&self, _: usize, _: f64) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+    fn on_eigendecomposition_complete(&self, _: usize, _: f64) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+/// A fixed starting population that draws nothing from the random generator.
+fn fixed_range_pop(n: usize, dim: usize) -> Vec<RangeChromosome<f64>> {
+    (0..n)
+        .map(|i| {
+            let dna: Vec<RangeGene<f64>> = (0..dim)
+                .map(|j| {
+                    let v = ((i * 7 + j * 3) % 11) as f64 / 11.0 - 0.5;
+                    RangeGene::new(j as i32, vec![(-1.0, 1.0)], v)
+                })
+                .collect();
+            let mut c = <RangeChromosome<f64> as Default>::default();
+            c.set_dna(std::borrow::Cow::Owned(dna));
+            c
+        })
+        .collect()
+}
+
+/// The bits of the best chromosome: its genes, then its fitness.
+fn best_bits<U: LinearChromosome>(best: &U, gene_bits: impl Fn(&U::Gene) -> u64) -> Vec<u64> {
+    let mut bits: Vec<u64> = best.dna().iter().map(gene_bits).collect();
+    bits.push(best.fitness().to_bits());
+    bits
+}
+
+fn cma_best(observer: Option<Arc<Hits>>) -> Vec<u64> {
+    rng::set_seed(Some(42));
+    let config = CmaConfiguration::default_for_dim(3).with_max_generations(30);
+    let mut engine = CmaEngine::new(config, |n| fixed_range_pop(n, 3), sphere);
+    if let Some(obs) = observer {
+        engine = engine.with_cma_observer(obs);
+    }
+    let result = engine.run().expect("cma run");
+    best_bits(&result.best, range_bits)
+}
+
+/// D-19: observing never changes a seeded result. Each engine runs twice under
+/// the same global seed, once without and once with its specific observer; the
+/// best chromosome must agree bit for bit.
+#[test]
+fn specific_observers_do_not_change_seeded_runs() {
+    let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+    let hits = Arc::new(Hits::default());
+    let plain = cma_best(None);
+    let observed = cma_best(Some(Arc::clone(&hits)));
+    assert_eq!(plain, observed, "CmaEngine result changed by its observer");
+    assert!(hits.count() > 0, "the CMA observer was not called");
+
+    rng::set_seed(None);
 }
