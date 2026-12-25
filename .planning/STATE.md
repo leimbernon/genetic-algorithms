@@ -2,39 +2,39 @@
 gsd_state_version: "1.0"
 milestone: v3.2.0
 milestone_name: Run Control, Reproducibility & Constraint Fixes
-current_phase: 97
-current_phase_name: Close the Per-Run RNG Review Findings
-status: verifying
-stopped_at: Completed 97-02-PLAN.md
-last_updated: "2026-12-25T12:09:11.919Z"
+current_phase: 98
+current_phase_name: Pre-Release Audit Defects
+status: planning
+stopped_at: Phase 97 complete, ready to plan Phase 98
+last_updated: "2026-12-25T12:18:01.762Z"
 last_activity: 2026-12-25
-last_activity_desc: Phase 97 execution started
-state_head: 5d9d579677eb9e64eabdf232fb93579036e4043f
+last_activity_desc: Phase 97 complete, transitioned to Phase 98
+state_head: 44738c4e5c61fa32587323822bbca50eb607adb5
 progress:
   total_phases: 16
-  completed_phases: 8
+  completed_phases: 9
   total_plans: 25
   completed_plans: 25
-  percent: 50
+  percent: 56
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-12-24)
+See: .planning/PROJECT.md (updated 2026-12-25)
 
 **Core value:** Users can solve complex optimization problems with composable, performant genetic algorithms — without fighting the library
-**Current focus:** Phase 97 — Close the Per-Run RNG Review Findings
+**Current focus:** Phase 98 — Pre-Release Audit Defects
 
 ## Current Position
 
-Phase: 97 (Close the Per-Run RNG Review Findings) — EXECUTING
-Plan: 2 of 2
-Status: Phase complete — ready for verification
-Last activity: 2026-12-25 — Phase 97 execution started
+Phase: 98 — Pre-Release Audit Defects
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-12-25 — Phase 97 complete, transitioned to Phase 98
 
-Progress: [█████░░░░░] 50%
+Progress: [██████░░░░] 56%
 
 ## Accumulated Context
 
@@ -120,10 +120,10 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 ## Session Continuity
 
 Last session: 2026-12-25T12:09:11.694Z
-Stopped at: Completed 97-02-PLAN.md
+Stopped at: Phase 97 complete, ready to plan Phase 98
 Resume file: None
 
-Next: `/gsd-plan-phase 97`
+Next: `/gsd-discuss-phase 98`
 
 ## Performance Metrics
 
