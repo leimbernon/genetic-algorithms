@@ -5,16 +5,16 @@ milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 97
 current_phase_name: Close the Per-Run RNG Review Findings
 status: executing
-stopped_at: Phase 97 context gathered
-last_updated: "2026-12-25T11:49:58.879Z"
+stopped_at: Completed 97-01-PLAN.md
+last_updated: "2026-12-25T11:56:06.064Z"
 last_activity: 2026-12-25
-last_activity_desc: Phase 96.1 complete, transitioned to Phase 97
-state_head: 3da2cc9f2a4e17373a6a67a19d851506858f48a3
+last_activity_desc: Phase 97 execution started
+state_head: 24496262bd838c27db4dbf9c5a3b8e286767ed16
 progress:
   total_phases: 16
   completed_phases: 8
   total_plans: 25
-  completed_plans: 23
+  completed_plans: 24
   percent: 50
 ---
 
@@ -29,10 +29,10 @@ See: .planning/PROJECT.md (updated 2026-12-24)
 
 ## Current Position
 
-Phase: 97 (Close the Per-Run RNG Review Findings) — READY TO EXECUTE
-Plan: Not started
+Phase: 97 (Close the Per-Run RNG Review Findings) — EXECUTING
+Plan: 2 of 2
 Status: Ready to execute
-Last activity: 2026-12-25 — Phase 96.1 complete, transitioned to Phase 97
+Last activity: 2026-12-25 — Phase 97 execution started
 
 Progress: [█████░░░░░] 50%
 
@@ -119,9 +119,9 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-25T11:32:21.713Z
-Stopped at: Phase 97 context gathered
-Resume file: .planning/phases/97-close-the-per-run-rng-review-findings/97-CONTEXT.md
+Last session: 2026-12-25T11:56:05.854Z
+Stopped at: Completed 97-01-PLAN.md
+Resume file: None
 
 Next: `/gsd-plan-phase 97`
 
@@ -152,6 +152,7 @@ Next: `/gsd-plan-phase 97`
 | Phase 95 P02 | 20 min | 3 tasks | 12 files |
 | Phase 96 P01 | 6 min | 2 tasks | 5 files |
 | Phase 96 P02 | 13 min | 2 tasks | 6 files |
+| Phase 97 P01 | 5 min | 3 tasks | 4 files |
 
 ## Decisions
 
@@ -189,3 +190,5 @@ Next: `/gsd-plan-phase 97`
 - [Phase 96]: log_disabled! macro (three arms, if false) replaces the four disabled log macros; arguments are used, never evaluated
 - [Phase 96]: test_suite_s is report-only in build-perf-gate; other metrics and 2% tolerance unchanged
 - [Phase 96]: 96-02: CHANGELOG records Phase 96; MIGRATION.md untouched since nothing changes for upgrading users
+- [Phase 97]: 97-01: migration pins use a binary fixture (4 islands, FullyConnected), captured before the D-08 refactor; PIN_ISLAND_NSGA2_NOISY added so the refactor is guarded by a pin that reaches island/nsga2.rs
+- [Phase 97]: 97-01: zdt1 golden compares the count line and 10 sampled front points to 4 decimals (10 of 100 points); limit stated in the file comment
