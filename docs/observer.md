@@ -57,7 +57,9 @@ println!("{} improvements", improvements.0.load(Ordering::Relaxed));
 | `IbeaGa` | `IbeaObserver` |
 | `DeEngine`, `ScatterEngine`, `CellularEngine`, `AlpsEngine`, `IslandNsga2Ga` | none |
 
-Attach it with `with_observer(Arc::new(...))`. No engine calls `CmaObserver`, `PsoObserver` and `EdaObserver` yet.
+Attach it with `with_observer(Arc::new(...))`.
+
+`CmaEngine`, `PsoEngine`, `EdaEngine` and `EdaRealEngine` also take an observer for their own events: `with_cma_observer`, `with_pso_observer` and `with_eda_observer` (the last on both EDA engines). It is a second slot, so it can be attached together with the `GaObserver`, and both are notified in the same run. Attaching either one does not change a seeded result. These three traits are not part of `AllObserver`.
 
 ## `GaObserver`
 
@@ -90,8 +92,13 @@ An engine calls only the hooks of the steps it has. `GenerationStats::avg_node_c
 | `Spea2Observer` | `on_fitness_assigned`, `on_archive_updated` |
 | `SmsEmoaObserver` | `on_hypervolume_contribution_assigned`, `on_steady_state_removal` |
 | `IbeaObserver` | `on_indicator_fitness_assigned`, `on_environmental_selection` |
+| `CmaObserver` (`CmaEngine`) | `on_sigma_updated`, `on_covariance_updated`, `on_eigendecomposition_complete` |
+| `PsoObserver` (`PsoEngine`) | `on_velocity_updated`, `on_personal_best_updated`, `on_global_best_updated` |
+| `EdaObserver` (`EdaEngine`, `EdaRealEngine`) | `on_model_updated`, `on_offspring_sampled` |
 
 `on_island_run_terminated` and `on_nsga2_run_terminated` are called once at the end of every run that returns `Ok`, with the cause and the number of generations executed.
+
+`on_eigendecomposition_complete` is called only in the generations that decompose, and only when a `CmaObserver` is attached, because it reads a clock. It is not called on `wasm32`, which has no clock. The condition number of `on_covariance_updated` comes from the last decomposition, so it can be a few generations old. The hooks of `PsoObserver` come in this order inside a generation: the personal bests, then the velocities, then the global best.
 
 ## Built-in observers
 
@@ -103,7 +110,7 @@ An engine calls only the hooks of the steps it has. `GenerationStats::avg_node_c
 | `CompositeObserver` | Calls several observers | — |
 | `NoopObserver` | Nothing | — |
 
-`LogObserver` implements the traits of all the engines in the table above. The others implement `GaObserver`, `IslandGaObserver` and `Nsga2Observer`; `MetricsObserver` and `TracingObserver` report only the hooks of `GaObserver`.
+`LogObserver` implements `GaObserver` and the traits of the other engines in the first table above; it does not implement `CmaObserver`, `PsoObserver` or `EdaObserver`. The others implement `GaObserver`, `IslandGaObserver` and `Nsga2Observer`; `MetricsObserver` and `TracingObserver` report only the hooks of `GaObserver`.
 
 `CompositeObserver` accepts types that implement those three traits, which is what `AllObserver` means. An empty `impl` is enough for the ones you do not use:
 

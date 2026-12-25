@@ -15,7 +15,7 @@
 
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use genetic_algorithms::chromosomes::Binary as BinaryChromosome;
 use genetic_algorithms::chromosomes::Range as RangeChromosome;
@@ -25,7 +25,7 @@ use genetic_algorithms::error::GaError;
 use genetic_algorithms::ga::TerminationCause;
 use genetic_algorithms::genotypes::Binary as BinaryGene;
 use genetic_algorithms::genotypes::Range as RangeGene;
-use genetic_algorithms::observer::GaObserver;
+use genetic_algorithms::observer::{EdaObserver, GaObserver};
 use genetic_algorithms::rng;
 use genetic_algorithms::stats::GenerationStats;
 use genetic_algorithms::traits::{LinearChromosome, RealGene};
@@ -529,4 +529,104 @@ fn test_real_run_empty_init_returns_error() {
         matches!(engine.run(), Err(GaError::InitializationError(_))),
         "EdaRealEngine with empty init_fn should return InitializationError"
     );
+}
+
+// ─── DEF-02: EdaObserver hooks ────────────────────────────────────────────────
+
+/// One event, in the order the engine raised it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum EdaEvent {
+    GenerationEnd(usize),
+    Model(usize, usize),
+    Offspring(usize, usize),
+}
+
+/// Records the general and the specific events of one run in a single list.
+#[derive(Default)]
+struct EdaRecorder {
+    events: Mutex<Vec<EdaEvent>>,
+}
+
+impl EdaRecorder {
+    fn push(&self, e: EdaEvent) {
+        self.events.lock().unwrap().push(e);
+    }
+}
+
+impl GaObserver<BinaryChromosome> for EdaRecorder {
+    fn on_generation_end(&self, stats: &GenerationStats) {
+        self.push(EdaEvent::GenerationEnd(stats.generation));
+    }
+}
+impl GaObserver<RangeChromosome<f64>> for EdaRecorder {
+    fn on_generation_end(&self, stats: &GenerationStats) {
+        self.push(EdaEvent::GenerationEnd(stats.generation));
+    }
+}
+impl EdaObserver<BinaryChromosome> for EdaRecorder {
+    fn on_model_updated(&self, generation: usize, selected_count: usize) {
+        self.push(EdaEvent::Model(generation, selected_count));
+    }
+    fn on_offspring_sampled(&self, generation: usize, offspring_count: usize) {
+        self.push(EdaEvent::Offspring(generation, offspring_count));
+    }
+}
+impl EdaObserver<RangeChromosome<f64>> for EdaRecorder {
+    fn on_model_updated(&self, generation: usize, selected_count: usize) {
+        self.push(EdaEvent::Model(generation, selected_count));
+    }
+    fn on_offspring_sampled(&self, generation: usize, offspring_count: usize) {
+        self.push(EdaEvent::Offspring(generation, offspring_count));
+    }
+}
+
+/// Each generation reports its model, then its offspring, then its end.
+fn assert_eda_events(events: &[EdaEvent], generations: usize, selected: usize, pop: usize) {
+    let expected: Vec<EdaEvent> = (0..generations)
+        .flat_map(|g| {
+            [
+                EdaEvent::Model(g, selected),
+                EdaEvent::Offspring(g, pop),
+                EdaEvent::GenerationEnd(g),
+            ]
+        })
+        .collect();
+    assert_eq!(events, expected.as_slice());
+}
+
+/// DEF-02: both EDA engines call `on_model_updated` and `on_offspring_sampled`
+/// once per generation, in that order, next to a general observer.
+#[test]
+fn eda_specific_observer_hooks() {
+    let config = EdaConfiguration {
+        population_size: 10,
+        max_generations: 6,
+        problem_solving: ProblemSolving::Maximization,
+        fitness_target: None,
+        selection_ratio: 0.5,
+        fitness_cache_size: None,
+    };
+    let recorder = Arc::new(EdaRecorder::default());
+    let mut engine = EdaEngine::new(config, |n| random_binary_pop(n, 3), onemax)
+        .with_observer(recorder.clone())
+        .with_eda_observer(recorder.clone());
+    let result = engine.run().expect("engine run should succeed");
+    assert_eq!(result.generations, 6);
+    assert_eda_events(&recorder.events.lock().unwrap(), 6, 5, 10);
+
+    let config = EdaConfiguration {
+        population_size: 20,
+        max_generations: 4,
+        problem_solving: ProblemSolving::Minimization,
+        fitness_target: None,
+        selection_ratio: 0.3,
+        fitness_cache_size: None,
+    };
+    let recorder = Arc::new(EdaRecorder::default());
+    let mut engine = EdaRealEngine::new(config, |n| random_range_pop(n, 3, -1.0, 1.0, 33), sphere)
+        .with_observer(recorder.clone())
+        .with_eda_observer(recorder.clone());
+    let result = engine.run().expect("engine run should succeed");
+    assert_eq!(result.generations, 4);
+    assert_eda_events(&recorder.events.lock().unwrap(), 4, 6, 20);
 }

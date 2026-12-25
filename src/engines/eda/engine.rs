@@ -32,7 +32,7 @@ use rand::Rng;
 use crate::configuration::{Goal, ProblemSolving};
 use crate::error::GaError;
 use crate::ga::TerminationCause;
-use crate::observer::GaObserver;
+use crate::observer::{EdaObserver, GaObserver};
 use crate::rng::make_rng;
 use crate::stats::GenerationStats;
 use crate::traits::{FitnessFn, GeneT, LinearChromosome, RealGene};
@@ -138,6 +138,7 @@ pub struct EdaEngine<U: LinearChromosome> {
     init_fn: Arc<dyn Fn(usize) -> Vec<U> + Send + Sync>,
     fitness_fn: Arc<FitnessFn<U::Gene>>,
     observer: Option<Arc<dyn GaObserver<U> + Send + Sync>>,
+    eda_observer: Option<Arc<dyn EdaObserver<U> + Send + Sync>>,
     fitness_cache: Option<Arc<Mutex<crate::fitness::cache::FitnessCache>>>,
 }
 
@@ -157,6 +158,7 @@ impl<U: LinearChromosome + Clone> EdaEngine<U> {
             init_fn: Arc::new(init_fn),
             fitness_fn: Arc::new(fitness_fn),
             observer: None,
+            eda_observer: None,
             fitness_cache: None,
         }
     }
@@ -179,10 +181,29 @@ impl<U: LinearChromosome + Clone> EdaEngine<U> {
         self
     }
 
+    /// Attach an observer for the events of the EDA itself (see [`EdaObserver`]):
+    /// when the model is re-estimated and when offspring are sampled.
+    ///
+    /// It is a second slot: it can be attached together with the observer of
+    /// [`with_observer`](Self::with_observer), and both are notified in the same run.
+    /// Attaching it does not change a seeded result.
+    pub fn with_eda_observer(mut self, obs: Arc<dyn EdaObserver<U> + Send + Sync>) -> Self {
+        self.eda_observer = Some(obs);
+        self
+    }
+
     /// Dispatches an observer hook if an observer is attached. No-op otherwise.
     #[inline]
     fn notify<F: FnOnce(&dyn GaObserver<U>)>(&self, f: F) {
         if let Some(ref obs) = self.observer {
+            f(obs.as_ref());
+        }
+    }
+
+    /// Dispatches an [`EdaObserver`] hook if one is attached. No-op otherwise.
+    #[inline]
+    fn notify_eda<F: FnOnce(&dyn EdaObserver<U>)>(&self, f: F) {
+        if let Some(ref obs) = self.eda_observer {
             f(obs.as_ref());
         }
     }
@@ -369,12 +390,14 @@ impl<U: LinearChromosome + Clone> EdaEngine<U> {
             // Estimate Bernoulli model from selected parents
             let probs = Self::estimate_bernoulli_ref(&selected, dim);
             learned_model = EdaModel::Bernoulli(probs.clone());
+            self.notify_eda(|obs| obs.on_model_updated(gen, n_selected));
 
             // Sample new population from model
             let template = pop[0].clone();
             let mut new_pop: Vec<U> = (0..pop_size)
                 .map(|_| Self::sample_bernoulli(&template, &probs, &mut rng))
                 .collect();
+            self.notify_eda(|obs| obs.on_offspring_sampled(gen, new_pop.len()));
 
             // Evaluate new population
             #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]
@@ -497,6 +520,7 @@ where
     init_fn: Arc<dyn Fn(usize) -> Vec<U> + Send + Sync>,
     fitness_fn: Arc<FitnessFn<U::Gene>>,
     observer: Option<Arc<dyn GaObserver<U> + Send + Sync>>,
+    eda_observer: Option<Arc<dyn EdaObserver<U> + Send + Sync>>,
     fitness_cache: Option<Arc<Mutex<crate::fitness::cache::FitnessCache>>>,
 }
 
@@ -515,6 +539,7 @@ where
             init_fn: Arc::new(init_fn),
             fitness_fn: Arc::new(fitness_fn),
             observer: None,
+            eda_observer: None,
             fitness_cache: None,
         }
     }
@@ -525,9 +550,28 @@ where
         self
     }
 
+    /// Attach an observer for the events of the EDA itself (see [`EdaObserver`]):
+    /// when the model is re-estimated and when offspring are sampled.
+    ///
+    /// It is a second slot: it can be attached together with the observer of
+    /// [`with_observer`](Self::with_observer), and both are notified in the same run.
+    /// Attaching it does not change a seeded result.
+    pub fn with_eda_observer(mut self, obs: Arc<dyn EdaObserver<U> + Send + Sync>) -> Self {
+        self.eda_observer = Some(obs);
+        self
+    }
+
     #[inline]
     fn notify<F: FnOnce(&dyn GaObserver<U>)>(&self, f: F) {
         if let Some(ref obs) = self.observer {
+            f(obs.as_ref());
+        }
+    }
+
+    /// Dispatches an [`EdaObserver`] hook if one is attached. No-op otherwise.
+    #[inline]
+    fn notify_eda<F: FnOnce(&dyn EdaObserver<U>)>(&self, f: F) {
+        if let Some(ref obs) = self.eda_observer {
             f(obs.as_ref());
         }
     }
@@ -737,12 +781,14 @@ where
                 means: means.clone(),
                 stds: stds.clone(),
             };
+            self.notify_eda(|obs| obs.on_model_updated(gen, n_selected));
 
             // Sample new population
             let template = pop[0].clone();
             let mut new_pop: Vec<U> = (0..pop_size)
                 .map(|_| Self::sample_gaussian(&template, &means, &stds, &mut rng))
                 .collect();
+            self.notify_eda(|obs| obs.on_offspring_sampled(gen, new_pop.len()));
 
             // Evaluate fitness
             #[cfg(all(not(target_arch = "wasm32"), feature = "parallel"))]

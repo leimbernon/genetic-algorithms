@@ -570,7 +570,11 @@ pub trait PsoObserver<U: ChromosomeT>: Send + Sync {
 ///
 /// `AllObserver<U>` does NOT include `EdaObserver<U>` — adding it would be a
 /// breaking change for existing `AllObserver` implementors. Attach an
-/// `EdaObserver` independently if your build wires it through.
+/// `EdaObserver` independently with
+/// [`EdaEngine::with_eda_observer`](crate::eda::EdaEngine::with_eda_observer) or
+/// [`EdaRealEngine::with_eda_observer`](crate::eda::EdaRealEngine::with_eda_observer).
+/// It can be attached next to a [`GaObserver`] given to `with_observer`; both are
+/// notified in the same run, and neither changes a seeded result.
 ///
 /// # Examples
 ///
@@ -584,8 +588,14 @@ pub trait PsoObserver<U: ChromosomeT>: Send + Sync {
 pub trait EdaObserver<U: ChromosomeT>: Send + Sync {
     /// Called after the probabilistic model is re-estimated from the selected
     /// parents for the current generation.
+    ///
+    /// `selected_count` is the number of selected parents the model was estimated from.
+    /// It fires once per generation, before `on_offspring_sampled`.
     fn on_model_updated(&self, _generation: usize, _selected_count: usize) {}
     /// Called after offspring are sampled from the current model.
+    ///
+    /// `offspring_count` is the size of the new population. It fires once per
+    /// generation, before the fitness of the new population is evaluated.
     fn on_offspring_sampled(&self, _generation: usize, _offspring_count: usize) {}
 }
 
