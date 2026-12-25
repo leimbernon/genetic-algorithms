@@ -1259,6 +1259,7 @@ where
     /// ```rust,no_run
     /// use genetic_algorithms::chromosomes::MultiUniqueChromosome;
     /// use genetic_algorithms::ga::Ga;
+    /// use genetic_algorithms::traits::ConfigurationT;
     ///
     /// // Two groups: the values 0..5 and the values 10..14.
     /// let template = MultiUniqueChromosome::<i32>::new(vec![(0..5).collect(), (10..14).collect()]);
