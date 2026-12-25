@@ -5,16 +5,16 @@ milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 98
 current_phase_name: Pre-Release Audit Defects
 status: executing
-stopped_at: Completed 98-03-PLAN.md
-last_updated: "2026-12-25T13:44:37.343Z"
+stopped_at: Completed 98-01-PLAN.md
+last_updated: "2026-12-25T13:57:24.375Z"
 last_activity: 2026-12-25
 last_activity_desc: Phase 98 execution started
-state_head: fa6e16cc63629cb6440071aa7b7eb3d51c43460b
+state_head: d584c9313b336bc9cf679b47a2e0f9cfc713c992
 progress:
   total_phases: 16
   completed_phases: 9
   total_plans: 33
-  completed_plans: 26
+  completed_plans: 27
   percent: 56
 ---
 
@@ -119,8 +119,8 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-25T13:44:37.090Z
-Stopped at: Completed 98-03-PLAN.md
+Last session: 2026-12-25T13:57:24.084Z
+Stopped at: Completed 98-01-PLAN.md
 Resume file: None
 
 Next: `/gsd-plan-phase 98`
@@ -155,6 +155,7 @@ Next: `/gsd-plan-phase 98`
 | Phase 97 P01 | 5 min | 3 tasks | 4 files |
 | Phase 97 P02 | 10 min | 2 tasks | 4 files |
 | Phase 98 P03 | 55 min | 3 tasks | 9 files |
+| Phase 98 P01 | 35 min | 3 tasks | 9 files |
 
 ## Decisions
 
@@ -198,3 +199,4 @@ Next: `/gsd-plan-phase 98`
 - [Phase 98]: CmaEngine, PsoEngine, EdaEngine and EdaRealEngine take their specific observer in a second slot (with_cma_observer, with_pso_observer, with_eda_observer); AllObserver unchanged (98-03, D-18)
 - [Phase 98]: CMA condition number is (d_max/d_min)^2 from the last decomposition; eigendecomposition hook not called on wasm32 (98-03, D-19)
 - [Phase 98]: PSO hook order per generation: personal bests in the sweep, velocity once, global best before on_new_best (98-03)
+- [Phase 98]: 98-01: template builder on Ga is named with_chromosome_template (user selection); missing template reported by MultiGroupPmx with a text naming the builder
