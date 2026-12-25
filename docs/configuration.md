@@ -361,9 +361,12 @@ Limits of the guarantee:
 - Callbacks and observers that call `make_rng` run outside a work item, so they draw from the
   global seed and counter as in 3.1.
 - wasm32 and 64-bit hosts give different numbers for the same seed.
-- User code that starts its own rayon work inside a fitness function, repair, batch evaluator or
-  local search operator and draws from `make_rng()` there is not covered, because those threads
-  have no work item.
+- A closure that runs inside a work item (fitness, repair, batch evaluator, local search or custom
+  operator) and starts its own rayon work is not covered. A draw inside that rayon work can run on a
+  thread that is not inside the item. Drawing later is enough to be affected too, when other
+  `make_rng()` work shares the pool: while the closure waits, its thread can pick up such a job,
+  which then draws from the stream of the item. rayon gives the engine no way to set the context of
+  a job it did not create. Run the other `make_rng()` work in a rayon pool of its own.
 - `IslandGa` and `IslandNsga2Ga` apply the configured seed before they build their populations, so
   a seed set only with `rng::set_seed` does not seed them. Use `with_rng_seed`.
 

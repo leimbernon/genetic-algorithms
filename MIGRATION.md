@@ -862,14 +862,14 @@ What changes (GitHub #300):
 
 **How to get a reproducible run:** call `with_rng_seed` and choose the thread count with the rayon pool, whichever way you like: the global pool, a dedicated `rayon::ThreadPool` with `install`, or the `RAYON_NUM_THREADS` environment variable. The result is the same for every choice.
 
-**The remaining gap:** user code that starts its own rayon work inside a fitness function, a repair operator, a batch evaluator or a local search operator, and draws from `rng::make_rng()` in that work, is not covered. Those draws come from threads the engine does not control, so the result can still depend on scheduling. Keep such work sequential, or derive the random numbers from the individual (for example with `rng::make_rng_stream`).
+**The remaining gap:** a fitness function, repair, batch evaluator, local search or custom operator that starts its own rayon work is not covered, even if it draws from `rng::make_rng()` only afterwards. Draws inside that work come from threads the engine does not control, and other `make_rng()` work that shares the pool can draw from the stream of the item while the closure waits, so the result can still depend on scheduling. "Limits of the guarantee" in the RNG section of [docs/configuration.md](docs/configuration.md#rng-seed-reproducibility) gives the reason and the workaround. Keep such work sequential, or derive the random numbers from the individual (for example with `rng::make_rng_stream`).
 
 What to check after upgrading:
 
 - Saved reference results of seeded `Ga` runs, and tests that compare a seeded result with a stored value: capture the values again once.
 - Seeded `IslandGa` and `GpGa` results, and runs that use adaptive operator selection or `EdgeRecombination`.
 - Code that relied on a one-thread pool to make a seeded run reproducible. It still works, and you can remove the pool.
-- Fitness functions or operators of your own that start rayon work and draw random numbers in it.
+- Fitness functions or operators of your own that start rayon work, even if they draw random numbers only after it.
 
 ## Seeded `IslandGa`, `Nsga2Ga` and `IslandNsga2Ga` runs give new numbers, now at any thread count
 
@@ -892,7 +892,7 @@ What to check after upgrading:
 - Saved reference results of seeded runs of these engines: capture the values again once.
 - Code that called `rng::set_seed` to make an `IslandGa` or `IslandNsga2Ga` run repeatable: call `with_rng_seed` instead (on island 0 for `IslandGa`).
 - Heterogeneous `IslandGa` configurations that set `rng_seed` on an island other than island 0 only: move the seed to island 0.
-- Fitness functions or operators of your own that start rayon work and draw random numbers in it. Those draws are still not covered.
+- Fitness functions or operators of your own that start rayon work, even if they draw random numbers only after it. This is still not covered.
 
 ## `FixedFitness` runs prefer the fitness closest to the target
 

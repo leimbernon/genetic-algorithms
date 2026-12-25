@@ -75,6 +75,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The findings of that build are fixed at the cause, with no lint silenced. Without the `logging` feature the internal log macros now check their arguments at compile time and never evaluate them; no public API or result changes.
 - `build-perf-gate` prints the time of the test suite (`test_suite_s`) with its baseline and difference but no longer fails because of it, since adding tests is not a regression. The other metrics still fail the job.
 
+### Changed — Limit of seeded runs documented (GitHub #305, Phase 97)
+- `docs/configuration.md` and the `rng` module docs now say that a closure which starts its own rayon work inside a work item (fitness, repair, batch evaluator, local search or custom operator) is not covered by the reproducibility guarantee, even if it draws only afterwards, and give the workaround: run the other `make_rng()` work in a rayon pool of its own. `MIGRATION.md` carries the same statement.
+- No public API and no seeded result changes.
+
 ### Fixed — Mutations that need engine state
 - `Mutation::NonUniform` now works. It returned an error in every engine although its message said that the engine applied it; `CellularEngine` and `AlpsEngine` hid the error and did not mutate. The engines now pass it the current generation and their `max_generations`.
 - `Mutation::Differential` now works in every engine with mutation, not only in `Ga`. `Nsga2Ga`, `Nsga3Ga` and `MoeaDGa` used to reject it, and the others failed or did nothing.
