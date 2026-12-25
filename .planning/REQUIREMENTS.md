@@ -75,11 +75,11 @@ Each one is fixed, or documented with the reason for not fixing it.
 
 Each one is reproduced first with a failing test and fixed without breaking the public API.
 
-- [ ] **DEF-01**: `MultiUniqueChromosome` works in an engine, and `MultiCaseFitness` and `GroupAware`, which no engine uses, are deprecated in favour of `VectorFitness` and `LinearChromosome::group_ranges()` (reworded 2026-12-25, Phase 98 D-10)
-- [ ] **DEF-02**: `CmaObserver`, `PsoObserver` and `EdaObserver` are called by their engines
-- [ ] **DEF-03**: Roulette selection gives couples when the total fitness is not positive
-- [ ] **DEF-04**: `SmsEmoaGa` works with more than 2 objectives
-- [ ] **DEF-05**: `learning_rate` and `c` of `AosStrategy` take effect
+- [x] **DEF-01**: `MultiUniqueChromosome` works in an engine, and `MultiCaseFitness` and `GroupAware`, which no engine uses, are deprecated in favour of `VectorFitness` and `LinearChromosome::group_ranges()` (reworded 2026-12-25, Phase 98 D-10)
+- [x] **DEF-02**: `CmaObserver`, `PsoObserver` and `EdaObserver` are called by their engines
+- [x] **DEF-03**: Roulette selection gives couples when the total fitness is not positive
+- [x] **DEF-04**: `SmsEmoaGa` works with more than 2 objectives
+- [x] **DEF-05**: `learning_rate` and `c` of `AosStrategy` take effect
 
 ### Multi-objective fitness as closures (#309)
 
@@ -155,11 +155,11 @@ Each one is reproduced first with a failing test and fixed without breaking the 
 | REV-03 | Phase 97 | Complete |
 | REV-04 | Phase 97 | Complete |
 | REV-05 | Phase 97 | Complete |
-| DEF-01 | Phase 98 | Pending |
-| DEF-02 | Phase 98 | Pending |
-| DEF-03 | Phase 98 | Pending |
-| DEF-04 | Phase 98 | Pending |
-| DEF-05 | Phase 98 | Pending |
+| DEF-01 | Phase 98 | Complete |
+| DEF-02 | Phase 98 | Complete |
+| DEF-03 | Phase 98 | Complete |
+| DEF-04 | Phase 98 | Complete |
+| DEF-05 | Phase 98 | Complete |
 | MOF-01 | Phase 99 | Pending |
 | MOF-02 | Phase 99 | Pending |
 | STOP-01 | Phase 100 | Pending |

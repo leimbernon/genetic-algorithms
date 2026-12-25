@@ -5,16 +5,16 @@ milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 98
 current_phase_name: Pre-Release Audit Defects
 status: executing
-stopped_at: Completed 98-08-PLAN.md
-last_updated: "2026-12-25T14:26:54.855Z"
+stopped_at: Completed 98-07-PLAN.md
+last_updated: "2026-12-25T14:44:15.375Z"
 last_activity: 2026-12-25
 last_activity_desc: Phase 98 execution started
-state_head: 2be169855a6e04a2fd862e1f51771739a5ba99f6
+state_head: a2e088dfb0a36dcf9287b03ce60d1b4dd1fccf52
 progress:
   total_phases: 16
   completed_phases: 9
   total_plans: 33
-  completed_plans: 32
+  completed_plans: 33
   percent: 56
 ---
 
@@ -119,8 +119,8 @@ Carried out of v3.1.0 into v3.2.0 scope: FeasibilityRules / Adaptive penalty onl
 
 ## Session Continuity
 
-Last session: 2026-12-25T14:26:54.480Z
-Stopped at: Completed 98-08-PLAN.md
+Last session: 2026-12-25T14:44:15.009Z
+Stopped at: Completed 98-07-PLAN.md
 Resume file: None
 
 Next: `/gsd-plan-phase 98`
@@ -161,6 +161,7 @@ Next: `/gsd-plan-phase 98`
 | Phase 98 P06 | 15min | 2 tasks | 3 files |
 | Phase 98 P02 | 25min | 2 tasks | 9 files |
 | Phase 98 P08 | 20min | 2 tasks | 5 files |
+| Phase 98 P07 | 75 min | 3 tasks | 6 files |
 
 ## Decisions
 
@@ -209,3 +210,5 @@ Next: `/gsd-plan-phase 98`
 - [Phase 98]: 98-05: hypervolume is exact for 2+ objectives with no limit; cost O(n^(d-1) log n) documented, not capped (D-16)
 - [Phase 98]: Rejuvenate clones the parent only when it has groups; other types keep U::new() plus the DNA so their results do not change
 - [Phase 98]: Mutation::Insertion removed from MultiUniqueChromosome valid_mutations; only Ga runs the type, with a template
+- [Phase 98]: 98-07: cargo semver-checks not installed; public API diff against v3.1.0 (only additions) is the binding check
+- [Phase 98]: 98-07: MultiCaseFitness and GroupAware deprecated since 3.2.0, lint allowed on the two re-exports only
