@@ -537,14 +537,24 @@ fn aos_seeded_run(strategy: AosStrategy) -> u64 {
 
 /// The fingerprints of `aos_seeded_run`. See the notes on each row.
 #[cfg(target_pointer_width = "64")]
-const AOS_RUN_PINS: [(&str, AosStrategy, u64); 2] = [
+const AOS_RUN_PINS: [(&str, AosStrategy, u64); 3] = [
+    // The value `pm_default()` gave before learning_rate was used (step alpha alone).
+    (
+        "pm alpha 0.8, learning_rate 1.0",
+        AosStrategy::ProbabilityMatching {
+            alpha: 0.8,
+            learning_rate: 1.0,
+        },
+        0xcd36dc0488027928,
+    ),
+    // The new value of `pm_default()` (step 0.24). Changed on purpose, D-13.
     (
         "pm_default",
         AosStrategy::ProbabilityMatching {
             alpha: 0.8,
             learning_rate: 0.3,
         },
-        0xcd36dc0488027928,
+        0x4a5b182463d0c8da,
     ),
     (
         "ap_default",
@@ -564,6 +574,14 @@ fn aos_run_pins() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+
+    // The change of the default is real: the restore settings and the defaults differ.
+    let pins: Vec<u64> = AOS_RUN_PINS.iter().map(|row| row.2).collect();
+    for (i, a) in pins.iter().enumerate() {
+        for b in &pins[i + 1..] {
+            assert_ne!(a, b, "two rows of AOS_RUN_PINS have the same pin");
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

@@ -33,9 +33,12 @@ use rand::Rng;
 pub enum AosStrategy {
     /// Probability Matching: update probabilities toward observed rewards.
     ProbabilityMatching {
-        /// Learning rate — how fast probabilities adapt.
+        /// Rate at which a probability follows its mean reward.
         alpha: f64,
-        /// Step size for probability updates.
+        /// Scales `alpha`: the step of each update is `alpha * learning_rate`
+        /// (`0.8 * 0.3 = 0.24` with the defaults). `1.0` gives the step `alpha`
+        /// alone, which is what versions before 3.2.0 always did; `0.0` leaves
+        /// the probabilities where they are.
         learning_rate: f64,
     },
     /// Adaptive Pursuit: aggressively pursue the best arm.
@@ -262,8 +265,8 @@ impl AosState {
 
     /// Recomputes selection probabilities for PM/AP strategies.
     ///
-    /// For **PM**: each arm's probability is updated toward its mean reward
-    /// with the configured learning rate. Probabilities are clamped to
+    /// For **PM**: each arm's probability moves toward its mean reward by the
+    /// step `alpha * learning_rate`. Probabilities are clamped to
     /// `[P_MIN, 1.0]` where `P_MIN = 1.0 / (num_arms * 1.5)`, then normalized.
     ///
     /// For **AP**: the best arm's probability is pursued toward 0.9; all other
@@ -275,9 +278,9 @@ impl AosState {
         match self.strategy {
             AosStrategy::ProbabilityMatching {
                 alpha,
-                learning_rate: _,
+                learning_rate,
             } => {
-                self.update_pm(alpha);
+                self.update_pm(alpha * learning_rate);
             }
             AosStrategy::AdaptivePursuit { beta, c: _ } => {
                 self.update_ap(beta);
@@ -288,15 +291,15 @@ impl AosState {
         }
     }
 
-    /// PM probability update.
-    fn update_pm(&mut self, alpha: f64) {
+    /// PM probability update with the given `step` (`alpha * learning_rate`).
+    fn update_pm(&mut self, step: f64) {
         let p_min = 1.0 / (self.num_arms.max(1) as f64 * 1.5);
         let credits: Vec<f64> = (0..self.num_arms)
             .map(|i| self.arms[i].mean_reward())
             .collect();
 
         for (prob, credit) in self.probabilities.iter_mut().zip(credits.iter()) {
-            let new_prob = *prob + alpha * (credit - *prob);
+            let new_prob = *prob + step * (credit - *prob);
             *prob = new_prob.clamp(p_min, 1.0);
         }
 
