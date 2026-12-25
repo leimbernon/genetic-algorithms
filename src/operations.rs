@@ -62,8 +62,12 @@ pub enum Selection {
     /// Pure random selection — every individual has equal probability.
     Random,
     /// Fitness-proportionate selection — probability is proportional to fitness.
+    /// The weight is the distance to the worst individual when a fitness is negative or
+    /// no total is above 0, so any fitness works.
     RouletteWheel,
-    /// Like roulette wheel but with evenly spaced pointers for lower variance.
+    /// Like roulette wheel but with evenly spaced pointers for lower variance. The weights
+    /// are those of [`Selection::RouletteWheel`]: the distance to the worst individual when a
+    /// fitness is negative or no total is above 0.
     StochasticUniversalSampling,
     /// Pairwise tournament — two (or more) individuals compete and the fitter wins.
     Tournament,

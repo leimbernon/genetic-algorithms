@@ -13,7 +13,7 @@ A selection operator picks groups of parents from the population. The groups hav
 | Variant | Description | Parameter |
 |---------|-------------|-----------|
 | `Random` | Every individual takes part at most once, whatever its fitness | — |
-| `RouletteWheel` | Probability proportional to the fitness | — |
+| `RouletteWheel` | Probability proportional to the fitness, or to the distance to the worst when a fitness is negative | — |
 | `StochasticUniversalSampling` | Like the roulette, with evenly spaced pointers | — |
 | `Tournament` (default) | Two random individuals compete and the better one wins | — |
 | `Rank` | Probability proportional to the rank | — |
@@ -92,13 +92,13 @@ Every parent is the better one of two individuals drawn at random. The tournamen
 
 ### Roulette Wheel
 
-For `Maximization`, an individual is chosen with a probability proportional to its fitness, so the sum of the fitness has to be positive; otherwise the operator makes no groups and the generation has no offspring. For `Minimization` and `FixedFitness` the weight is the distance to the worst individual, and any fitness works.
+An individual is chosen with a probability proportional to its weight. The weight is the fitness when no value is negative and the total is positive. Otherwise, and always for `Minimization` and `FixedFitness`, it is the distance to the worst individual. So any fitness works: the worst individual is never chosen, and equal values weigh the same. Only an empty population or a NaN fitness returns no groups. Populations with no negative fitness and a positive total choose as they always did.
 
 A single very fit individual can take over the population. Use `Rank` if that happens.
 
 ### Stochastic Universal Sampling
 
-The same probabilities as the roulette wheel, but one random start and evenly spaced pointers choose all the parents. The number of times an individual is chosen stays close to its expected value.
+The same weights and probabilities as the roulette wheel, but one random start and evenly spaced pointers choose all the parents. The number of times an individual is chosen stays close to its expected value.
 
 ### Rank
 
