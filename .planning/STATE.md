@@ -4,16 +4,16 @@ milestone: v3.2.0
 milestone_name: Run Control, Reproducibility & Constraint Fixes
 current_phase: 97
 current_phase_name: Close the Per-Run RNG Review Findings
-status: planning
+status: executing
 stopped_at: Phase 97 context gathered
-last_updated: "2026-12-25T11:32:22.144Z"
+last_updated: "2026-12-25T11:49:58.879Z"
 last_activity: 2026-12-25
 last_activity_desc: Phase 96.1 complete, transitioned to Phase 97
-state_head: eca8d837b940318f819953214fa5fbbb1ad3a16c
+state_head: 3da2cc9f2a4e17373a6a67a19d851506858f48a3
 progress:
   total_phases: 16
   completed_phases: 8
-  total_plans: 23
+  total_plans: 25
   completed_plans: 23
   percent: 50
 ---
@@ -29,9 +29,9 @@ See: .planning/PROJECT.md (updated 2026-12-24)
 
 ## Current Position
 
-Phase: 97 — Close the Per-Run RNG Review Findings
+Phase: 97 (Close the Per-Run RNG Review Findings) — READY TO EXECUTE
 Plan: Not started
-Status: Ready to plan
+Status: Ready to execute
 Last activity: 2026-12-25 — Phase 96.1 complete, transitioned to Phase 97
 
 Progress: [█████░░░░░] 50%

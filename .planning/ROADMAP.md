@@ -542,10 +542,14 @@ Plans:
   - Pin the migration draws (WR-02) before sharing the loop bodies (WR-03), so the refactor is checked by the pin.
   - Verifying this phase closes #305.
 
-**Plans**: 0 plans
+**Plans**: 2 plans
 
 Plans:
-- [ ] TBD (run /gsd-plan-phase 97 to break down)
+**Wave 1**
+- [ ] 97-01-PLAN.md — Tracer: migration pins over all islands and a noisy IslandNsga2Ga pin; then the zdt1 golden over the front points, and the shared closure in the initial evaluation of IslandNsga2Ga (REV-02, REV-03)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 97-02-PLAN.md — The limit of seeded runs in the docs, final state of the Phase 94 findings and the phase gate (REV-01, REV-04, REV-05)
 
 ### Phase 98: Pre-Release Audit Defects
 
